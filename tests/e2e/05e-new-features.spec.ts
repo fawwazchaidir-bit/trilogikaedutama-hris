@@ -319,6 +319,9 @@ test.describe("Dokumen: kontrak kerja PDF, penampil, keputusan lanjut/tidak, pen
     await page.goto("/dokumen");
     await expect(page.locator("tbody tr", { hasText: TITLE })).toContainText("Dilanjutkan");
     await expect(page.locator("tbody tr", { hasText: TITLE })).toContainText("PDF baru belum diunggah");
+    // Direktur juga dapat memproses sendiri: mengunggah kontrak perpanjangan, atau membalik ke "tidak diperpanjang" (one month notice)
+    await expect(page.locator("tbody tr", { hasText: TITLE }).getByRole("button", { name: "Unggah perpanjangan" })).toBeVisible();
+    await expect(page.locator("tbody tr", { hasText: TITLE }).getByRole("button", { name: "Ubah keputusan" })).toBeVisible();
 
     // HR diberi tahu & tidak dapat memutuskan; karyawan tidak diberi tahu
     const hr = await browser.newContext({ locale: "id-ID", timezoneId: "Asia/Jakarta" });

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/server/db";
 import { AppError } from "@/server/errors";
-import { archiveDocument, createDocument, currentContractOf, decideRenewal, documentAttentionCount, getDocument, listDocuments, listMyDocuments, readDocumentFile, runContractReminders } from "@/server/services/documents";
+import { archiveDocument, createDocument, currentContractOf, decideRenewal, documentAttentionCount, getDocument, listDocuments, listMyDocuments, listRenewableContracts, readDocumentFile, runContractReminders } from "@/server/services/documents";
 import { listNotifications } from "@/server/services/notifications";
 import { readFileForActor } from "@/server/services/files";
 import { resetDb, seedFixtures, type Fixtures } from "../helpers/db";
@@ -182,6 +182,32 @@ describe("pengingat H-3 bulan & keputusan pimpinan", () => {
     // Mengarsipkan perpanjangan yang salah unggah menghidupkan lagi kontrak lama
     await archiveDocument(fx.hr, renewal.id, { reason: "Salah berkas, unggah ulang" });
     expect((await getDocument(fx.hr, old.id)).renewedById).toBeNull();
+  });
+
+  it("Direktur dapat memproses SENDIRI seluruh alur — perpanjangan (unggah kontrak baru) maupun tidak diperpanjang / one month notice — tanpa bantuan HR", async () => {
+    // Jalur perpanjangan: Direktur memutuskan LANJUT lalu mengunggah kontrak perpanjangan sendiri
+    const a = await createDocument(fx.hr, contract({ endDate: "2027-01-15" }), pdf(), NOW);
+    await decideRenewal(fx.superAdmin, a.id, { decision: "CONTINUE", note: "Kinerja baik" });
+    expect((await listRenewableContracts(fx.superAdmin)).map((x) => x.id)).toContain(a.id);
+    const renewal = await createDocument(fx.superAdmin, contract({ title: "PKWT II", startDate: "2027-01-16", endDate: "2028-01-15", renewsDocumentId: a.id }), pdf("kontrak2.pdf"), NOW);
+    expect(await getDocument(fx.superAdmin, a.id)).toMatchObject({ renewedById: renewal.id, needsDecision: false, needsRenewalUpload: false });
+    expect(await documentAttentionCount(fx.superAdmin)).toBe(0);
+    expect(await prisma.auditLog.count({ where: { action: "document.create", entityId: renewal.id, actorId: fx.superAdmin.userId } })).toBe(1);
+
+    // Jalur tidak diperpanjang (one month notice): keputusan wajib beralasan; HR diberi tahu untuk menindaklanjuti administrasi; pengingat berhenti
+    const b = await createDocument(fx.hr, contract({ employeeId: fx.empIds[1], endDate: "2027-01-15" }), pdf(), NOW);
+    expect((await fail(decideRenewal(fx.superAdmin, b.id, { decision: "DISCONTINUE", note: "" })))?.fieldErrors?.note).toBeTruthy();
+    expect(await decideRenewal(fx.superAdmin, b.id, { decision: "DISCONTINUE", note: "One month notice disampaikan; kontrak tidak diperpanjang" })).toMatchObject({ decision: "DISCONTINUE", needsDecision: false, needsRenewalUpload: false });
+    const hrNotice = (await listNotifications(fx.hr, 50)).items.find((n) => n.type === "document.decision" && /TIDAK dilanjutkan/.test(n.title));
+    expect(hrNotice?.body).toMatch(/tindak lanjuti administrasinya/);
+    expect((await runContractReminders(at("2027-01-01"))).sent).toBe(0);
+
+    // Direktur dapat membalik keputusan dan mengarsipkan sendiri (mis. perpanjangan salah unggah menghidupkan kontrak lama)
+    expect((await decideRenewal(fx.superAdmin, b.id, { decision: "CONTINUE", note: null })).decision).toBe("CONTINUE");
+    await archiveDocument(fx.superAdmin, renewal.id, { reason: "Salah berkas, unggah ulang" });
+    expect((await getDocument(fx.superAdmin, a.id)).renewedById).toBeNull();
+    // HR tetap tidak dapat memutuskan (pembeda peran): hanya menyiapkan
+    expect((await fail(decideRenewal(fx.hr, b.id, { decision: "DISCONTINUE", note: "HR tidak berwenang" })))?.code).toBe("FORBIDDEN");
   });
 
   it("karyawan nonaktif (berhenti) tidak memicu pengingat; kontrak lama yang sudah berakhir tidak diingatkan", async () => {
