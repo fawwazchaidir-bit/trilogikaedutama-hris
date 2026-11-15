@@ -28,7 +28,8 @@ const fromDto = (c: ComponentDto): Form => ({
   recurrence: c.recurrence, effectiveFrom: c.effectiveFrom, effectiveTo: c.effectiveTo ?? "", description: c.description ?? "", taxable: c.taxable, inBpjsBase: c.inBpjsBase,
 });
 
-export function ComponentsManager({ employeeId, items, today }: { employeeId: string; items: ComponentDto[]; today: string }) {
+/** `canManage` false = hanya baca (mis. HR melihat komponen gaji DIRINYA SENDIRI — disetel oleh Direktur). */
+export function ComponentsManager({ employeeId, items, today, canManage = true }: { employeeId: string; items: ComponentDto[]; today: string; canManage?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const [editing, setEditing] = useState<{ id: string | null; form: Form } | null>(null);
@@ -64,10 +65,11 @@ export function ComponentsManager({ employeeId, items, today }: { employeeId: st
   return (
     <Card>
       <CardHeader title="Komponen gaji" description="Komponen tetap berulang tiap periode selama masa berlakunya; komponen sekali hanya masuk ke satu periode. Periode yang sudah diterbitkan tidak berubah."
-        actions={<Button variant="primary" onClick={() => { setError(null); setFe({}); setEditing({ id: null, form: blank(today) }); }}><Plus className="size-4" />Tambah komponen</Button>} />
+        actions={canManage ? <Button variant="primary" onClick={() => { setError(null); setFe({}); setEditing({ id: null, form: blank(today) }); }}><Plus className="size-4" />Tambah komponen</Button> : undefined} />
+      {!canManage && <p role="status" data-testid="components-readonly" className="border-b border-line px-5 py-2 text-xs text-muted">Komponen gaji Anda sendiri hanya dapat diubah oleh Direktur (Super Admin).</p>}
       {items.length === 0 ? <EmptyState title="Belum ada komponen gaji" description="Mulai dengan gaji pokok. Karyawan tanpa komponen dilewati saat perhitungan gaji." /> : (
         <TableWrap><Table>
-          <thead><tr><Th>Komponen</Th><Th>Jenis</Th><Th align="right">Nominal / rumus</Th><Th>Berlaku</Th><Th>Status</Th><Th align="right">Aksi</Th></tr></thead>
+          <thead><tr><Th>Komponen</Th><Th>Jenis</Th><Th align="right">Nominal / rumus</Th><Th>Berlaku</Th><Th>Status</Th>{canManage && <Th align="right">Aksi</Th>}</tr></thead>
           <tbody>{items.map((c) => (
             <tr key={c.id} className={c.isActive ? "" : "text-muted"}>
               <Td className="font-medium">{c.name}<span className="block text-xs font-normal text-muted">{c.categoryLabel}{c.description ? ` · ${c.description}` : ""}</span></Td>
@@ -75,7 +77,7 @@ export function ComponentsManager({ employeeId, items, today }: { employeeId: st
               <Td align="right" className="whitespace-nowrap">{amountText(c)}</Td>
               <Td className="whitespace-nowrap">{c.recurrence === "ONE_TIME" ? `Sekali · ${formatDateShort(c.effectiveFrom)}` : `${formatDateShort(c.effectiveFrom)} – ${c.effectiveTo ? formatDateShort(c.effectiveTo) : "seterusnya"}`}</Td>
               <Td>{c.isActive ? <Badge tone="green">Aktif</Badge> : <Badge>Nonaktif</Badge>}</Td>
-              <Td align="right"><div className="flex justify-end gap-2"><Button size="sm" onClick={() => { setError(null); setFe({}); setEditing({ id: c.id, form: fromDto(c) }); }}>Ubah</Button><Button size="sm" onClick={() => void toggle(c)}>{c.isActive ? "Nonaktifkan" : "Aktifkan"}</Button></div></Td>
+              {canManage && <Td align="right"><div className="flex justify-end gap-2"><Button size="sm" onClick={() => { setError(null); setFe({}); setEditing({ id: c.id, form: fromDto(c) }); }}>Ubah</Button><Button size="sm" onClick={() => void toggle(c)}>{c.isActive ? "Nonaktifkan" : "Aktifkan"}</Button></div></Td>}
             </tr>
           ))}</tbody>
         </Table></TableWrap>

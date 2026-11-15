@@ -5,7 +5,7 @@ import { prisma, transaction } from "../db";
 import { env } from "../env";
 import { Errors } from "../errors";
 import { parseInput } from "../validate";
-import { actorCan, assertCan, requireSelf, type Actor } from "../actor";
+import { actorCan, assertCan, assertNotSelfModification, requireSelf, type Actor } from "../actor";
 import { writeAudit } from "../audit";
 import { dateToIso, isoToDate } from "../json";
 import { countScheduledDays, type DayPart } from "@/lib/attendance";
@@ -173,7 +173,7 @@ export const leavePolicySchema = z.object({
 export async function setLeavePolicy(actor: Actor, employeeId: string, raw: unknown): Promise<LeavePolicyDto> {
   assertCan(actor, "leave_policy:manage");
   const input = parseInput(leavePolicySchema, raw);
-  if (employeeId === actor.employeeId && actor.role !== "SUPER_ADMIN") throw Errors.forbidden("Anda tidak dapat mengubah kebijakan cuti Anda sendiri. Minta Super Admin untuk mengubahnya.");
+  assertNotSelfModification(actor, employeeId, "kebijakan cuti");
   const settings = await getSettings();
   const defaults = leaveDefaultsOf(settings);
   await transaction(async (tx) => {
@@ -267,6 +267,7 @@ const setBalanceSchema = z.object({
 export async function setBalance(actor: Actor, raw: unknown): Promise<BalanceDto> {
   assertCan(actor, "leave_balance:manage");
   const input = parseInput(setBalanceSchema, raw);
+  assertNotSelfModification(actor, input.employeeId, "saldo cuti");
   return transaction(async (tx) => {
     const emp = await tx.employee.findUnique({ where: { id: input.employeeId }, select: { fullName: true } });
     if (!emp) throw Errors.notFound("Karyawan");
@@ -310,6 +311,8 @@ export interface GrantQuotaResult {
 export async function grantAnnualQuota(actor: Actor, raw: unknown): Promise<GrantQuotaResult> {
   assertCan(actor, "leave_balance:manage");
   const { year, employeeId } = parseInput(grantSchema, raw);
+  // Pemberian MASSAL (tanpa employeeId) hanya menerapkan kebijakan tiap karyawan — tanpa nilai pilihan pelaku — sehingga tetap diizinkan; yang menyasar satu orang (diri sendiri) ditolak.
+  if (employeeId) assertNotSelfModification(actor, employeeId, "saldo cuti");
   const settings = await getSettings();
   const defaults = leaveDefaultsOf(settings);
   return transaction(async (tx) => {

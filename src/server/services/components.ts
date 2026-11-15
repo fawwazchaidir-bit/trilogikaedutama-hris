@@ -4,7 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { transaction, prisma } from "../db";
 import { Errors } from "../errors";
 import { parseInput } from "../validate";
-import { assertCan, type Actor } from "../actor";
+import { assertCan, assertNotSelfModification, type Actor } from "../actor";
 import { writeAudit } from "../audit";
 import { dateToIso, isoToDate } from "../json";
 import { isoDate, optionalText, requiredText, rupiah, uuid } from "@/lib/validation/common";
@@ -107,6 +107,7 @@ async function assertNoBaseOverlap(tx: Prisma.TransactionClient, input: z.infer<
 export async function createComponent(actor: Actor, raw: unknown): Promise<ComponentDto> {
   assertCan(actor, "payroll:components");
   const input = parseInput(componentSchema, raw);
+  assertNotSelfModification(actor, input.employeeId, "komponen gaji");
   return transaction(async (tx) => {
     const emp = await tx.employee.findUnique({ where: { id: input.employeeId }, select: { fullName: true, joinDate: true } });
     if (!emp) throw Errors.notFound("Karyawan");
@@ -127,6 +128,8 @@ export async function updateComponent(actor: Actor, id: string, raw: unknown): P
   return transaction(async (tx) => {
     const before = await tx.salaryComponent.findUnique({ where: { id }, include: { employee: { select: { fullName: true } } } });
     if (!before) throw Errors.notFound("Komponen");
+    // Pemilik komponen = sasaran SESUNGGUHNYA (dari basis data), bukan isian klien: tidak bisa dilewati dengan memalsukan employeeId pada isian.
+    assertNotSelfModification(actor, before.employeeId, "komponen gaji");
     if (before.employeeId !== input.employeeId) throw Errors.validation("Komponen tidak dapat dipindahkan ke karyawan lain.");
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"component:" + input.employeeId}))`;
     await assertNoBaseOverlap(tx, input, id);
@@ -146,6 +149,7 @@ export async function setComponentActive(actor: Actor, id: string, active: boole
   await transaction(async (tx) => {
     const c = await tx.salaryComponent.findUnique({ where: { id }, include: { employee: { select: { fullName: true } } } });
     if (!c) throw Errors.notFound("Komponen");
+    assertNotSelfModification(actor, c.employeeId, "komponen gaji");
     if (c.isActive === active) return;
     if (active && c.category === "BASE_SALARY") {
       await assertNoBaseOverlap(tx, {

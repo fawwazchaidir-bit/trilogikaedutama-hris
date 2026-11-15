@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, UserRound } from "lucide-react";
 import { requirePagePermission } from "@/server/auth/current";
 import { actorCan } from "@/server/actor";
+import { selfModificationBlocked } from "@/lib/permissions";
 import { AppError } from "@/server/errors";
 import { getEmployee, listDivisions, listEmployeeOptions } from "@/server/services/employees";
 import { getOrgProfile, listOrgHistory } from "@/server/services/org";
@@ -59,6 +60,8 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
     actorCan(user, "payroll:view") ? settlementOfEmployee(user, id) : Promise.resolve(null),
     !e.isActive && actorCan(user, "employee:manage") ? getEmployeeHandover(user, id) : Promise.resolve(null),
   ]);
+  // Pemisahan tugas: selain Direktur, data penggajian/cuti DIRI SENDIRI tampil baca-saja (service juga menolak). Lihat selfModificationBlocked.
+  const ownRecord = selfModificationBlocked(user.role, user.employeeId, id);
   const row = (k: string, v: React.ReactNode) => (<div className="grid grid-cols-[9rem_1fr] gap-2 py-2 text-sm"><dt className="text-muted">{k}</dt><dd className="font-medium">{v || "—"}</dd></div>);
   return (
     <div className="space-y-4">
@@ -83,9 +86,9 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
       {handover && handover.total > 0 && <EmployeeHandoverCard handover={handover} />}
       <EmployeeAssetsCard holding={assets.holding} history={assets.history} canManage={actorCan(user, "employee:manage")} />
       {actorCan(user, "payroll:view") && (!e.isActive || settlement || checklists.some((c) => c.kind === "OFFBOARDING" && c.status === "OPEN")) && <EmployeeSettlementCard employeeId={id} existing={settlement} canPrepare={actorCan(user, "payroll:prepare")} endDate={e.endDate} />}
-      {comps && <ComponentsManager employeeId={id} items={comps} today={today} />}
-      {leavePolicy && <LeavePolicyCard policy={leavePolicy} canManage={actorCan(user, "leave_policy:manage") && !(user.employeeId === id && user.role !== "SUPER_ADMIN")} canGrant={actorCan(user, "leave_balance:manage")} />}
-      {balance && <BalanceCard employeeId={id} balance={balance} ledger={ledger} canManage={actorCan(user, "leave_balance:manage")} />}
+      {comps && <ComponentsManager employeeId={id} items={comps} today={today} canManage={!ownRecord} />}
+      {leavePolicy && <LeavePolicyCard policy={leavePolicy} canManage={actorCan(user, "leave_policy:manage") && !ownRecord} canGrant={actorCan(user, "leave_balance:manage") && !ownRecord} />}
+      {balance && <BalanceCard employeeId={id} balance={balance} ledger={ledger} canManage={actorCan(user, "leave_balance:manage") && !ownRecord} />}
       {actorCan(user, "attendance:view_all") && (
         <Card>
           <CardHeader title="Koreksi absensi terbaru" actions={<Link className="text-sm text-brand-700 hover:underline" href={`/rekap?employeeId=${id}`}>Rekap karyawan ini</Link>} />

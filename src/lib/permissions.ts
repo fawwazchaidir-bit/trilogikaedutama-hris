@@ -95,6 +95,15 @@ export const ROLE_LABELS: Record<Role, string> = {
   EMPLOYEE: "Karyawan",
 };
 
+/**
+ * Pemisahan tugas: SELAIN Direktur (Super Admin), pelaku TIDAK boleh mengubah data penggajian/kehadiran/cuti DIRINYA SENDIRI — komponen gaji, koreksi absensi, saldo cuti,
+ * kebijakan cuti. Data HR disetel oleh Direktur (satu-satunya peran dengan akses super; setiap perubahannya tercatat di Audit Log yang hanya dilihat Direktur).
+ * Hanya berlaku bila akun pelaku tertaut ke data karyawan yang sama dengan sasaran. Satu sumber aturan: dipakai service (penolakan) dan halaman (tombol disembunyikan).
+ */
+export function selfModificationBlocked(role: Role | null | undefined, actorEmployeeId: string | null | undefined, targetEmployeeId: string): boolean {
+  return !!actorEmployeeId && actorEmployeeId === targetEmployeeId && role !== "SUPER_ADMIN";
+}
+
 /** Peran akun yang boleh dikelola oleh `role` (HR hanya akun Karyawan). */
 export function manageableRoles(role: Role): Role[] {
   if (can(role, "user:manage")) return ["SUPER_ADMIN", "HR_ADMIN", "EMPLOYEE"];

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { requirePagePermission } from "@/server/auth/current";
 import { actorCan } from "@/server/actor";
+import { selfModificationBlocked } from "@/lib/permissions";
 import { getRecap } from "@/server/services/recap";
 import { listCorrections } from "@/server/services/attendance";
 import { listDivisions } from "@/server/services/employees";
@@ -65,7 +66,9 @@ export default async function AttendanceMonitorPage({ searchParams }: { searchPa
                   <Td className="tabular">{d.checkInTime ? dotTime(d.checkInTime) : "—"}</Td><Td className="tabular">{d.checkOutTime ? dotTime(d.checkOutTime) : "—"}</Td>
                   <Td align="right">{d.lateMinutes ? `${d.lateMinutes} mnt` : "—"}</Td><Td>{d.workedMinutes ? formatDuration(d.workedMinutes) : "—"}</Td>
                   <Td><DayStatusBadge status={d.status} missingCheckout={d.missingCheckout} />{d.offReason && !d.scheduled && <span className="ml-1 text-xs text-muted">{d.offReason}</span>}</Td>
-                  {canCorrect && <Td align="right">{d.status !== "DI_LUAR_MASA_KERJA" && <CorrectionButton target={{ employeeId: r.employeeId, name: r.name, employeeNo: r.employeeNo, date, checkIn: d.checkInTime, checkOut: d.checkOutTime, hasRecord: !!d.checkInAt }} />}</Td>}
+                  {canCorrect && <Td align="right">{d.status !== "DI_LUAR_MASA_KERJA" && (selfModificationBlocked(user.role, user.employeeId, r.employeeId)
+                    ? <span data-testid="correction-self-blocked" className="text-xs text-muted" title="Data absensi Anda sendiri hanya dapat dikoreksi oleh Direktur (Super Admin).">Hanya Direktur</span>
+                    : <CorrectionButton target={{ employeeId: r.employeeId, name: r.name, employeeNo: r.employeeNo, date, checkIn: d.checkInTime, checkOut: d.checkOutTime, hasRecord: !!d.checkInAt }} />)}</Td>}
                 </tr>
               );
             })}</tbody>

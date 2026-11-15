@@ -77,6 +77,7 @@ Catatan keputusan (9 November 2026):
   oleh Direktur diperbolehkan (tidak ada larangan menyiapkan-lalu-menyetujui sendiri); jejaknya tetap di Audit Log.
 - Manajer Operasional dan Manajer Marketing & Relations **setara**; dibedakan lingkup domain, yang mengikuti **divisi** orangnya.
 - Tidak ada pengunci rangkap fungsi. Larangan memproses **pengajuan milik sendiri** tetap berlaku (konflik kepentingan).
+- **Data penggajian/kehadiran/cuti milik HR disetel Direktur** (keputusan 15 November 2026): bila akun Admin/HR juga tercatat sebagai karyawan, ia **tidak dapat** menambah/mengubah/menonaktifkan komponen gajinya, mengoreksi absensinya, atau mengatur saldo dan kebijakan cutinya sendiri; tombolnya diganti keterangan baca-saja. Hanya Direktur (Super Admin, satu-satunya peran dengan akses super dan pelihat Audit Log) yang dapat mengubahnya. Pemberian kuota cuti **massal** tetap boleh dijalankan HR (hanya menerapkan kebijakan tiap karyawan). Rinciannya di [SECURITY.md](SECURITY.md).
 - Persetujuan jadwal cukup dicatat sebagai **butir checklist** proyek (template mengikuti SOP ADK/004), tanpa alur persetujuan baru.
 
 ## 3. Aturan karyawan berstatus Magang

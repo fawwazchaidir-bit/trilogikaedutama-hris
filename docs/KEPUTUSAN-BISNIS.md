@@ -80,6 +80,7 @@ Aplikasi sengaja **tidak mengunci** kebijakan perusahaan. Semua di bawah ini ada
 | 31 | **Cadangan:** lokasi penyimpanan di luar server, jadwal (harian disarankan), enkripsi arsip, target pemulihan, dan penyimpanan terpisah **`DATA_ENCRYPTION_KEY`** (hilang = nomor rekening & rahasia 2FA tak terbaca). |
 | 32 | Hapus akun/data demo: produksi memakai `db:seed` (tanpa data demo). Jangan jalankan seed demo di server produksi. |
 | 33 | Hosting, HTTPS, domain, monitoring, dan siapa yang mengelola server/database. |
+| 47 | **Pemisahan tugas atas data sendiri (diputuskan 15 Nov 2026):** HR tidak dapat mengubah komponen gaji, absensi, saldo cuti, atau kebijakan cutinya sendiri; Direktur yang menyetel. Cadangan sekarang **dapat dienkripsi** (`BACKUP_PASSPHRASE_FILE`) — keputusan 31 tinggal menetapkan lokasi di luar server & siapa memegang frasa sandi (simpan terpisah dari arsip, seperti `DATA_ENCRYPTION_KEY`). | Aktif |
 
 ## 5. ⚠ Wajib diverifikasi sebelum BPJS/PPh 21 otomatis dipakai
 

@@ -5,7 +5,7 @@ import { prisma, transaction } from "../db";
 import { env } from "../env";
 import { Errors } from "../errors";
 import { parseInput } from "../validate";
-import { actorCan, assertCan, requireSelf, type Actor } from "../actor";
+import { actorCan, assertCan, assertNotSelfModification, requireSelf, type Actor } from "../actor";
 import { writeAudit } from "../audit";
 import { dateToIso, isoToDate } from "../json";
 import { computeEmployeePeriod, employeeLite, loadRangeContext } from "./context";
@@ -250,6 +250,7 @@ export interface CorrectionResult {
 export async function correctAttendance(actor: Actor, raw: unknown): Promise<CorrectionResult> {
   assertCan(actor, "attendance:correct");
   const input = parseInput(correctionSchema, raw);
+  assertNotSelfModification(actor, input.employeeId, "data absensi");
   const tz = env().APP_TIMEZONE;
   const today = todayIso(tz);
   if (input.date > today) throw Errors.validation("Tanggal koreksi tidak boleh di masa depan.", { date: "Tanggal di masa depan" });
