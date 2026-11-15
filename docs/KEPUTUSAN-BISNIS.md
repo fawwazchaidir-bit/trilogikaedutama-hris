@@ -81,6 +81,7 @@ Aplikasi sengaja **tidak mengunci** kebijakan perusahaan. Semua di bawah ini ada
 | 32 | Hapus akun/data demo: produksi memakai `db:seed` (tanpa data demo). Jangan jalankan seed demo di server produksi. |
 | 33 | Hosting, HTTPS, domain, monitoring, dan siapa yang mengelola server/database. |
 | 47 | **Pemisahan tugas atas data sendiri (diputuskan 15 Nov 2026):** HR tidak dapat mengubah komponen gaji, absensi, saldo cuti, atau kebijakan cutinya sendiri; Direktur yang menyetel. Cadangan sekarang **dapat dienkripsi** (`BACKUP_PASSPHRASE_FILE`) — keputusan 31 tinggal menetapkan lokasi di luar server & siapa memegang frasa sandi (simpan terpisah dari arsip, seperti `DATA_ENCRYPTION_KEY`). | Aktif |
+| 48 | **Perubahan data diri oleh karyawan (diputuskan 15 Nov 2026):** karyawan mengisi sendiri alamat, telepon, kontak darurat, rekening, tempat/tanggal lahir lewat pengajuan; berlaku setelah **HR atau Direktur menyetujui** (Direktur dapat mengambil alih; pengajuan dari akun HR hanya oleh Direktur — HR tidak menyetujui sesamanya). **Pengingat SDM:** kontrak berakhir H-3 bulan / H-1 bulan / H-14 hari ke **Direktur dan HR** (sebelumnya hanya Direktur); ulang tahun karyawan H-7 ke HR dan Direktur. Tinjau: apakah karyawan boleh mengubah **nama bank/rekening** tanpa verifikasi tatap muka (saat ini HR diperingatkan memverifikasi, tidak dipaksa) | Aktif |
 
 ## 5. ⚠ Wajib diverifikasi sebelum BPJS/PPh 21 otomatis dipakai
 

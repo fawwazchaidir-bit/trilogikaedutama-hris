@@ -2,6 +2,7 @@ import { requirePageUser } from "@/server/auth/current";
 import { getBrand } from "@/server/services/settings";
 import { unreadCount } from "@/server/services/notifications";
 import { pendingLeaveCount } from "@/server/services/leave";
+import { pendingProfileRequestCount } from "@/server/services/profile-requests";
 import { pendingOvertimeCount } from "@/server/services/overtime";
 import { openLocationReviewCount } from "@/server/services/location";
 import { documentAttentionCount } from "@/server/services/documents";
@@ -28,12 +29,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const { nav, trainingVisible, teamIds, myChecklist } = await loadNav(user);
   // Training & Operations: hanya bila modul diaktifkan DAN pengguna punya akses (level / Super Admin / anggota proyek).
   const overdueTasks = trainingVisible ? await countMyOverdueTasks(user) : 0;
-  const [pending, pendingOt, openLoc, docAttention, pendingAllowance] = await Promise.all([
+  const [pending, pendingOt, openLoc, docAttention, pendingAllowance, pendingProfile] = await Promise.all([
     can(user.role, "leave:review") ? pendingLeaveCount() : Promise.resolve(0),
     can(user.role, "overtime:review") ? pendingOvertimeCount() : Promise.resolve(0),
     can(user.role, "location:review") ? openLocationReviewCount() : Promise.resolve(0),
     can(user.role, "document:view_all") ? documentAttentionCount(user) : Promise.resolve(0),
     can(user.role, "assignment:manage") ? pendingAllowanceCount() : Promise.resolve(0),
+    can(user.role, "profile_request:review") ? pendingProfileRequestCount(user) : Promise.resolve(0),
   ]);
   const pendingLetters = lettersEnabled() ? await pendingReviewCount(user) : 0;
   const teamPending = teamIds.length ? await teamPendingCount(user, teamIds) : 0;
@@ -45,7 +47,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <AppShell
       initialNav={navPref} hasEmployee={!!user.employeeId} canSearchProjects={trainingVisible} version={pkg.version}
       user={{ name: user.name, email: user.email, role: user.role, isDemo: user.isDemo }}
-      nav={nav} company={brand} unread={unread} pendingBadges={[{ href: "/pengajuan", count: pending }, { href: "/lembur", count: pendingOt }, { href: "/lokasi", count: openLoc }, { href: "/dokumen", count: docAttention }, { href: "/persuratan", count: pendingAllowance + pendingLetters }, { href: "/persuratan/surat-tugas", count: lettersEnabled() ? 0 : pendingAllowance }, { href: "/training/tugas-saya", count: overdueTasks }, { href: "/persetujuan-tim", count: teamPending }, { href: "/masuk-berhenti", count: openLifecycle }, { href: "/checklist-saya", count: myChecklist }]}
+      nav={nav} company={brand} unread={unread} pendingBadges={[{ href: "/pengajuan", count: pending }, { href: "/lembur", count: pendingOt }, { href: "/lokasi", count: openLoc }, { href: "/dokumen", count: docAttention }, { href: "/persuratan", count: pendingAllowance + pendingLetters }, { href: "/persuratan/surat-tugas", count: lettersEnabled() ? 0 : pendingAllowance }, { href: "/training/tugas-saya", count: overdueTasks }, { href: "/persetujuan-tim", count: teamPending }, { href: "/masuk-berhenti", count: openLifecycle }, { href: "/checklist-saya", count: myChecklist }, { href: "/perubahan-data", count: pendingProfile }]}
     >
       {children}
     </AppShell>

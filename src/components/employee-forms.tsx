@@ -20,13 +20,14 @@ type Form = {
   employeeNo: string; fullName: string; divisionId: string; position: string; employmentStatus: EmploymentStatus; joinDate: string;
   phone: string; email: string; address: string; bankName: string; bankAccountNo: string; clearBank: boolean; bankAccountHolder: string; notes: string;
   emergencyContactName: string; emergencyContactRelation: string; emergencyContactPhone: string;
+  birthPlace: string; birthDate: string;
   taxStatus: TaxStatus; hasNpwp: boolean; bpjsHealthEnrolled: boolean; bpjsEmploymentEnrolled: boolean;
 };
 
 const blank = (today: string): Form => ({
   employeeNo: "", fullName: "", divisionId: "", position: "", employmentStatus: "PERMANENT", joinDate: today, phone: "", email: "", address: "",
   bankName: "", bankAccountNo: "", clearBank: false, bankAccountHolder: "", notes: "",
-  emergencyContactName: "", emergencyContactRelation: "", emergencyContactPhone: "",
+  emergencyContactName: "", emergencyContactRelation: "", emergencyContactPhone: "", birthPlace: "", birthDate: "",
   taxStatus: "TK0", hasNpwp: true, bpjsHealthEnrolled: true, bpjsEmploymentEnrolled: true,
 });
 const fromDto = (e: EmployeeDto): Form => ({
@@ -34,6 +35,7 @@ const fromDto = (e: EmployeeDto): Form => ({
   phone: e.phone ?? "", email: e.email ?? "", address: e.address ?? "", bankName: e.bankName ?? "", bankAccountNo: "", clearBank: false,
   bankAccountHolder: e.bankAccountHolder ?? "", notes: e.notes ?? "",
   emergencyContactName: e.emergencyContactName ?? "", emergencyContactRelation: e.emergencyContactRelation ?? "", emergencyContactPhone: e.emergencyContactPhone ?? "",
+  birthPlace: e.birthPlace ?? "", birthDate: e.birthDate ?? "",
   taxStatus: e.taxStatus, hasNpwp: e.hasNpwp, bpjsHealthEnrolled: e.bpjsHealthEnrolled, bpjsEmploymentEnrolled: e.bpjsEmploymentEnrolled,
 });
 
@@ -52,6 +54,7 @@ export function EmployeeFormDialog({ open, onClose, employee, divisions, today }
       employeeNo: form.employeeNo, fullName: form.fullName, divisionId: form.divisionId || null, position: form.position, employmentStatus: form.employmentStatus,
       joinDate: form.joinDate, phone: form.phone, email: form.email, address: form.address, bankName: form.bankName, bankAccountHolder: form.bankAccountHolder, notes: form.notes,
       emergencyContactName: form.emergencyContactName, emergencyContactRelation: form.emergencyContactRelation, emergencyContactPhone: form.emergencyContactPhone,
+      birthPlace: form.birthPlace, birthDate: form.birthDate,
       taxStatus: form.taxStatus, hasNpwp: form.hasNpwp, bpjsHealthEnrolled: form.bpjsHealthEnrolled, bpjsEmploymentEnrolled: form.bpjsEmploymentEnrolled,
       ...(form.clearBank ? { bankAccountNo: null } : form.bankAccountNo.trim() ? { bankAccountNo: form.bankAccountNo.trim() } : {}),
     };
@@ -84,6 +87,8 @@ export function EmployeeFormDialog({ open, onClose, employee, divisions, today }
         <TextField label="Tanggal mulai bekerja" type="date" required value={form.joinDate} onChange={(e) => set("joinDate", e.target.value)} error={fe.joinDate} />
         <TextField label="Telepon" inputMode="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} error={fe.phone} />
         <TextField label="Email" type="email" value={form.email} onChange={(e) => set("email", e.target.value)} error={fe.email} />
+        <TextField label="Tempat lahir" value={form.birthPlace} onChange={(e) => set("birthPlace", e.target.value)} error={fe.birthPlace} />
+        <TextField label="Tanggal lahir" type="date" max={today} value={form.birthDate} onChange={(e) => set("birthDate", e.target.value)} error={fe.birthDate} hint="Dipakai untuk pengingat ulang tahun H-7 ke HR dan Direktur." />
         <fieldset className="grid gap-4 rounded-md border border-line p-4 sm:col-span-2 sm:grid-cols-3">
           <legend className="px-1 text-sm font-medium text-ink-soft">Kontak darurat (dilengkapi saat karyawan masuk)</legend>
           <TextField label="Nama kontak darurat" value={form.emergencyContactName} onChange={(e) => set("emergencyContactName", e.target.value)} error={fe.emergencyContactName} />

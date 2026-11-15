@@ -14,6 +14,7 @@ import { listEmployeeAssets } from "@/server/services/assets";
 import { settlementOfEmployee } from "@/server/services/final-settlements";
 import { getEmployeeHandover } from "@/server/services/training/handover";
 import { listComponents } from "@/server/services/components";
+import { currentContractOf } from "@/server/services/documents";
 import { getBalance, getLedger, getLeavePolicy } from "@/server/services/leave";
 import { listCorrections } from "@/server/services/attendance";
 import { env } from "@/server/env";
@@ -44,7 +45,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
   try { e = await getEmployee(user, id); } catch (err) { if (err instanceof AppError) notFound(); throw err; }
   const today = todayIso(env().APP_TIMEZONE);
   const year = Number(today.slice(0, 4));
-  const [divisions, comps, balance, ledger, leavePolicy, corrections, org, orgHistory, people, checklists, assignable, assets, settlement, handover] = await Promise.all([
+  const [divisions, comps, balance, ledger, leavePolicy, corrections, org, orgHistory, people, checklists, assignable, assets, settlement, handover, contract] = await Promise.all([
     listDivisions(user),
     actorCan(user, "payroll:components") ? listComponents(user, id) : Promise.resolve(null),
     actorCan(user, "leave:view_all") ? getBalance(user, id, year) : Promise.resolve(null),
@@ -59,6 +60,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
     listEmployeeAssets(user, id),
     actorCan(user, "payroll:view") ? settlementOfEmployee(user, id) : Promise.resolve(null),
     !e.isActive && actorCan(user, "employee:manage") ? getEmployeeHandover(user, id) : Promise.resolve(null),
+    actorCan(user, "document:view_all") ? currentContractOf(user, id) : Promise.resolve(null),
   ]);
   // Pemisahan tugas: selain Direktur, data penggajian/cuti DIRI SENDIRI tampil baca-saja (service juga menolak). Lihat selfModificationBlocked.
   const ownRecord = selfModificationBlocked(user.role, user.employeeId, id);
@@ -77,7 +79,13 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
           <div className="flex flex-wrap gap-1.5"><Badge>{EMPLOYMENT_LABEL[e.employmentStatus]}</Badge>{e.isActive ? <Badge tone="green">Aktif</Badge> : <Badge tone="red">Nonaktif · berhenti {formatDateLong(e.endDate)}</Badge>}{e.userEmail ? <Badge tone="blue">Akun: {e.userEmail}</Badge> : <Badge>Belum punya akun login</Badge>}</div>
         </div>
         <dl className="grid divide-y divide-line px-5 md:grid-cols-2 md:gap-x-10 md:divide-y-0">
-          <div className="divide-y divide-line">{row("Mulai bekerja", formatDateLong(e.joinDate))}{row("Telepon", e.phone)}{row("Email", e.email)}{row("Alamat", e.address)}</div>
+          <div className="divide-y divide-line">{row("Mulai bekerja", formatDateLong(e.joinDate))}
+            {(contract || e.employmentStatus === "CONTRACT") && row("Akhir kontrak", contract
+              ? (contract.endDate
+                ? <span data-testid="contract-end">{formatDateLong(contract.endDate)} · {contract.daysLeft! >= 0 ? `${contract.daysLeft} hari lagi` : `berakhir ${-contract.daysLeft!} hari lalu`} {contract.phase === "EXPIRING" && <Badge tone="amber">Segera berakhir</Badge>}{contract.phase === "EXPIRED" && <Badge tone="red">Sudah berakhir</Badge>}</span>
+                : <span data-testid="contract-end">Tanpa batas waktu (tidak ada pengingat)</span>)
+              : <span data-testid="contract-missing" className="text-amber-800">Belum ada kontrak tercatat — pengingat H-3 bulan dan H-1 bulan <strong>tidak akan terkirim</strong>. Unggah kontrak di menu <Link href="/dokumen" className="underline">Dokumen</Link>.</span>)}
+            {row("Tempat lahir", e.birthPlace)}{row("Tanggal lahir", e.birthDate ? formatDateLong(e.birthDate) : null)}{row("Telepon", e.phone)}{row("Email", e.email)}{row("Alamat", e.address)}</div>
           <div className="divide-y divide-line">{row("Bank", e.bankName)}{row("No. rekening", e.bankAccountMasked)}{row("Atas nama", e.bankAccountHolder)}{row("Kontak darurat", e.emergencyContactName ? `${e.emergencyContactName}${e.emergencyContactRelation ? ` (${e.emergencyContactRelation})` : ""}${e.emergencyContactPhone ? ` · ${e.emergencyContactPhone}` : ""}` : null)}{row("Catatan", e.notes)}</div>
         </dl>
       </Card>

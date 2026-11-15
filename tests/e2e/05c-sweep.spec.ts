@@ -154,6 +154,7 @@ test("batas hak akses: Karyawan ditolak di rute admin; HR ditolak di rute khusus
     ["POST", "/api/attendance/correct"],
     ["GET", "/api/documents"], ["GET", "/api/assignments"], ["POST", "/api/allowance-receipts"], ["POST", `/api/documents/${UUID}/decision`],
     ["POST", `/api/documents/${UUID}/archive`], ["POST", "/api/documents"], ["PUT", `/api/employees/${UUID}/leave-policy`], ["GET", `/api/employees/${UUID}/leave-policy`],
+    ["GET", "/api/profile-requests"], ["POST", `/api/profile-requests/${UUID}/decision`],   // pengajuan perubahan data diri: daftar & keputusan hanya HR/Direktur
   ];
   const HR_DENIED: [Method, string][] = [
     ["GET", "/api/audit-logs"], ["PUT", "/api/settings/attendance"], ["PUT", "/api/settings/payroll-rules"], ["PUT", "/api/settings/statutory"], ["PUT", "/api/settings/security"],

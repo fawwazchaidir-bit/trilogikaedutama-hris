@@ -9,12 +9,13 @@ import { isoToDate } from "../json";
 import { encryptField } from "../crypto";
 import { employeeSchema } from "./employees";
 import { parseCsv } from "@/lib/csv";
-import { isValidIsoDate } from "@/lib/time";
+import { isValidIsoDate, todayIso } from "@/lib/time";
+import { env } from "../env";
 
 export const MAX_IMPORT_ROWS = 500;
 export type ImportMode = "skip" | "update";
 
-type Field = "employeeNo" | "fullName" | "division" | "position" | "status" | "joinDate" | "phone" | "email" | "address" | "bankName" | "bankAccountNo" | "bankAccountHolder" | "notes";
+type Field = "employeeNo" | "fullName" | "division" | "position" | "status" | "joinDate" | "phone" | "email" | "address" | "bankName" | "bankAccountNo" | "bankAccountHolder" | "notes" | "birthPlace" | "birthDate";
 
 /** Nama kolom yang dikenali (tanpa membedakan huruf besar/kecil, spasi, dan tanda baca). */
 const ALIASES: Record<Field, string[]> = {
@@ -31,13 +32,15 @@ const ALIASES: Record<Field, string[]> = {
   bankAccountNo: ["rekening", "norekening", "nomorrekening", "accountno"],
   bankAccountHolder: ["pemilikrekening", "namapemilikrekening", "atasnama", "pemilik"],
   notes: ["catatan", "keterangan", "notes"],
+  birthPlace: ["tempatlahir", "tmplahir", "birthplace"],
+  birthDate: ["tanggallahir", "tgllahir", "birthdate", "dob"],
 };
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
-export const IMPORT_TEMPLATE_HEADERS = ["No. Induk", "Nama Lengkap", "Divisi", "Jabatan", "Status", "Mulai Bekerja", "Telepon", "Email", "Alamat", "Bank", "Nomor Rekening", "Pemilik Rekening", "Catatan"];
+export const IMPORT_TEMPLATE_HEADERS = ["No. Induk", "Nama Lengkap", "Divisi", "Jabatan", "Status", "Mulai Bekerja", "Telepon", "Email", "Alamat", "Bank", "Nomor Rekening", "Pemilik Rekening", "Catatan", "Tempat Lahir", "Tanggal Lahir"];
 export const IMPORT_TEMPLATE_ROWS = [
-  ["DEMO-101", "Contoh Satu (fiktif)", "Operasional", "Staf Administrasi", "Tetap", "2026-01-05", "0812-0000-0001", "contoh1@contoh.test", "Jl. Contoh No. 1", "Bank Contoh", "1234567890", "Contoh Satu", ""],
-  ["DEMO-102", "Contoh Dua (fiktif)", "Pemasaran", "Staf Pemasaran", "Kontrak", "05/02/2026", "0812-0000-0002", "contoh2@contoh.test", "Jl. Contoh No. 2", "", "", "", "Hapus dua baris contoh ini sebelum mengunggah"],
+  ["DEMO-101", "Contoh Satu (fiktif)", "Operasional", "Staf Administrasi", "Tetap", "2026-01-05", "0812-0000-0001", "contoh1@contoh.test", "Jl. Contoh No. 1", "Bank Contoh", "1234567890", "Contoh Satu", "", "Sleman", "1995-03-04"],
+  ["DEMO-102", "Contoh Dua (fiktif)", "Pemasaran", "Staf Pemasaran", "Kontrak", "05/02/2026", "0812-0000-0002", "contoh2@contoh.test", "Jl. Contoh No. 2", "", "", "", "Hapus dua baris contoh ini sebelum mengunggah", "Bantul", "17/08/1998"],
 ];
 
 const STATUS_MAP: Record<string, "PERMANENT" | "CONTRACT" | "INTERN"> = {
@@ -141,9 +144,16 @@ async function analyze(actor: Actor, bytes: Uint8Array, filename: string, mode: 
     const join = normalizeDate(get("joinDate"));
     if (!join) errors.push(`Tanggal mulai "${get("joinDate")}" tidak valid (gunakan YYYY-MM-DD atau DD/MM/YYYY)`);
     const divisionName = get("division") || null;
+    // Tanggal lahir: kosong = tidak diisi; terisi tetapi tidak valid / di masa depan = baris bermasalah.
+    const rawBirth = get("birthDate");
+    const birth = rawBirth ? normalizeDate(rawBirth) : null;
+    if (rawBirth && !birth) errors.push(`Tanggal lahir "${rawBirth}" tidak valid (gunakan YYYY-MM-DD atau DD/MM/YYYY)`);
+    else if (birth && birth > todayIso(env().APP_TIMEZONE)) errors.push("Tanggal lahir tidak boleh di masa depan");
     const candidate = {
       employeeNo: get("employeeNo"), fullName: get("fullName"), position: get("position"), employmentStatus: status ?? "PERMANENT", joinDate: join ?? "",
       phone: get("phone"), email: get("email"), address: get("address"), bankName: get("bankName"), bankAccountHolder: get("bankAccountHolder"), notes: get("notes"),
+      ...(birth ? { birthDate: birth } : {}),
+      birthPlace: get("birthPlace"),
       ...(get("bankAccountNo") ? { bankAccountNo: get("bankAccountNo") } : {}), divisionId: divisionName ? divByName.get(divisionName.toLowerCase()) ?? null : null,
     };
     const v = employeeSchema.safeParse(candidate);
@@ -190,7 +200,7 @@ export async function commitEmployeeImport(actor: Actor, bytes: Uint8Array, file
       const bank = d.bankAccountNo ? (() => { const digits = d.bankAccountNo!.replace(/\D/g, ""); return { bankAccountEnc: encryptField(digits), bankAccountLast4: digits.slice(-4) }; })() : {};
       if (row.action === "create") {
         await tx.employee.create({
-          data: { employeeNo: d.employeeNo, fullName: d.fullName, divisionId, position: d.position, employmentStatus: d.employmentStatus, joinDate: isoToDate(d.joinDate), phone: d.phone, email: d.email, address: d.address, bankName: d.bankName, bankAccountHolder: d.bankAccountHolder, notes: d.notes, ...bank },
+          data: { employeeNo: d.employeeNo, fullName: d.fullName, divisionId, position: d.position, employmentStatus: d.employmentStatus, joinDate: isoToDate(d.joinDate), phone: d.phone, email: d.email, address: d.address, bankName: d.bankName, bankAccountHolder: d.bankAccountHolder, notes: d.notes, birthPlace: d.birthPlace ?? null, birthDate: d.birthDate ? isoToDate(d.birthDate) : null, ...bank },
         });
       } else {
         const existingId = a.existingByNo.get(d.employeeNo.toLowerCase())!;
@@ -202,6 +212,7 @@ export async function commitEmployeeImport(actor: Actor, bytes: Uint8Array, file
             ...(has("division") ? { divisionId } : {}), ...(has("phone") ? { phone: d.phone } : {}), ...(has("email") ? { email: d.email } : {}),
             ...(has("address") ? { address: d.address } : {}), ...(has("bankName") ? { bankName: d.bankName } : {}),
             ...(has("bankAccountHolder") ? { bankAccountHolder: d.bankAccountHolder } : {}), ...(has("notes") ? { notes: d.notes } : {}), ...bank,
+            ...(has("birthPlace") ? { birthPlace: d.birthPlace ?? null } : {}), ...(has("birthDate") ? { birthDate: d.birthDate ? isoToDate(d.birthDate) : null } : {}),
           } satisfies Prisma.EmployeeUncheckedUpdateInput,
         });
       }

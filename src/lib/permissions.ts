@@ -55,6 +55,7 @@ export const PERMISSIONS = [
   "assignment:view_all",     // melihat Surat Tugas & Bukti Penerimaan Uang Harian
   "assignment:manage",       // menerbitkan / membatalkan surat tugas, menerbitkan bukti penerimaan uang harian
   "assignment:revoke",       // membatalkan bukti penerimaan uang harian yang sudah terbit (pimpinan)
+  "profile_request:review",  // memutuskan pengajuan perubahan data diri karyawan (HR; Direktur dapat mengambil alih). HR tidak dapat memutuskan pengajuannya SENDIRI.
   "chat:moderate",           // Obrolan: membuat/mengarsipkan kanal publik, menyembunyikan pesan di kanal publik, menerima laporan
   "chat:audit_access",       // Obrolan: membaca japri siapa pun (hanya Direktur; setiap pembukaan tercatat di Audit Log)
 ] as const;
@@ -79,6 +80,7 @@ export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
     "location:review",
     "document:view_all", "document:manage",
     "assignment:view_all", "assignment:manage",
+    "profile_request:review",
     "chat:moderate",
   ]),
   EMPLOYEE: new Set<Permission>([]),
@@ -132,6 +134,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/profil", label: "Profil & Jadwal", selfService: true, group: "saya" },
   { href: "/akun", label: "Keamanan & Notifikasi", group: "saya" },
   { href: "/karyawan", label: "Karyawan", anyOf: ["employee:view"], group: "sdm" },
+  { href: "/perubahan-data", label: "Perubahan Data", anyOf: ["profile_request:review"], group: "sdm" },
   { href: "/masuk-berhenti", label: "Masuk & Berhenti", anyOf: ["employee:view"], group: "sdm" },
   { href: "/aset", label: "Aset", anyOf: ["employee:view"], group: "sdm" },
   { href: "/jadwal", label: "Jadwal & Libur", anyOf: ["schedule:manage"], group: "sdm" },

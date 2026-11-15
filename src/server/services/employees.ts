@@ -11,7 +11,7 @@ import { dateToIso, isoToDate } from "../json";
 import { decryptField, encryptField } from "../crypto";
 import { env } from "../env";
 import type { ReportTable } from "../export";
-import { isoDate, optionalEmail, optionalPhone, optionalText, requiredText, uuid } from "@/lib/validation/common";
+import { isoDate, optionalEmail, optionalIsoDateKeep, optionalPhone, optionalText, optionalTextKeep, requiredText, uuid } from "@/lib/validation/common";
 import { maskAccount } from "@/lib/payroll";
 import { TAX_STATUSES, type TaxStatus } from "@/lib/statutory";
 import { EMPLOYMENT_LABEL, type EmploymentStatus } from "@/lib/labels";
@@ -50,6 +50,9 @@ export const employeeSchema = z.object({
   emergencyContactName: optionalText(100, "Nama kontak darurat"),
   emergencyContactRelation: optionalText(50, "Hubungan kontak darurat"),
   emergencyContactPhone: optionalPhone,
+  /** Tempat & tanggal lahir. undefined = tidak diubah; kosong = hapus. Tanggal tidak boleh di masa depan (diperiksa di layanan). */
+  birthPlace: optionalTextKeep(100, "Tempat lahir"),
+  birthDate: optionalIsoDateKeep,
   // Atribut statutori (dipakai bila BPJS/PPh 21 otomatis aktif). undefined = tidak diubah (bawaan saat membuat).
   taxStatus: z.enum(TAX_STATUSES as unknown as [TaxStatus, ...TaxStatus[]]).optional(),
   hasNpwp: z.boolean().optional(),
@@ -92,6 +95,8 @@ export interface EmployeeDto {
   emergencyContactName: string | null;
   emergencyContactRelation: string | null;
   emergencyContactPhone: string | null;
+  birthPlace: string | null;
+  birthDate: string | null;
   userId: string | null;
   userEmail: string | null;
   taxStatus: TaxStatus;
@@ -108,7 +113,7 @@ export const toEmployeeDto = (e: Row): EmployeeDto => ({
   position: e.position, employmentStatus: e.employmentStatus, jobLevel: e.jobLevel, joinDate: dateToIso(e.joinDate), endDate: e.endDate ? dateToIso(e.endDate) : null,
   phone: e.phone, email: e.email, address: e.address, bankName: e.bankName, bankAccountMasked: maskAccount(e.bankAccountLast4),
   bankAccountHolder: e.bankAccountHolder, photoUrl: e.photoFileId ? `/api/files/${e.photoFileId}` : null,
-  isActive: e.isActive, notes: e.notes, emergencyContactName: e.emergencyContactName, emergencyContactRelation: e.emergencyContactRelation, emergencyContactPhone: e.emergencyContactPhone, userId: e.userId, userEmail: e.user?.email ?? null,
+  isActive: e.isActive, notes: e.notes, emergencyContactName: e.emergencyContactName, emergencyContactRelation: e.emergencyContactRelation, emergencyContactPhone: e.emergencyContactPhone, birthPlace: e.birthPlace, birthDate: e.birthDate ? dateToIso(e.birthDate) : null, userId: e.userId, userEmail: e.user?.email ?? null,
   taxStatus: e.taxStatus, hasNpwp: e.hasNpwp, bpjsHealthEnrolled: e.bpjsHealthEnrolled, bpjsEmploymentEnrolled: e.bpjsEmploymentEnrolled,
 });
 
@@ -205,6 +210,11 @@ export async function getEmployee(actor: Actor, id: string): Promise<EmployeeDto
   return toEmployeeDto(e);
 }
 
+/** Tanggal lahir tidak boleh di masa depan (batas bawah 1900 dijaga CHECK basis data). */
+function assertBirthDate(birthDate: string | null | undefined) {
+  if (birthDate && birthDate > todayIso(env().APP_TIMEZONE)) throw Errors.validation("Tanggal lahir tidak boleh di masa depan.", { birthDate: "Di masa depan" });
+}
+
 async function assertUnique(tx: Prisma.TransactionClient, employeeNo: string, exceptId?: string) {
   const dup = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM employees WHERE lower("employeeNo") = lower(${employeeNo}) ${exceptId ? Prisma.sql`AND id <> ${exceptId}::uuid` : Prisma.empty} LIMIT 1`;
@@ -243,6 +253,7 @@ function statutoryFields(input: z.infer<typeof employeeSchema>, defaults: { bpjs
 export async function createEmployee(actor: Actor, raw: unknown): Promise<EmployeeDto> {
   assertCan(actor, "employee:manage");
   const input = parseInput(employeeSchema, raw);
+  assertBirthDate(input.birthDate);
   return transaction(async (tx) => {
     await assertUnique(tx, input.employeeNo);
     await assertDivision(tx, input.divisionId);
@@ -252,6 +263,7 @@ export async function createEmployee(actor: Actor, raw: unknown): Promise<Employ
         employmentStatus: input.employmentStatus, joinDate: isoToDate(input.joinDate), phone: input.phone, email: input.email,
         address: input.address, bankName: input.bankName, bankAccountHolder: input.bankAccountHolder, notes: input.notes,
         emergencyContactName: input.emergencyContactName, emergencyContactRelation: input.emergencyContactRelation, emergencyContactPhone: input.emergencyContactPhone,
+        birthPlace: input.birthPlace, birthDate: input.birthDate ? isoToDate(input.birthDate) : input.birthDate,
         ...bankFields(input),
         ...statutoryFields(input, input.employmentStatus === "INTERN" ? { bpjsHealthEnrolled: false, bpjsEmploymentEnrolled: false } : {}),
       },
@@ -271,6 +283,7 @@ export async function createEmployee(actor: Actor, raw: unknown): Promise<Employ
 export async function updateEmployee(actor: Actor, id: string, raw: unknown): Promise<EmployeeDto> {
   assertCan(actor, "employee:manage");
   const input = parseInput(employeeSchema, raw);
+  assertBirthDate(input.birthDate);
   return transaction(async (tx) => {
     const before = await tx.employee.findUnique({ where: { id }, include });
     if (!before) throw Errors.notFound("Karyawan");
@@ -284,6 +297,7 @@ export async function updateEmployee(actor: Actor, id: string, raw: unknown): Pr
       employmentStatus: input.employmentStatus, joinDate: isoToDate(input.joinDate), phone: input.phone, email: input.email,
       address: input.address, bankName: input.bankName, bankAccountHolder: input.bankAccountHolder, notes: input.notes,
       emergencyContactName: input.emergencyContactName, emergencyContactRelation: input.emergencyContactRelation, emergencyContactPhone: input.emergencyContactPhone,
+      birthPlace: input.birthPlace, birthDate: input.birthDate ? isoToDate(input.birthDate) : input.birthDate,
       ...bankFields(input),
       ...statutoryFields(input),
     } satisfies Prisma.EmployeeUncheckedUpdateInput;
@@ -294,6 +308,7 @@ export async function updateEmployee(actor: Actor, id: string, raw: unknown): Pr
       joinDate: dateToIso(r.joinDate), phone: r.phone, email: r.email, address: r.address, bankName: r.bankName,
       bankAccountHolder: r.bankAccountHolder, bankAccountLast4: r.bankAccountLast4, notes: r.notes,
       emergencyContactName: r.emergencyContactName, emergencyContactRelation: r.emergencyContactRelation, emergencyContactPhone: r.emergencyContactPhone,
+      birthPlace: r.birthPlace, birthDate: r.birthDate ? dateToIso(r.birthDate) : null,
       taxStatus: r.taxStatus, hasNpwp: r.hasNpwp, bpjsHealthEnrolled: r.bpjsHealthEnrolled, bpjsEmploymentEnrolled: r.bpjsEmploymentEnrolled,
     });
     const d = diffFields(flat(before), flat(e));
@@ -421,6 +436,8 @@ export async function employeesTable(actor: Actor, raw: unknown = {}): Promise<R
       { key: "position", label: "Jabatan", type: "text", width: 22 },
       { key: "status", label: "Status", type: "text", width: 10 },
       { key: "joinDate", label: "Mulai Bekerja", type: "date", width: 13 },
+      { key: "birthPlace", label: "Tempat Lahir", type: "text", width: 16 },
+      { key: "birthDate", label: "Tanggal Lahir", type: "date", width: 13 },
       { key: "phone", label: "Telepon", type: "text", width: 16 },
       { key: "email", label: "Email", type: "text", width: 26 },
       { key: "address", label: "Alamat", type: "text", width: 34 },
@@ -430,7 +447,7 @@ export async function employeesTable(actor: Actor, raw: unknown = {}): Promise<R
     ],
     rows: rows.map((e) => ({
       employeeNo: e.employeeNo, fullName: e.fullName, division: e.division?.name ?? "", position: e.position,
-      status: EMPLOYMENT_LABEL[e.employmentStatus], joinDate: dateToIso(e.joinDate), phone: e.phone ?? "", email: e.email ?? "",
+      status: EMPLOYMENT_LABEL[e.employmentStatus], joinDate: dateToIso(e.joinDate), birthPlace: e.birthPlace ?? "", birthDate: e.birthDate ? dateToIso(e.birthDate) : "", phone: e.phone ?? "", email: e.email ?? "",
       address: e.address ?? "", bank: e.bankName ?? "", account: maskAccount(e.bankAccountLast4) ?? "", active: e.isActive ? "Ya" : "Tidak",
     })),
     totals: null,

@@ -4,6 +4,8 @@ import { KeyRound, UserRound } from "lucide-react";
 import { requirePageSelf } from "@/server/auth/current";
 import { getEmployee } from "@/server/services/employees";
 import { getOrgProfile } from "@/server/services/org";
+import { listMyProfileRequests } from "@/server/services/profile-requests";
+import { ProfileChangeCard } from "@/components/profile-change-card";
 import { getEmployeeRange } from "@/server/services/attendance";
 import { env } from "@/server/env";
 import { Card, CardHeader, PageHeader } from "@/components/ui/card";
@@ -20,11 +22,11 @@ export const dynamic = "force-dynamic";
 export default async function ProfilePage() {
   const user = await requirePageSelf();
   const today = todayIso(env().APP_TIMEZONE);
-  const [e, week, org] = await Promise.all([getEmployee(user, user.employeeId), getEmployeeRange(user, user.employeeId, today, addDays(today, 13)), getOrgProfile(user, user.employeeId)]);
+  const [e, week, org, requests] = await Promise.all([getEmployee(user, user.employeeId), getEmployeeRange(user, user.employeeId, today, addDays(today, 13)), getOrgProfile(user, user.employeeId), listMyProfileRequests(user)]);
   const row = (k: string, v: React.ReactNode) => (<div className="grid grid-cols-[8rem_1fr] gap-2 py-2 text-sm"><dt className="text-muted">{k}</dt><dd className="font-medium">{v || "—"}</dd></div>);
   return (
     <div>
-      <PageHeader title="Profil & Jadwal" description="Data kepegawaian Anda. Untuk perubahan data, hubungi Admin/HR." actions={<Link href="/change-password" className="inline-flex h-10 items-center gap-2 rounded-md border border-line bg-white px-4 text-sm font-medium hover:bg-canvas"><KeyRound className="size-4" />Ganti password</Link>} />
+      <PageHeader title="Profil & Jadwal" description="Data kepegawaian Anda. Alamat, telepon, kontak darurat, rekening, serta tempat dan tanggal lahir dapat Anda ajukan sendiri (berlaku setelah disetujui HR atau Direktur); data lain, hubungi Admin/HR." actions={<Link href="/change-password" className="inline-flex h-10 items-center gap-2 rounded-md border border-line bg-white px-4 text-sm font-medium hover:bg-canvas"><KeyRound className="size-4" />Ganti password</Link>} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,26rem)_1fr]">
         <Card>
           <div className="flex items-center gap-4 border-b border-line p-5">
@@ -35,7 +37,8 @@ export default async function ProfilePage() {
             <div><p className="text-lg font-semibold">{e.fullName}</p><p className="text-sm text-muted">{e.position}{e.divisionName ? ` · ${e.divisionName}` : ""}</p><div className="mt-1 flex gap-1"><Badge>{EMPLOYMENT_LABEL[e.employmentStatus]}</Badge>{!e.isActive && <Badge tone="red">Nonaktif</Badge>}</div></div>
           </div>
           <dl className="divide-y divide-line px-5">
-            {row("No. Induk", e.employeeNo)}{row("Atasan langsung", org.supervisor ? `${org.supervisor.name} · ${org.supervisor.position}` : null)}{row("Jabatan berlaku sejak", formatDateLong(org.effectiveFrom))}{row("Mulai bekerja", formatDateLong(e.joinDate))}{row("Telepon", e.phone)}{row("Email", e.email)}{row("Alamat", e.address)}
+            {row("No. Induk", e.employeeNo)}{row("Atasan langsung", org.supervisor ? `${org.supervisor.name} · ${org.supervisor.position}` : null)}{row("Jabatan berlaku sejak", formatDateLong(org.effectiveFrom))}{row("Mulai bekerja", formatDateLong(e.joinDate))}{row("Tempat lahir", e.birthPlace)}{row("Tanggal lahir", e.birthDate ? formatDateLong(e.birthDate) : null)}{row("Telepon", e.phone)}{row("Email", e.email)}{row("Alamat", e.address)}
+            {row("Kontak darurat", e.emergencyContactName ? `${e.emergencyContactName}${e.emergencyContactRelation ? ` (${e.emergencyContactRelation})` : ""}${e.emergencyContactPhone ? ` · ${e.emergencyContactPhone}` : ""}` : null)}
             {row("Rekening gaji", e.bankAccountMasked ? `${e.bankName ?? ""} ${e.bankAccountMasked}` : null)}
           </dl>
         </Card>
@@ -54,6 +57,7 @@ export default async function ProfilePage() {
           </Table></TableWrap>
         </Card>
       </div>
+      <div className="mt-4"><ProfileChangeCard employee={e} requests={requests} today={today} /></div>
     </div>
   );
 }

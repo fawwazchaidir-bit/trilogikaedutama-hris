@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/server/db";
 import { AppError } from "@/server/errors";
-import { archiveDocument, createDocument, decideRenewal, documentAttentionCount, getDocument, listDocuments, listMyDocuments, readDocumentFile, runContractReminders } from "@/server/services/documents";
+import { archiveDocument, createDocument, currentContractOf, decideRenewal, documentAttentionCount, getDocument, listDocuments, listMyDocuments, readDocumentFile, runContractReminders } from "@/server/services/documents";
 import { listNotifications } from "@/server/services/notifications";
 import { readFileForActor } from "@/server/services/files";
 import { resetDb, seedFixtures, type Fixtures } from "../helpers/db";
@@ -85,7 +85,7 @@ describe("unggah & akses dokumen", () => {
 });
 
 describe("pengingat H-3 bulan & keputusan pimpinan", () => {
-  it("pimpinan (Super Admin) menerima pengingat tepat H-3 bulan; HR/karyawan tidak; tidak terkirim ganda", async () => {
+  it("Direktur DAN HR menerima pengingat tepat H-3 bulan; karyawan tidak; tidak terkirim ganda", async () => {
     const d = await createDocument(fx.hr, contract(), pdf(), NOW); // berakhir 2027-03-01 → H-3 bulan = 2026-12-01
     expect(await runContractReminders(at("2026-11-30"))).toMatchObject({ checked: 1, sent: 0 });
     expect(await notifTypes(fx.superAdmin)).not.toContain("document.contract_expiring");
@@ -97,7 +97,14 @@ describe("pengingat H-3 bulan & keputusan pimpinan", () => {
     expect(sa[0]).toMatchObject({ href: "/dokumen?view=perlu-keputusan" });
     expect(sa[0]!.title).toMatch(/Ayu Lestari/);
     expect(sa[0]!.body).toMatch(/H-3 bulan/);
-    expect(await notifTypes(fx.hr)).not.toContain("document.contract_expiring");
+    // HR ikut diberi tahu (butuh menyiapkan perpanjangan / one month notice) dengan arahan yang berbeda: Direktur memutuskan, HR menyiapkan.
+    const hrN = (await listNotifications(fx.hr, 50)).items.filter((n) => n.type === "document.contract_expiring");
+    expect(hrN).toHaveLength(1);
+    expect(hrN[0]!.title).toMatch(/Ayu Lestari/);
+    expect(hrN[0]!.body).toMatch(/H-3 bulan/);
+    expect(hrN[0]!.body).toMatch(/one month notice/);
+    expect(hrN[0]!.body).not.toMatch(/Mohon putuskan/);
+    expect(sa[0]!.body).toMatch(/Mohon putuskan/);
     expect(await notifTypes(fx.emp1)).not.toContain("document.contract_expiring");
 
     // Berjalan lagi di hari yang sama & besoknya → tidak dikirim ulang (idempoten)
@@ -109,6 +116,8 @@ describe("pengingat H-3 bulan & keputusan pimpinan", () => {
     expect((await runContractReminders(at("2027-02-15"))).sent).toBe(1);
     expect((await runContractReminders(at("2027-02-16"))).sent).toBe(0);
     expect((await listNotifications(fx.superAdmin, 50)).items.filter((n) => n.type === "document.contract_expiring")).toHaveLength(3);
+    // HR menerima tonggak yang sama: H-3 bulan, H-1 bulan, H-14 hari
+    expect((await listNotifications(fx.hr, 50)).items.filter((n) => n.type === "document.contract_expiring").map((n) => /H-(3 bulan|1 bulan|14 hari)/.exec(n.body ?? "")?.[0]).sort()).toEqual(["H-1 bulan", "H-14 hari", "H-3 bulan"]);
   });
 
   it("pekerja dijalankan serentak → tetap satu pengingat", async () => {
@@ -188,5 +197,29 @@ describe("pengingat H-3 bulan & keputusan pimpinan", () => {
     const d = await createDocument(fx.hr, contract(), pdf(), NOW);
     await expect(prisma.$executeRawUnsafe(`UPDATE employee_documents SET "renewalDecision" = 'CONTINUE' WHERE id = '${d.id}'`)).rejects.toThrow(/employee_documents_decision/);
     await expect(prisma.$executeRawUnsafe(`UPDATE employee_documents SET "kind" = 'OTHER' WHERE id = '${d.id}'`)).rejects.toThrow(/tidak dapat diubah/);
+  });
+});
+
+describe("ringkasan kontrak berlaku (tampil di data karyawan: tanggal akhir)", () => {
+  it("belum ada kontrak → null (pengingat tidak akan terkirim); hanya HR/Direktur yang boleh melihat", async () => {
+    expect(await currentContractOf(fx.hr, fx.empIds[0]!, NOW)).toBeNull();
+    expect((await fail(currentContractOf(fx.emp1, fx.empIds[0]!, NOW)))?.code).toBe("FORBIDDEN");
+  });
+  it("kontrak berbatas waktu: tanggal akhir, sisa hari, dan fase (ACTIVE → EXPIRING → EXPIRED)", async () => {
+    await createDocument(fx.hr, contract({ endDate: "2027-03-01" }), pdf(), NOW);
+    expect(await currentContractOf(fx.hr, fx.empIds[0]!, NOW)).toMatchObject({ endDate: "2027-03-01", daysLeft: 120, phase: "ACTIVE" });
+    expect(await currentContractOf(fx.superAdmin, fx.empIds[0]!, at("2026-12-01"))).toMatchObject({ daysLeft: 90, phase: "EXPIRING" });   // H-3 bulan
+    expect(await currentContractOf(fx.hr, fx.empIds[0]!, at("2027-03-10"))).toMatchObject({ daysLeft: -9, phase: "EXPIRED" });
+  });
+  it("kontrak tanpa tanggal akhir (PKWTT) → endDate null, tidak ada pengingat", async () => {
+    await createDocument(fx.hr, contract({ title: "PKWTT", endDate: null }), pdf(), NOW);
+    expect(await currentContractOf(fx.hr, fx.empIds[0]!, NOW)).toMatchObject({ endDate: null, daysLeft: null, phase: "NO_EXPIRY" });
+  });
+  it("yang diarsipkan tidak dihitung; kontrak terbaru yang dipakai", async () => {
+    const old = await createDocument(fx.hr, contract({ title: "PKWT I", startDate: "2025-03-01", endDate: "2026-02-28" }), pdf(), NOW);
+    const cur = await createDocument(fx.hr, contract({ title: "PKWT II", startDate: "2026-03-01", endDate: "2027-03-01" }), pdf("k2.pdf"), NOW);
+    expect((await currentContractOf(fx.hr, fx.empIds[0]!, NOW))?.documentId).toBe(cur.id);
+    await archiveDocument(fx.hr, cur.id, { reason: "Salah unggah, kontrak ini bukan milik karyawan" });
+    expect((await currentContractOf(fx.hr, fx.empIds[0]!, NOW))?.documentId).toBe(old.id);
   });
 });

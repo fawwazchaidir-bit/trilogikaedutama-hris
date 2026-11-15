@@ -15,7 +15,7 @@ const TABLES = [
   "training_project_checklist_items", "training_checklist_template_items", "training_checklist_templates", "training_task_comments", "training_tasks", "training_project_members", "training_projects", "training_programs", "training_access",
   "audit_logs", "daily_allowance_receipts", "assignment_assignees", "assignment_letters", "employee_documents", "notification_deliveries", "notifications", "overtime_requests", "location_checks", "two_factor_recovery_codes", "login_challenges", "password_reset_tokens", "payslips", "payroll_item_lines", "payroll_items", "payroll_runs", "salary_components",
   "leave_balance_entries", "leave_requests", "attendance_corrections", "attendances", "calendar_days", "schedule_assignments", "work_schedules",
-  "employees", "divisions", "stored_files", "sessions", "rate_limit_buckets", "company_settings", "users",
+  "employee_profile_requests", "hr_reminder_log", "employees", "divisions", "stored_files", "sessions", "rate_limit_buckets", "company_settings", "users",
 ];
 
 /** TRUNCATE tidak memicu trigger baris (append-only), sehingga aman untuk reset test. */

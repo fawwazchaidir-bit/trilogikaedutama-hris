@@ -331,17 +331,48 @@ async function remindIfDue(tx: Tx, id: string, today: string): Promise<boolean> 
   });
   if (upd.count === 0) return false;
   const left = daysLeft(end, today);
-  await notifyUsers(tx, await superAdminUserIds(tx), {
-    type: "document.contract_expiring",
-    title: `Kontrak ${doc.employee.fullName} berakhir ${left <= 0 ? "hari ini" : `${left} hari lagi`} — lanjut atau tidak?`,
-    body: `"${doc.title}" berakhir ${formatDateLong(end)} (pengingat H-${MILESTONE_TEXT[due.milestone.key] ?? due.milestone.label}). Mohon putuskan: lanjutkan atau tidak.`,
+  const lead = `H-${MILESTONE_TEXT[due.milestone.key] ?? due.milestone.label}`;
+  const title = `Kontrak ${doc.employee.fullName} berakhir ${left <= 0 ? "hari ini" : `${left} hari lagi`} — lanjut atau tidak?`;
+  // Direktur memutuskan; HR menyiapkan (perpanjangan kontrak, atau pemberitahuan tidak diperpanjang / one month notice) — keduanya diberi tahu pada tonggak yang sama.
+  const directors = await superAdminUserIds(tx);
+  const hr = (await reviewerUserIds(tx)).filter((u) => !directors.includes(u));
+  await notifyUsers(tx, directors, {
+    type: "document.contract_expiring", title,
+    body: `"${doc.title}" berakhir ${formatDateLong(end)} (pengingat ${lead}). Mohon putuskan: lanjutkan atau tidak.`,
+    href: `/dokumen?view=perlu-keputusan`,
+  });
+  await notifyUsers(tx, hr, {
+    type: "document.contract_expiring", title,
+    body: `"${doc.title}" berakhir ${formatDateLong(end)} (pengingat ${lead}). Siapkan perpanjangan kontrak atau pemberitahuan tidak diperpanjang (one month notice); keputusan lanjut atau tidak ada di Direktur.`,
     href: `/dokumen?view=perlu-keputusan`,
   });
   await writeAudit(tx, null, {
     action: "document.reminder", entityType: "EmployeeDocument", entityId: id,
-    summary: `Pengingat kontrak ${doc.employee.fullName} (H-${MILESTONE_TEXT[due.milestone.key]}) dikirim ke pimpinan`, after: { milestone: due.milestone.key, endDate: end },
+    summary: `Pengingat kontrak ${doc.employee.fullName} (${lead}) dikirim ke Direktur dan HR`, after: { milestone: due.milestone.key, endDate: end },
   });
   return true;
+}
+
+export interface ContractSummary {
+  documentId: string; title: string; startDate: string | null;
+  /** null = tanpa batas waktu (PKWTT) → tidak ada pengingat. */
+  endDate: string | null; daysLeft: number | null; phase: ContractPhase;
+}
+
+/**
+ * Kontrak kerja yang BERLAKU saat ini untuk satu karyawan (terbaru; yang sudah digantikan perpanjangan atau diarsipkan tidak dihitung) — ditampilkan di data karyawan
+ * agar HR melihat tanggal akhir kontrak di tempat yang sama dengan tanggal mulai bekerja. null = belum ada kontrak tercatat (dan karena itu tidak ada pengingat).
+ */
+export async function currentContractOf(actor: Actor, employeeId: string, nowDate: Date = new Date()): Promise<ContractSummary | null> {
+  assertCan(actor, "document:view_all");
+  const today = todayIso(env().APP_TIMEZONE, nowDate);
+  const doc = await prisma.employeeDocument.findFirst({
+    where: { employeeId, kind: "CONTRACT", archivedAt: null, renewedBy: { none: { archivedAt: null } } },
+    orderBy: [{ startDate: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+  });
+  if (!doc) return null;
+  const end = doc.endDate ? dateToIso(doc.endDate) : null;
+  return { documentId: doc.id, title: doc.title, startDate: doc.startDate ? dateToIso(doc.startDate) : null, endDate: end, daysLeft: end ? daysLeft(end, today) : null, phase: contractPhase(end, today) };
 }
 
 export interface ReminderRunResult { checked: number; sent: number; today: string }
