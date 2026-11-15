@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
-import { prisma, transaction } from "../../db";
+import { prisma, transaction, type Tx } from "../../db";
 import { env } from "../../env";
 import { Errors } from "../../errors";
 import { actorCan, type Actor } from "../../actor";
@@ -288,6 +288,17 @@ export async function letterPdf(actor: Actor, id: string, opts: { original?: boo
 
 const noteSchema = z.object({ note: requiredText(3, 500, "Catatan") });
 
+/**
+ * Tanda tangan penandatangan tambahan hanya berlaku untuk ISI yang mereka lihat saat menandatangani. Begitu surat keluar dari antrean tanda tangan (ditarik / dikembalikan) isinya
+ * boleh diubah, maka SEMUA tanda tangan tambahan dihanguskan dan wajib diulang setelah diajukan ulang. Trigger basis data hanya mengizinkan perubahan ini saat induk berstatus
+ * Draf/Dikembalikan, jadi dipanggil SESUDAH status induk diubah (dan SEBELUM status IN_REVIEW pada pengajuan). Mengembalikan jumlah tanda tangan yang dihanguskan.
+ */
+async function resetCosignatures(tx: Tx, actor: Actor, id: string, why: string): Promise<number> {
+  const r = await tx.letterSignatory.updateMany({ where: { documentId: id, signedAt: { not: null } }, data: { signedAt: null } });
+  if (r.count > 0) await writeAudit(tx, actor, { action: "letter.signatures_reset", entityType: "LetterDocument", entityId: id, summary: `${r.count} tanda tangan penandatangan tambahan dihanguskan (${why}); wajib menandatangani ulang setelah diajukan kembali` });
+  return r.count;
+}
+
 export async function submitLetter(actor: Actor, id: string): Promise<LetterDetailDto> {
   const d = await loadVisible(actor, id);
   if (d.creatorId !== actor.userId) throw Errors.forbidden();
@@ -306,6 +317,7 @@ export async function submitLetter(actor: Actor, id: string): Promise<LetterDeta
   if (!d.archiveOnly && d.type.kind !== "TUGAS" && hasPlaceholder(d.body as unknown as PmDoc)) fe.body ??= "Masih ada teks panduan dalam [kurung siku] yang belum diganti";
   if (Object.keys(fe).length) throw Errors.validation("Surat belum lengkap: " + Object.values(fe).join("; "), fe);
   const row = await transaction(async (tx) => {
+    await resetCosignatures(tx, actor, id, "pengajuan ulang: sisa tanda tangan lama dibersihkan");
     const u = await tx.letterDocument.update({ where: { id }, data: { status: "IN_REVIEW", submittedAt: new Date(), returnNote: null }, include });
     await event(tx, id, actor, "SUBMITTED");
     await writeAudit(tx, actor, { action: "letter.submit", entityType: "LetterDocument", entityId: id, summary: `Surat (${d.type.name}) diajukan ke penandatangan` });
@@ -321,6 +333,7 @@ export async function withdrawLetter(actor: Actor, id: string): Promise<LetterDe
   if (d.status !== "IN_REVIEW") throw Errors.conflict("Hanya surat yang menunggu penandatangan yang dapat ditarik.");
   const row = await transaction(async (tx) => {
     const u = await tx.letterDocument.update({ where: { id }, data: { status: "DRAFT", submittedAt: null }, include });
+    await resetCosignatures(tx, actor, id, "surat ditarik");
     await event(tx, id, actor, "WITHDRAWN");
     return u;
   });
@@ -344,6 +357,7 @@ export async function returnLetter(actor: Actor, id: string, raw: unknown): Prom
   const takeover = await assertReviewer(actor, d);
   const row = await transaction(async (tx) => {
     const u = await tx.letterDocument.update({ where: { id }, data: { status: "RETURNED", returnNote: note }, include });
+    await resetCosignatures(tx, actor, id, "surat dikembalikan untuk revisi");
     await event(tx, id, actor, takeover ? "TAKEOVER_RETURNED" : "RETURNED", takeover ? await takeoverNote(d, note) : note);
     if (takeover && d.signerId) await notifyUsers(tx, [d.signerId], { type: "letter.takeover", title: "Surat yang diajukan ke Anda diambil alih Direktur", body: noteFor(d), href: `/persuratan/${id}` });
     await writeAudit(tx, actor, { action: "letter.return", entityType: "LetterDocument", entityId: id, summary: `Surat dikembalikan untuk revisi`, reason: note });

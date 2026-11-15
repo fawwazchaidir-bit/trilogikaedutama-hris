@@ -313,6 +313,58 @@ describe("tahap 2a: HR penandatangan, surat Rahasia, multi-penandatangan, tanda 
     await expect(prisma.$executeRaw`UPDATE letter_signatories SET name = 'x' WHERE "documentId" = ${ba.id}::uuid`).rejects.toThrow(/HRIS-GUARD/);
   });
 
+  describe("tanda tangan penandatangan tambahan tidak berlaku untuk isi yang sudah berubah", () => {
+    const sigs = (id: string) => prisma.letterSignatory.findMany({ where: { documentId: id, kind: "INTERNAL" } });
+    async function signedBA() {
+      const ba = await draftReady(staf, manajer, { series: "EKS", code: 13 });
+      await updateLetter(staf, ba.id, { body: doc(p("Isi AWAL berita acara.")), signatories: [{ kind: "INTERNAL", userId: staf2.userId }, { kind: "EXTERNAL", name: "Ibu Mitra", title: "Kepala SPPG", org: "SPPG Contoh" }] });
+      await submitLetter(staf, ba.id);
+      await cosignLetter(staf2, ba.id);
+      expect((await sigs(ba.id)).every((x) => x.signedAt)).toBe(true);
+      return ba;
+    }
+    const reapprovalBlocked = async (id: string) => {
+      await submitLetter(staf, id);
+      expect((await sigs(id)).every((x) => x.signedAt === null), "tanda tangan lama harus hilang").toBe(true);
+      const e = await fail(approveLetter(manajer, id));
+      expect(e, "approve harus gagal sebelum tanda tangan ulang").toMatchObject(CONFLICT);
+      expect(e!.message).toMatch(/belum menandatangani/);
+      await cosignLetter(staf2, id);                                            // tanda tangan ulang atas isi BARU
+      expect((await approveLetter(manajer, id)).status).toBe("ISSUED");
+    };
+
+    it("ditarik lalu isi diubah dan diajukan ulang: penandatangan tambahan wajib menandatangani ulang", async () => {
+      const ba = await signedBA();
+      await withdrawLetter(staf, ba.id);
+      expect((await sigs(ba.id)).every((x) => x.signedAt === null)).toBe(true);   // hangus saat ditarik, bukan hanya saat diajukan ulang
+      await updateLetter(staf, ba.id, { body: doc(p("Isi BARU yang berbeda sama sekali.")) });
+      await reapprovalBlocked(ba.id);
+    });
+
+    it("dikembalikan lalu isi diubah dan diajukan ulang: wajib menandatangani ulang (juga untuk pengambilalihan Direktur)", async () => {
+      const ba = await signedBA();
+      await returnLetter(manajer, ba.id, { note: "Revisi isi" });
+      expect((await sigs(ba.id)).every((x) => x.signedAt === null)).toBe(true);
+      await updateLetter(staf, ba.id, { body: doc(p("Isi hasil revisi.")) });
+      await reapprovalBlocked(ba.id);
+    });
+
+    it("baris lama yang terlanjur memegang tanda tangan basi (data sebelum perbaikan) dibersihkan saat diajukan ulang", async () => {
+      const ba = await signedBA();
+      await withdrawLetter(staf, ba.id);
+      await prisma.letterSignatory.updateMany({ where: { documentId: ba.id, kind: "INTERNAL" }, data: { signedAt: new Date() } });   // tiru data lama (status Draf mengizinkan)
+      await updateLetter(staf, ba.id, { body: doc(p("Isi BARU.")) });
+      await reapprovalBlocked(ba.id);
+    });
+
+    it("penarikan tanpa tanda tangan tambahan, dan tanda tangan ulang tercatat; jejak peristiwa memuat penghangusan", async () => {
+      const ba = await signedBA();
+      await withdrawLetter(staf, ba.id);
+      const audit = await prisma.auditLog.findFirst({ where: { action: "letter.signatures_reset", entityId: ba.id } });
+      expect(audit?.summary).toMatch(/dihanguskan/);
+    });
+  });
+
   it("tanda tangan pribadi: Direktur untuk siapa saja; Manajer untuk dirinya; staf tidak; tidak untuk orang lain", async () => {
     await assertCanSetSignature(direktur, staf.userId);
     await assertCanSetSignature(manajer, manajer.userId);
