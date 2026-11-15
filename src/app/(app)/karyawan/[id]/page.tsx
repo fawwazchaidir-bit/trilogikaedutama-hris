@@ -69,7 +69,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
     <div className="space-y-4">
       <Link href="/karyawan" className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" />Daftar karyawan</Link>
       <PageHeader title={e.fullName} description={`${e.employeeNo} · ${e.position}${e.divisionName ? ` · ${e.divisionName}` : ""}`}
-        actions={<EmployeeActions employee={e} divisions={divisions} today={today} canManage={actorCan(user, "employee:manage")} canCreateAccount={actorCan(user, "user:manage") || actorCan(user, "user:manage_employee")} />} />
+        actions={<EmployeeActions employee={e} divisions={divisions} today={today} canManage={actorCan(user, "employee:manage") && !ownRecord} canCreateAccount={actorCan(user, "user:manage") || actorCan(user, "user:manage_employee")} />} />
       <Card>
         <div className="flex items-center gap-4 border-b border-line p-5">
           {e.photoUrl
@@ -89,7 +89,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
           <div className="divide-y divide-line">{row("Bank", e.bankName)}{row("No. rekening", e.bankAccountMasked)}{row("Atas nama", e.bankAccountHolder)}{row("Kontak darurat", e.emergencyContactName ? `${e.emergencyContactName}${e.emergencyContactRelation ? ` (${e.emergencyContactRelation})` : ""}${e.emergencyContactPhone ? ` · ${e.emergencyContactPhone}` : ""}` : null)}{row("Catatan", e.notes)}</div>
         </dl>
       </Card>
-      <OrgCard profile={org} history={orgHistory} divisions={divisions} people={people} canManage={actorCan(user, "employee:manage") && e.isActive} today={today} />
+      <OrgCard profile={org} history={orgHistory} divisions={divisions} people={people} canManage={actorCan(user, "employee:manage") && e.isActive && !ownRecord} today={today} />
       <EmployeeChecklistCard employeeId={id} checklists={checklists} canManage={actorCan(user, "employee:manage")} isActive={e.isActive} users={assignable.map((u) => ({ id: u.id, name: u.name }))} />
       {handover && handover.total > 0 && <EmployeeHandoverCard handover={handover} />}
       <EmployeeAssetsCard holding={assets.holding} history={assets.history} canManage={actorCan(user, "employee:manage")} />

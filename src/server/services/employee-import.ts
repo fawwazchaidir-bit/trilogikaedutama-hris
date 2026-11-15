@@ -4,6 +4,8 @@ import { Prisma } from "@prisma/client";
 import { prisma, transaction } from "../db";
 import { Errors } from "../errors";
 import { assertCan, type Actor } from "../actor";
+import { selfModificationBlocked } from "@/lib/permissions";
+import { accountNumberChanged, notifyBankChange } from "./bank-change";
 import { writeAudit } from "../audit";
 import { isoToDate } from "../json";
 import { encryptField } from "../crypto";
@@ -167,6 +169,10 @@ async function analyze(actor: Actor, bytes: Uint8Array, filename: string, mode: 
   const rows: ImportRowResult[] = parsed.map((p) => {
     const exists = existingByNo.has(p.employeeNo.toLowerCase());
     if (p.errors.length) return { line: p.line, employeeNo: p.employeeNo, fullName: p.fullName, action: "error", errors: p.errors };
+    // Pemisahan tugas: selain Direktur, baris yang akan MENIMPA data diri pelaku sendiri ditolak (sama seperti formulir; jalur impor tidak boleh menjadi jalan pintas).
+    if (exists && mode === "update" && selfModificationBlocked(actor.role, actor.employeeId, existingByNo.get(p.employeeNo.toLowerCase())!)) {
+      return { line: p.line, employeeNo: p.employeeNo, fullName: p.fullName, action: "error", errors: ["Baris ini adalah data Anda sendiri — tidak dapat diperbarui lewat impor (ajukan perubahan di Profil & Jadwal; Direktur yang memutuskan)"] };
+    }
     if (exists && mode === "skip") return { line: p.line, employeeNo: p.employeeNo, fullName: p.fullName, action: "skip", errors: [], note: "Nomor induk sudah ada — dilewati" };
     return { line: p.line, employeeNo: p.employeeNo, fullName: p.fullName, action: exists ? "update" : "create", errors: [], note: exists ? "Data kosong pada file tidak menimpa data lama" : undefined };
   });
@@ -205,6 +211,7 @@ export async function commitEmployeeImport(actor: Actor, bytes: Uint8Array, file
       } else {
         const existingId = a.existingByNo.get(d.employeeNo.toLowerCase())!;
         const has = (f: Field) => p.present.has(f);
+        const was = await tx.employee.findUniqueOrThrow({ where: { id: existingId }, select: { userId: true, bankName: true, bankAccountHolder: true, bankAccountEnc: true } });
         await tx.employee.update({
           where: { id: existingId },
           data: {
@@ -215,6 +222,12 @@ export async function commitEmployeeImport(actor: Actor, bytes: Uint8Array, file
             ...(has("birthPlace") ? { birthPlace: d.birthPlace ?? null } : {}), ...(has("birthDate") ? { birthDate: d.birthDate ? isoToDate(d.birthDate) : null } : {}),
           } satisfies Prisma.EmployeeUncheckedUpdateInput,
         });
+        // Rekening gaji diubah lewat impor → pemiliknya diberi tahu (sama seperti lewat formulir).
+        const bankChanged = {
+          bankName: has("bankName") && (d.bankName ?? null) !== was.bankName, holder: has("bankAccountHolder") && (d.bankAccountHolder ?? null) !== was.bankAccountHolder,
+          account: accountNumberChanged(was.bankAccountEnc, d.bankAccountNo ?? undefined),
+        };
+        if (bankChanged.bankName || bankChanged.holder || bankChanged.account) await notifyBankChange(tx, actor, was, bankChanged, "bankAccountLast4" in bank ? (bank.bankAccountLast4 as string) : null);
       }
     }
     await writeAudit(tx, actor, {
