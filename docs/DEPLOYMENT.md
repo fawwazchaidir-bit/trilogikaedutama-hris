@@ -83,9 +83,15 @@ Tidak butuh konfigurasi jaringan. Aplikasi memakai **sharp** (pengolah gambar na
 
 ## Cadangan & pemulihan
 
+> **Klien PostgreSQL harus sama atau lebih baru dari server.** `pg_dump` menolak server yang lebih baru ("server version mismatch"), dan paket `postgresql-client` bawaan Debian bookworm adalah **v15** — sedangkan `docker-compose.yml` memakai `postgres:16`. Karena itu `Dockerfile` memasang `postgresql-client-${PG_MAJOR}` dari repositori resmi **PGDG** (`ARG PG_MAJOR=16`) dan **gagal membangun** bila `pg_dump`/`pg_restore` tidak bermajor itu. Bila Anda menaikkan versi server di compose, naikkan `PG_MAJOR` bersamaan (tes `tests/unit/backup-scripts.test.ts` menjaganya). `backup.sh` juga memeriksa versi di awal dan berhenti dengan pesan jelas (kode keluar 1 — **periksa log cron: kode keluar ≠ 0 berarti tidak ada backup**).
+> Build image di CI/sandbox pengembangan **tidak dapat diuji otomatis** (tidak ada daemon Docker); yang diuji otomatis: kecocokan versi Dockerfile↔compose dan perilaku `backup.sh`/`restore.sh` terhadap PostgreSQL 16 nyata. Setelah membangun image di server, jalankan sekali: `docker compose run --rm migrate pg_dump --version` (harus `16.x`) lalu satu kali `npm run db:backup` + latihan pemulihan di bawah.
+
 ```bash
 # Cadangan (format custom + verifikasi arsip + checksum + retensi)
 DATABASE_URL=… BACKUP_DIR=/var/backups/trilogika-hris BACKUP_KEEP_DAYS=30 npm run db:backup
+# DIENKRIPSI (disarankan — arsip berisi data pribadi & gaji): simpan frasa sandi di berkas terpisah (izin 600), lalu
+#   BACKUP_PASSPHRASE_FILE=/etc/trilogika/backup.pass npm run db:backup     → hris_*.dump.enc (AES-256-CBC, PBKDF2 600.000 iterasi)
+# Pemulihan arsip terenkripsi: BACKUP_PASSPHRASE_FILE=… yang sama saat menjalankan db:restore. Frasa sandi hilang = arsip TIDAK dapat dipulihkan.
 # cron harian 01.30:
 # 30 1 * * *  cd /opt/trilogika-hris && npm run -s db:backup >> /var/log/trilogika-hris-backup.log 2>&1
 
@@ -97,8 +103,9 @@ DATABASE_URL=postgresql://…/hris_restore_check npm run db:verify     # jumlah 
 # Pemulihan nyata ke database berisi — hentikan aplikasi dulu:
 CONFIRM_RESTORE=yes TARGET_URL=… npm run db:restore -- backups/hris_….dump
 ```
-- Skrip menolak menimpa database berisi tanpa `CONFIRM_RESTORE=yes` dan memeriksa checksum.
-- **Salin arsip ke penyimpanan di luar server** (terenkripsi). Arsip berisi data pribadi & gaji.
+- Skrip menolak menimpa database berisi tanpa `CONFIRM_RESTORE=yes` dan memeriksa checksum (berkas `.sha256` menyimpan **nama berkas**, sehingga arsip yang dipindah/disalin ke server lain tetap dapat diperiksa; versi lama menyimpan path dan membuat restore dari `./backups` selalu gagal di langkah ini).
+- Verifikasi backup membandingkan jumlah tabel data dalam arsip dengan **jumlah tabel di server** (bukan angka tetap), dan untuk arsip terenkripsi mendekripsi ulang lalu membaca daftar isinya sebelum berkas polos dihapus.
+- **Salin arsip ke penyimpanan di luar server.** Tanpa `BACKUP_PASSPHRASE_FILE` arsip **tidak terenkripsi** (backup tetap jadi, dengan peringatan di keluaran): enkripsi sendiri sebelum disalin keluar, atau aktifkan opsi di atas.
 - Cadangkan `DATA_ENCRYPTION_KEY` **secara terpisah** dari arsip.
 - Pemulihan ke versi aplikasi yang lebih lama tidak didukung: jalankan versi aplikasi yang sama atau lebih baru, lalu `npm run db:migrate`.
 - Latihan pemulihan diverifikasi di lingkungan pengembangan: dump 22 tabel (versi Tahap 1; Tahap 2 menambah tabel: pengajuan lembur, catatan lokasi, antrean pengiriman, pemulihan 2FA, tantangan login, token reset) → pulih ke DB kosong → `db:verify` lulus → penimpaan tanpa konfirmasi ditolak.

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Backup PostgreSQL (format custom, terkompresi) + verifikasi bahwa arsip dapat dibaca + retensi.
+# Backup PostgreSQL (format custom, terkompresi) + verifikasi arsip + retensi + (opsional) enkripsi.
 #   DATABASE_URL=postgresql://… BACKUP_DIR=/var/backups/trilogika-hris BACKUP_KEEP_DAYS=30 npm run db:backup
-# Jadwalkan lewat cron, mis. setiap hari 01:30:
+# Enkripsi (disarankan; arsip berisi data pribadi & gaji): BACKUP_PASSPHRASE_FILE=/etc/trilogika/backup.pass (berkas berisi frasa sandi, izin 600).
+#   Arsip menjadi hris_*.dump.enc (AES-256, PBKDF2); frasa sandi disimpan TERPISAH dari arsip. Pemulihan: BACKUP_PASSPHRASE_FILE yang sama.
+# Jadwalkan lewat cron, mis. setiap hari 01:30 (PERIKSA log: kode keluar ≠ 0 berarti TIDAK ada backup):
 #   30 1 * * *  cd /opt/trilogika-hris && npm run -s db:backup >> /var/log/trilogika-hris-backup.log 2>&1
 set -euo pipefail
 
@@ -14,6 +16,16 @@ BACKUP_DIR="${BACKUP_DIR:-./backups}"
 KEEP_DAYS="${BACKUP_KEEP_DAYS:-30}"
 URL="${DATABASE_URL%%\?*}"   # buang parameter Prisma (?schema=public) — tidak dikenali pg_dump
 
+# Klien harus bermajor SAMA ATAU LEBIH BARU dari server — pg_dump menolak server yang lebih baru. Diperiksa di awal agar galatnya jelas (bukan "server version mismatch" di tengah jalan).
+CLIENT_MAJOR="$(pg_dump --version | sed -E 's/^[^0-9]*([0-9]+).*/\1/')"
+SERVER_MAJOR="$(psql "$URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
+if [ -z "$SERVER_MAJOR" ] || [ "$CLIENT_MAJOR" -lt "$SERVER_MAJOR" ]; then
+  echo "[backup] GAGAL: pg_dump v${CLIENT_MAJOR} lebih lama dari server PostgreSQL v${SERVER_MAJOR:-?} (atau server tidak terjangkau). Pasang postgresql-client-${SERVER_MAJOR:-<versi server>} (lihat Dockerfile: ARG PG_MAJOR)." >&2
+  exit 1
+fi
+PASS_FILE="${BACKUP_PASSPHRASE_FILE:-}"
+if [ -n "$PASS_FILE" ] && [ ! -s "$PASS_FILE" ]; then echo "[backup] GAGAL: BACKUP_PASSPHRASE_FILE ($PASS_FILE) tidak ada/kosong." >&2; exit 1; fi
+
 umask 077
 mkdir -p "$BACKUP_DIR"
 STAMP="$(date +%Y%m%d_%H%M%S)"
@@ -22,14 +34,24 @@ OUT="$BACKUP_DIR/hris_${STAMP}.dump"
 echo "[backup] mulai → $OUT"
 pg_dump --format=custom --no-owner --no-privileges --file="$OUT" "$URL"
 
-# Verifikasi: arsip harus dapat dibaca dan memuat tabel inti (HRIS: 22 tabel data).
+# Verifikasi: arsip harus dapat dibaca dan memuat SEMUA tabel basis data (dibandingkan dengan jumlah tabel di server — bukan angka tetap yang cepat usang saat skema bertambah).
 TABLES="$(pg_restore --list "$OUT" | grep -c 'TABLE DATA' || true)"
-if [ "$TABLES" -lt 15 ]; then
-  echo "[backup] GAGAL verifikasi: hanya $TABLES tabel data pada arsip" >&2
+SERVER_TABLES="$(psql "$URL" -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")"
+if [ "$TABLES" -lt 1 ] || [ "$TABLES" -lt "$SERVER_TABLES" ]; then
+  echo "[backup] GAGAL verifikasi: arsip memuat $TABLES tabel data, server memiliki $SERVER_TABLES tabel" >&2
   rm -f "$OUT"; exit 1
 fi
-sha256sum "$OUT" > "$OUT.sha256"
-echo "[backup] OK — $(du -h "$OUT" | cut -f1), $TABLES tabel data, sha256 tersimpan."
+
+if [ -n "$PASS_FILE" ]; then
+  openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass "file:$PASS_FILE" -in "$OUT" -out "$OUT.enc"
+  # Pastikan arsip terenkripsi dapat didekripsi dan dibaca ulang SEBELUM berkas polos dihapus.
+  DEC="$(openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass "file:$PASS_FILE" -in "$OUT.enc" | pg_restore --list | grep -c 'TABLE DATA' || true)"
+  if [ "$DEC" -ne "$TABLES" ]; then echo "[backup] GAGAL verifikasi enkripsi (dekripsi tidak cocok)" >&2; rm -f "$OUT" "$OUT.enc"; exit 1; fi
+  rm -f "$OUT"; OUT="$OUT.enc"
+fi
+# Simpan NAMA BERKAS saja (bukan path): restore.sh memeriksa dari folder arsip, sehingga checksum tetap berlaku bila arsip dipindah/disalin ke server lain.
+(cd "$(dirname "$OUT")" && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256")
+echo "[backup] OK — $(du -h "$OUT" | cut -f1), $TABLES tabel data (server: $SERVER_TABLES)$( [ -n "$PASS_FILE" ] && echo ", terenkripsi" || echo ", TIDAK terenkripsi (set BACKUP_PASSPHRASE_FILE)" ), sha256 tersimpan."
 
 # Retensi
 find "$BACKUP_DIR" -name 'hris_*.dump*' -type f -mtime +"$KEEP_DAYS" -print -delete | sed 's/^/[backup] hapus lama: /' || true
