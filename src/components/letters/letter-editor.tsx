@@ -11,7 +11,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/card";
 import { SelectField, TextAreaField, TextField } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { api, errorMessage } from "@/lib/api-client";
+import { api, ApiClientError, errorMessage } from "@/lib/api-client";
 import { documentExtensions } from "@/lib/documents/editor-extensions";
 import { normalizeDoc, type PmDoc } from "@/lib/documents/content";
 import { hasRecipientBlock, LETTER_SERIES_LABEL, type LetterStatus } from "@/lib/documents/policy";
@@ -102,19 +102,33 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
   useEffect(() => { editor?.setEditable(editable && d.kind !== "TUGAS", false); }, [editor, editable, d.kind]);
   const set = (k: keyof Meta) => (e: { target: { value: string } }) => { setMeta((m) => ({ ...m, [k]: e.target.value })); if (editable) schedule(); };
 
+  /** Pasang detail surat terbaru ke seluruh state halaman (dipakai setelah aksi berhasil dan saat versi yang dilihat ternyata sudah usang). */
+  function applyDetail(next: LetterDetailDto) {
+    setD(next); setMeta(toMeta(next)); setSigs(toSigRows(next.signatories)); setAtts(next.attachments); setPdfKey((k) => k + 1);
+    editor?.commands.setContent(next.body, { emitUpdate: false });
+  }
+
   async function act(kind: "submit" | "withdraw" | "approve" | "return" | "reject" | "cancel" | "cosign", withNote = false) {
     setBusy(kind);
     try {
       if (editable && (save === "dirty" || kind === "submit")) { if (timer.current) clearTimeout(timer.current); if (!(await persist())) return; }
-      const next = await api<LetterDetailDto>(`/api/letters/${initial.id}/${kind}`, { method: "POST", body: withNote ? { note } : undefined });
-      setD(next); setMeta(toMeta(next)); setSigs(toSigRows(next.signatories)); setAtts(next.attachments); setDialog(null); setNote(""); setPdfKey((k) => k + 1);
-      editor?.commands.setContent(next.body, { emitUpdate: false });
+      // N-01: keputusan penandatangan selalu menyebut VERSI yang ia lihat (= waktu pengajuan). Server menolak bila surat sudah diajukan ulang sejak halaman ini dibuka.
+      const reviewing = kind === "approve" || kind === "cosign" || kind === "return" || kind === "reject";
+      const body = reviewing ? { ...(withNote ? { note } : {}), version: d.submittedAt } : withNote ? { note } : undefined;
+      const next = await api<LetterDetailDto>(`/api/letters/${initial.id}/${kind}`, { method: "POST", body });
+      applyDetail(next); setDialog(null); setNote("");
       setTab(next.archiveOnly ? "arsip" : next.can.edit ? "edit" : "pdf");
       toast.success({ submit: "Surat diajukan ke penandatangan.", withdraw: "Surat ditarik kembali ke draf.", approve: `Surat terbit dengan nomor ${next.number}.`, return: "Surat dikembalikan ke pembuat.", reject: "Surat ditolak.", cancel: "Surat dibatalkan.", cosign: "Tanda tangan Anda tercatat." }[kind]);
       router.refresh();
     } catch (e) {
       const fe = (e as { fieldErrors?: Record<string, string> }).fieldErrors; if (fe) setErrors(fe);
-      toast.error(errorMessage(e));
+      const conflict = e instanceof ApiClientError && e.code === "CONFLICT" && (kind === "approve" || kind === "cosign" || kind === "return" || kind === "reject");
+      if (conflict) {
+        // Isi/status surat sudah berubah di server: muat ulang versi terbaru agar penandatangan membacanya sebelum memutuskan; keputusan TIDAK dikirim ulang otomatis.
+        setDialog(null);
+        try { applyDetail(await api<LetterDetailDto>(`/api/letters/${initial.id}`)); router.refresh(); } catch { /* pesan galat di bawah tetap tampil */ }
+        toast.error(e.details.reason === "STALE_VERSION" ? "Isi surat berubah sejak Anda membukanya (pembuat menarik atau mengajukan ulang). Versi terbaru sudah dimuat — baca ulang, lalu ulangi keputusan Anda." : errorMessage(e));
+      } else toast.error(errorMessage(e));
     } finally { setBusy(null); }
   }
 

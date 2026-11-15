@@ -9,6 +9,7 @@ import { AppError } from "@/server/errors";
 import { isoToDate } from "@/server/json";
 import type { Actor } from "@/server/actor";
 import { resetDb, makeUser } from "../helpers/db";
+import { reviewVersion } from "../helpers/letter-version";
 import { createLetter, updateLetter, submitLetter, approveLetter, returnLetter, rejectLetter, cancelLetter, withdrawLetter, getLetter, listLetters, letterPdf, cosignLetter, pendingReviewCount, uploadArchiveFile } from "@/server/services/letters/documents";
 import { listTypes, listSigners, updateTypePolicy, signerMatrix, applyDivisionSuggestions } from "@/server/services/letters/types";
 import { assertCanSetSignature, setCounterOffset, updateLetterSettings } from "@/server/services/letters/admin";
@@ -108,7 +109,7 @@ describe("siklus: draf → diajukan → terbit", () => {
     await updateLetter(staf, d.id, { body: doc(p("Isi final tanpa kurung siku.")) });
     const sub = await submitLetter(staf, d.id);
     expect(sub.status).toBe("IN_REVIEW");
-    const out = await approveLetter(manajer, d.id);
+    const out = await approveLetter(manajer, d.id, { version: await reviewVersion(d.id) });
     const yy = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" }).slice(0, 4);
     expect(out.status).toBe("ISSUED");
     expect(out.number).toMatch(new RegExp(`^001/TE-EKS/003/(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)/${yy}$`));
@@ -129,14 +130,14 @@ describe("siklus: draf → diajukan → terbit", () => {
       await updateLetter(staf, d.id, { body: doc(p(`Isi ${i}`)) });
       await submitLetter(staf, d.id); ids.push(d.id);
     }
-    const res = await Promise.all(ids.map((id) => approveLetter(manajer, id)));
+    const res = await Promise.all(ids.map(async (id) => approveLetter(manajer, id, { version: await reviewVersion(id) })));
     const seqs = res.map((r) => Number(r.number!.split("/")[0])).sort((a, b) => a - b);
     expect(seqs).toEqual([1, 2, 3, 4]);
     // seri INT punya urutan sendiri (tidak dicampur dengan EKS)
     const sk = await draftReady(staf, direktur, { series: "INT", code: 1 });
     await updateLetter(staf, sk.id, { body: doc(p("Isi SK final.")), variables: {} });
     await submitLetter(staf, sk.id);
-    expect((await approveLetter(direktur, sk.id)).number).toMatch(/^001\/TE-INT\/001\//);
+    expect((await approveLetter(direktur, sk.id, { version: await reviewVersion(sk.id) })).number).toMatch(/^001\/TE-INT\/001\//);
   });
 
   it("offset arsip: lanjut dari nomor terakhir; tidak boleh diturunkan", async () => {
@@ -145,16 +146,16 @@ describe("siklus: draf → diajukan → terbit", () => {
     expect(await fail(setCounterOffset(direktur, { series: "EKS", year: yr, lastSeq: 10 }))).toMatchObject(VALIDATION);
     const d = await draftReady(staf, manajer);
     await updateLetter(staf, d.id, { body: doc(p("Isi final.")) }); await submitLetter(staf, d.id);
-    expect((await approveLetter(manajer, d.id)).number).toMatch(/^081\/TE-EKS\/003\//);
+    expect((await approveLetter(manajer, d.id, { version: await reviewVersion(d.id) })).number).toMatch(/^081\/TE-EKS\/003\//);
   });
 
   it("nomor tidak terpakai bila penerbitan gagal (rollback)", async () => {
     const d = await draftReady(staf, manajer);
     await updateLetter(staf, d.id, { body: doc(p("Isi final.")) }); await submitLetter(staf, d.id);
     await prisma.user.update({ where: { id: manajer.userId }, data: { isActive: false } });
-    expect(await fail(approveLetter(manajer, d.id))).toBeTruthy();
+    expect(await fail(approveLetter(manajer, d.id, { version: await reviewVersion(d.id) }))).toBeTruthy();
     await prisma.user.update({ where: { id: manajer.userId }, data: { isActive: true } });
-    expect((await approveLetter(manajer, d.id)).number).toMatch(/^001\//);
+    expect((await approveLetter(manajer, d.id, { version: await reviewVersion(d.id) })).number).toMatch(/^001\//);
   });
 
   it("dikembalikan → disunting → diajukan lagi; ditolak final; ditarik kembali ke draf", async () => {
@@ -162,11 +163,11 @@ describe("siklus: draf → diajukan → terbit", () => {
     await updateLetter(staf, d.id, { body: doc(p("Isi final.")) }); await submitLetter(staf, d.id);
     expect((await withdrawLetter(staf, d.id)).status).toBe("DRAFT");
     await submitLetter(staf, d.id);
-    expect(await fail(returnLetter(manajer, d.id, { note: "" }))).toMatchObject(VALIDATION);
-    const r = await returnLetter(manajer, d.id, { note: "Perbaiki perihal" });
+    expect(await fail(returnLetter(manajer, d.id, { note: "", version: await reviewVersion(d.id) }))).toMatchObject(VALIDATION);
+    const r = await returnLetter(manajer, d.id, { note: "Perbaiki perihal", version: await reviewVersion(d.id) });
     expect(r.status).toBe("RETURNED"); expect(r.returnNote).toBe("Perbaiki perihal"); expect((await getLetter(staf, d.id)).can.edit).toBe(true);
     await updateLetter(staf, d.id, { subject: "Perihal baru" }); await submitLetter(staf, d.id);
-    const rj = await rejectLetter(manajer, d.id, { note: "Tidak sesuai" });
+    const rj = await rejectLetter(manajer, d.id, { note: "Tidak sesuai", version: await reviewVersion(d.id) });
     expect(rj.status).toBe("REJECTED");
     expect(await fail(updateLetter(staf, d.id, { subject: "x" }))).toMatchObject(CONFLICT);
   });
@@ -174,7 +175,7 @@ describe("siklus: draf → diajukan → terbit", () => {
   it("surat terbit terkunci: tidak dapat disunting; dibatalkan dengan alasan tetap menyimpan nomor", async () => {
     const d = await draftReady(staf, manajer);
     await updateLetter(staf, d.id, { body: doc(p("Isi final.")) }); await submitLetter(staf, d.id);
-    const out = await approveLetter(manajer, d.id);
+    const out = await approveLetter(manajer, d.id, { version: await reviewVersion(d.id) });
     expect(await fail(updateLetter(staf, d.id, { subject: "ubah" }))).toMatchObject(CONFLICT);
     expect(await fail(cancelLetter(staf, d.id, { note: "salah" }))).toMatchObject(FORBIDDEN);
     const c = await cancelLetter(direktur, d.id, { note: "Salah penerima" });
@@ -194,10 +195,10 @@ describe("kewenangan & keamanan", () => {
   it("manajer tidak dapat menyetujui surat buatannya sendiri; Direktur boleh menandatangani suratnya", async () => {
     const d = await draftReady(manajer, direktur);
     await updateLetter(manajer, d.id, { body: doc(p("Isi final.")) }); await submitLetter(manajer, d.id);
-    expect(await fail(approveLetter(manajer, d.id))).toMatchObject(FORBIDDEN);
+    expect(await fail(approveLetter(manajer, d.id, { version: await reviewVersion(d.id) }))).toMatchObject(FORBIDDEN);
     const own = await draftReady(direktur, direktur);
     await updateLetter(direktur, own.id, { body: doc(p("Isi final.")) }); await submitLetter(direktur, own.id);
-    expect((await approveLetter(direktur, own.id)).status).toBe("ISSUED");
+    expect((await approveLetter(direktur, own.id, { version: await reviewVersion(own.id) })).status).toBe("ISSUED");
   });
   it("anti-IDOR: pihak lain mendapat 404; hanya pembuat yang menyunting; staf lain tak bisa menyetujui", async () => {
     const d = await draftReady(staf, manajer);
@@ -211,12 +212,12 @@ describe("kewenangan & keamanan", () => {
   it("eskalasi: Direktur belum boleh mengambil alih sebelum batas hari kerja; sesudahnya boleh dan menjadi penandatangan", async () => {
     const d = await draftReady(staf, manajer);
     await updateLetter(staf, d.id, { body: doc(p("Isi final.")) }); await submitLetter(staf, d.id);
-    expect(await fail(approveLetter(direktur, d.id))).toMatchObject(FORBIDDEN);
+    expect(await fail(approveLetter(direktur, d.id, { version: await reviewVersion(d.id) }))).toMatchObject(FORBIDDEN);
     expect((await getLetter(direktur, d.id)).can.takeOver).toBe(false);
     // mundurkan waktu pengajuan 7 hari (lewat batas 2 hari kerja)
     await prisma.$executeRaw`UPDATE letter_documents SET "submittedAt" = now() - interval '7 days' WHERE id = ${d.id}::uuid`;
     expect((await getLetter(direktur, d.id)).can.takeOver).toBe(true);
-    const out = await approveLetter(direktur, d.id);
+    const out = await approveLetter(direktur, d.id, { version: await reviewVersion(d.id) });
     expect(out.status).toBe("ISSUED"); expect(out.signerId).toBe(direktur.userId);
     expect(out.events.at(-1)!.action).toBe("TAKEOVER_ISSUED");
   });
@@ -230,7 +231,7 @@ describe("verifikasi publik & penjaga database", () => {
     const row0 = await prisma.letterDocument.findUniqueOrThrow({ where: { id: d.id } });
     expect(await verifyByToken(row0.verifyToken)).toBeNull();
     await updateLetter(staf, d.id, { body: doc(p("RAHASIA isi surat.")) }); await submitLetter(staf, d.id);
-    const out = await approveLetter(manajer, d.id);
+    const out = await approveLetter(manajer, d.id, { version: await reviewVersion(d.id) });
     const v = await verifyByToken(row0.verifyToken);
     expect(v).toMatchObject({ state: "VALID", number: out.number, signerName: "Manajer Uji" });
     expect(JSON.stringify(v)).not.toContain("RAHASIA");
@@ -239,7 +240,7 @@ describe("verifikasi publik & penjaga database", () => {
   });
   it("trigger: isi/nomor surat terbit tidak dapat diubah langsung di database; dokumen tidak bisa dihapus; jejak tambah-saja", async () => {
     const d = await draftReady(staf, manajer);
-    await updateLetter(staf, d.id, { body: doc(p("Isi final.")) }); await submitLetter(staf, d.id); await approveLetter(manajer, d.id);
+    await updateLetter(staf, d.id, { body: doc(p("Isi final.")) }); await submitLetter(staf, d.id); await approveLetter(manajer, d.id, { version: await reviewVersion(d.id) });
     await expect(prisma.$executeRaw`UPDATE letter_documents SET subject = 'x' WHERE id = ${d.id}::uuid`).rejects.toThrow(/HRIS-GUARD/);
     await expect(prisma.$executeRaw`UPDATE letter_documents SET number = '999' WHERE id = ${d.id}::uuid`).rejects.toThrow(/HRIS-GUARD/);
     await expect(prisma.$executeRaw`DELETE FROM letter_documents WHERE id = ${d.id}::uuid`).rejects.toThrow(/HRIS-GUARD/);
@@ -250,7 +251,7 @@ describe("verifikasi publik & penjaga database", () => {
 
 describe("tahap 2a: HR penandatangan, surat Rahasia, multi-penandatangan, tanda tangan pribadi", () => {
   const publish = async (creator: Actor, id: string, signer: Actor, body = "Isi final.") => {
-    await updateLetter(creator, id, { body: doc(p(body)) }); await submitLetter(creator, id); return approveLetter(signer, id);
+    await updateLetter(creator, id, { body: doc(p(body)) }); await submitLetter(creator, id); return approveLetter(signer, id, { version: await reviewVersion(id) });
   };
 
   it("HR boleh menandatangani INT-007/010/011 saja; tidak boleh EKS atau INT lain", async () => {
@@ -298,12 +299,12 @@ describe("tahap 2a: HR penandatangan, surat Rahasia, multi-penandatangan, tanda 
     await submitLetter(staf, ba.id);
     expect(await pendingReviewCount(staf2)).toBe(1); // penandatangan tambahan melihat antreannya
     expect((await getLetter(staf2, ba.id)).can.cosign).toBe(true);
-    expect(await fail(approveLetter(manajer, ba.id))).toMatchObject(CONFLICT); // belum lengkap
-    expect(await fail(cosignLetter(manajer, ba.id))).toMatchObject(FORBIDDEN);
-    expect(await fail(cosignLetter(staf, ba.id))).toMatchObject(FORBIDDEN);
-    await cosignLetter(staf2, ba.id);
-    expect(await fail(cosignLetter(staf2, ba.id))).toMatchObject(CONFLICT);
-    const out = await approveLetter(manajer, ba.id);
+    expect(await fail(approveLetter(manajer, ba.id, { version: await reviewVersion(ba.id) }))).toMatchObject(CONFLICT); // belum lengkap
+    expect(await fail(cosignLetter(manajer, ba.id, { version: await reviewVersion(ba.id) }))).toMatchObject(FORBIDDEN);
+    expect(await fail(cosignLetter(staf, ba.id, { version: await reviewVersion(ba.id) }))).toMatchObject(FORBIDDEN);
+    await cosignLetter(staf2, ba.id, { version: await reviewVersion(ba.id) });
+    expect(await fail(cosignLetter(staf2, ba.id, { version: await reviewVersion(ba.id) }))).toMatchObject(CONFLICT);
+    const out = await approveLetter(manajer, ba.id, { version: await reviewVersion(ba.id) });
     expect(out.status).toBe("ISSUED");
     expect(out.signatories.find((x) => x.kind === "EXTERNAL")).toMatchObject({ name: "Ibu Mitra", org: "SPPG Contoh" });
     const row = await prisma.letterDocument.findUniqueOrThrow({ where: { id: ba.id } });
@@ -319,18 +320,18 @@ describe("tahap 2a: HR penandatangan, surat Rahasia, multi-penandatangan, tanda 
       const ba = await draftReady(staf, manajer, { series: "EKS", code: 13 });
       await updateLetter(staf, ba.id, { body: doc(p("Isi AWAL berita acara.")), signatories: [{ kind: "INTERNAL", userId: staf2.userId }, { kind: "EXTERNAL", name: "Ibu Mitra", title: "Kepala SPPG", org: "SPPG Contoh" }] });
       await submitLetter(staf, ba.id);
-      await cosignLetter(staf2, ba.id);
+      await cosignLetter(staf2, ba.id, { version: await reviewVersion(ba.id) });
       expect((await sigs(ba.id)).every((x) => x.signedAt)).toBe(true);
       return ba;
     }
     const reapprovalBlocked = async (id: string) => {
       await submitLetter(staf, id);
       expect((await sigs(id)).every((x) => x.signedAt === null), "tanda tangan lama harus hilang").toBe(true);
-      const e = await fail(approveLetter(manajer, id));
+      const e = await fail(approveLetter(manajer, id, { version: await reviewVersion(id) }));
       expect(e, "approve harus gagal sebelum tanda tangan ulang").toMatchObject(CONFLICT);
       expect(e!.message).toMatch(/belum menandatangani/);
-      await cosignLetter(staf2, id);                                            // tanda tangan ulang atas isi BARU
-      expect((await approveLetter(manajer, id)).status).toBe("ISSUED");
+      await cosignLetter(staf2, id, { version: await reviewVersion(id) });                                            // tanda tangan ulang atas isi BARU
+      expect((await approveLetter(manajer, id, { version: await reviewVersion(id) })).status).toBe("ISSUED");
     };
 
     it("ditarik lalu isi diubah dan diajukan ulang: penandatangan tambahan wajib menandatangani ulang", async () => {
@@ -343,7 +344,7 @@ describe("tahap 2a: HR penandatangan, surat Rahasia, multi-penandatangan, tanda 
 
     it("dikembalikan lalu isi diubah dan diajukan ulang: wajib menandatangani ulang (juga untuk pengambilalihan Direktur)", async () => {
       const ba = await signedBA();
-      await returnLetter(manajer, ba.id, { note: "Revisi isi" });
+      await returnLetter(manajer, ba.id, { note: "Revisi isi", version: await reviewVersion(ba.id) });
       expect((await sigs(ba.id)).every((x) => x.signedAt === null)).toBe(true);
       await updateLetter(staf, ba.id, { body: doc(p("Isi hasil revisi.")) });
       await reapprovalBlocked(ba.id);
@@ -391,7 +392,7 @@ describe("tahap 2b: lampiran", () => {
     expect([ed.kind, merged.kind, sep.kind]).toEqual(["EDITOR", "UPLOAD_MERGED", "UPLOAD_SEPARATE"]);
     expect(await pageCount((await letterPdf(staf, d.id)).bytes)).toBe(base + 1 + 3); // +1 halaman lampiran editor, +3 PDF digabung; terpisah tidak ikut
     await submitLetter(staf, d.id);
-    const out = await approveLetter(manajer, d.id);
+    const out = await approveLetter(manajer, d.id, { version: await reviewVersion(d.id) });
     const row = await prisma.letterDocument.findUniqueOrThrow({ where: { id: d.id } });
     const file = await prisma.storedFile.findUniqueOrThrow({ where: { id: row.pdfFileId! } });
     expect(await pageCount(file.data)).toBe(base + 4);
@@ -468,7 +469,7 @@ describe("tahap 2b: mode arsip-saja (surat dibuat di luar portal)", () => {
     await updateLetter(staf, a.id, { subject: "MoU dengan Mitra Contoh", signerId: direktur.userId });
     expect(await fail(letterPdf(staf, a.id))).toMatchObject(CONFLICT); // tidak ada pratinjau
     await submitLetter(staf, a.id);
-    const out = await approveLetter(direktur, a.id);
+    const out = await approveLetter(direktur, a.id, { version: await reviewVersion(a.id) });
     expect(out.status).toBe("ISSUED"); expect(out.number).toMatch(/^001\/TE-EKS\/012\//); expect(out.hasPdf).toBe(false);
     expect(out.can.uploadArchive).toBe(true); // Direktur/penandatangan/pembuat boleh mengunggah pindaian
     const tok = (await prisma.letterDocument.findUniqueOrThrow({ where: { id: a.id } })).verifyToken;
@@ -486,7 +487,7 @@ describe("tahap 2b: mode arsip-saja (surat dibuat di luar portal)", () => {
     // nomor arsip memakai urutan seri yang sama (tanpa lubang): surat berikutnya = 002
     const b = await draftReady(staf, manajer);
     await updateLetter(staf, b.id, { body: doc(p("Isi final.")) }); await submitLetter(staf, b.id);
-    expect((await approveLetter(manajer, b.id)).number).toMatch(/^002\/TE-EKS\/003\//);
+    expect((await approveLetter(manajer, b.id, { version: await reviewVersion(b.id) })).number).toMatch(/^002\/TE-EKS\/003\//);
   });
 });
 
@@ -518,9 +519,9 @@ describe("divisi penandatangan & ambil alih Direktur", () => {
     expect(await fail(updateLetter(staf, d.id, { signerId: ops.userId }))).toMatchObject(VALIDATION);
     await updateLetter(staf, d.id, { body: doc(p("Isi final.")) }); await submitLetter(staf, d.id);
     await prisma.$executeRaw`UPDATE letter_documents SET "signerId" = ${ops.userId}::uuid WHERE id = ${d.id}::uuid`; // paksa lewat DB: tetap ditolak saat menyetujui
-    expect(await fail(approveLetter(ops, d.id))).toMatchObject(FORBIDDEN);
+    expect(await fail(approveLetter(ops, d.id, { version: await reviewVersion(d.id) }))).toMatchObject(FORBIDDEN);
     await prisma.$executeRaw`UPDATE letter_documents SET "signerId" = ${pemasaran.userId}::uuid WHERE id = ${d.id}::uuid`;
-    expect((await approveLetter(pemasaran, d.id)).status).toBe("ISSUED");
+    expect((await approveLetter(pemasaran, d.id, { version: await reviewVersion(d.id) })).status).toBe("ISSUED");
     expect(await fail(updateLetter(staf, (await draftReady(staf, ops, { series: "EKS", code: 13 })).id, { signerId: pemasaran.userId }))).toMatchObject(VALIDATION);
   });
 
@@ -536,10 +537,10 @@ describe("divisi penandatangan & ambil alih Direktur", () => {
     await applyDivisionSuggestions(direktur);
     const d = await draftReady(staf, pemasaran, { series: "EKS", code: 1 });
     await updateLetter(staf, d.id, { body: doc(p("Isi final.")) }); await submitLetter(staf, d.id);
-    expect(await fail(approveLetter(direktur, d.id))).toMatchObject(FORBIDDEN); // belum lewat batas eskalasi (2 hari kerja)
+    expect(await fail(approveLetter(direktur, d.id, { version: await reviewVersion(d.id) }))).toMatchObject(FORBIDDEN); // belum lewat batas eskalasi (2 hari kerja)
     await updateLetterSettings(direktur, { place: "Sleman", escalationDays: 0 }); // 0 = Direktur boleh mengambil alih kapan saja
     expect((await getLetter(direktur, d.id)).can.takeOver).toBe(true);
-    const out = await approveLetter(direktur, d.id);
+    const out = await approveLetter(direktur, d.id, { version: await reviewVersion(d.id) });
     expect(out).toMatchObject({ status: "ISSUED", signerId: direktur.userId, signerName: "Direktur Uji" });
     const ev = out.events.at(-1)!;
     expect(ev.action).toBe("TAKEOVER_ISSUED"); expect(ev.note).toContain("semula diajukan ke Manajer Pemasaran");
@@ -561,7 +562,7 @@ describe("keamanan dokumen terbit: verifikasi publik tanpa kebocoran & PDF dibat
     await updateLetter(staf, d.id, { body: doc(p("Isi surat dengan lampiran.")) });
     await uploadAttachment(staf, d.id, { title: titles[0], mode: "MERGED", name: names[0], bytes: await pdfOf(2) });
     await uploadAttachment(staf, d.id, { title: titles[1], mode: "SEPARATE", name: names[1], bytes: await pdfOf(1) });
-    await submitLetter(staf, d.id); await approveLetter(signer, d.id);
+    await submitLetter(staf, d.id); await approveLetter(signer, d.id, { version: await reviewVersion(d.id) });
     return prisma.letterDocument.findUniqueOrThrow({ where: { id: d.id } });
   }
 
@@ -621,7 +622,7 @@ describe("keamanan dokumen terbit: verifikasi publik tanpa kebocoran & PDF dibat
 
   it("PDF surat dibatalkan: unduhan bawaan = SALINAN STATUS bertanda DIBATALKAN; arsip asli tidak berubah dan hanya diberikan bila diminta eksplisit (tercatat); yang tak berhak 404", async () => {
     const d = await draftReady(staf, manajer);
-    await updateLetter(staf, d.id, { body: doc(p("Isi final surat.")) }); await submitLetter(staf, d.id); await approveLetter(manajer, d.id);
+    await updateLetter(staf, d.id, { body: doc(p("Isi final surat.")) }); await submitLetter(staf, d.id); await approveLetter(manajer, d.id, { version: await reviewVersion(d.id) });
     const row = await prisma.letterDocument.findUniqueOrThrow({ where: { id: d.id } });
     const stored = async () => Buffer.from((await prisma.storedFile.findUniqueOrThrow({ where: { id: row.pdfFileId! } })).data);
     // sebelum dibatalkan: berkas asli apa adanya

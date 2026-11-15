@@ -289,6 +289,29 @@ export async function letterPdf(actor: Actor, id: string, opts: { original?: boo
 const noteSchema = z.object({ note: requiredText(3, 500, "Catatan") });
 
 /**
+ * PENANDA VERSI peninjauan (N-01). Penandatangan hanya boleh menyetujui / menandatangani / mengembalikan / menolak ISI yang ia lihat. Setiap pengajuan (termasuk pengajuan ulang
+ * setelah ditarik atau dikembalikan lalu diedit) menghasilkan `submittedAt` baru, jadi `submittedAt` yang dibaca klien saat membuka surat adalah penanda versinya. Server menolak (409)
+ * bila penanda tidak cocok dengan versi yang sedang ditinjau, sehingga halaman lama tidak dapat menyetujui isi baru yang belum dilihatnya. Wajib di keempat aksi; tanpa penanda = ditolak.
+ */
+const versionField = z.string({ error: "Versi surat wajib disertakan. Muat ulang halaman surat lalu coba lagi." }).datetime({ error: "Versi surat tidak valid. Muat ulang halaman surat lalu coba lagi." });
+const reviewSchema = z.object({ version: versionField });
+const reviewNoteSchema = noteSchema.extend({ version: versionField });
+
+export const STALE_LETTER_MESSAGE = "Isi surat berubah sejak Anda membukanya (pembuat menarik atau mengajukan ulang surat ini). Muat ulang halaman dan baca versi terbaru sebelum menyetujui atau menandatangani.";
+
+/**
+ * Di DALAM transaksi: kunci baris surat (`FOR UPDATE`) lalu baca ulang — penarikan / pengajuan ulang / keputusan lain yang berjalan bersamaan menunggu atau terlihat di sini, sehingga
+ * status dan versi yang diperiksa adalah yang akan benar-benar ditulis. Mengembalikan baris terbaru.
+ */
+async function lockForReview(tx: Tx, id: string, version: string): Promise<Row> {
+  await tx.$executeRaw`SELECT 1 FROM letter_documents WHERE id = ${id}::uuid FOR UPDATE`;
+  const cur = await tx.letterDocument.findUniqueOrThrow({ where: { id }, include });
+  if (cur.status !== "IN_REVIEW") throw Errors.conflict("Surat sudah diproses pihak lain.", { reason: "NOT_IN_REVIEW" });
+  if (!cur.submittedAt || cur.submittedAt.getTime() !== new Date(version).getTime()) throw Errors.conflict(STALE_LETTER_MESSAGE, { reason: "STALE_VERSION" });
+  return cur;
+}
+
+/**
  * Tanda tangan penandatangan tambahan hanya berlaku untuk ISI yang mereka lihat saat menandatangani. Begitu surat keluar dari antrean tanda tangan (ditarik / dikembalikan) isinya
  * boleh diubah, maka SEMUA tanda tangan tambahan dihanguskan dan wajib diulang setelah diajukan ulang. Trigger basis data hanya mengizinkan perubahan ini saat induk berstatus
  * Draf/Dikembalikan, jadi dipanggil SESUDAH status induk diubah (dan SEBELUM status IN_REVIEW pada pengajuan). Mengembalikan jumlah tanda tangan yang dihanguskan.
@@ -352,10 +375,11 @@ async function assertReviewer(actor: Actor, d: Awaited<ReturnType<typeof loadVis
 }
 
 export async function returnLetter(actor: Actor, id: string, raw: unknown): Promise<LetterDetailDto> {
-  const { note } = parseInput(noteSchema, raw);
+  const { note, version } = parseInput(reviewNoteSchema, raw ?? {});
   const d = await loadVisible(actor, id);
   const takeover = await assertReviewer(actor, d);
   const row = await transaction(async (tx) => {
+    await lockForReview(tx, id, version);
     const u = await tx.letterDocument.update({ where: { id }, data: { status: "RETURNED", returnNote: note }, include });
     await resetCosignatures(tx, actor, id, "surat dikembalikan untuk revisi");
     await event(tx, id, actor, takeover ? "TAKEOVER_RETURNED" : "RETURNED", takeover ? await takeoverNote(d, note) : note);
@@ -368,10 +392,11 @@ export async function returnLetter(actor: Actor, id: string, raw: unknown): Prom
 }
 
 export async function rejectLetter(actor: Actor, id: string, raw: unknown): Promise<LetterDetailDto> {
-  const { note } = parseInput(noteSchema, raw);
+  const { note, version } = parseInput(reviewNoteSchema, raw ?? {});
   const d = await loadVisible(actor, id);
   const takeover = await assertReviewer(actor, d);
   const row = await transaction(async (tx) => {
+    await lockForReview(tx, id, version);
     const u = await tx.letterDocument.update({ where: { id }, data: { status: "REJECTED", rejectNote: note }, include });
     await event(tx, id, actor, takeover ? "TAKEOVER_REJECTED" : "REJECTED", takeover ? await takeoverNote(d, note) : note);
     if (takeover && d.signerId) await notifyUsers(tx, [d.signerId], { type: "letter.takeover", title: "Surat yang diajukan ke Anda diambil alih Direktur", body: noteFor(d), href: `/persuratan/${id}` });
@@ -402,12 +427,14 @@ export async function cancelLetter(actor: Actor, id: string, raw: unknown): Prom
 }
 
 /** Penandatangan tambahan internal menandatangani bagiannya; penandatangan utama baru dapat menerbitkan setelah semuanya selesai. */
-export async function cosignLetter(actor: Actor, id: string): Promise<LetterDetailDto> {
+export async function cosignLetter(actor: Actor, id: string, raw: unknown): Promise<LetterDetailDto> {
+  const { version } = parseInput(reviewSchema, raw ?? {});
   const d = await loadVisible(actor, id);
   if (d.status !== "IN_REVIEW") throw Errors.conflict("Surat tidak sedang menunggu tanda tangan.");
   const mine = d.signatories.find((s) => s.userId === actor.userId);
   if (!mine) throw Errors.forbidden();
   const row = await transaction(async (tx) => {
+    await lockForReview(tx, id, version);
     const r = await tx.letterSignatory.updateMany({ where: { id: mine.id, signedAt: null }, data: { signedAt: new Date() } });
     if (r.count === 0) throw Errors.conflict("Anda sudah menandatangani surat ini.");
     await event(tx, id, actor, "COSIGNED");
@@ -425,7 +452,8 @@ export async function cosignLetter(actor: Actor, id: string): Promise<LetterDeta
  * Penandatangan menyetujui: dalam SATU transaksi — kunci penghitung (advisory lock) → nomor urut berikutnya → render PDF ber-QR →
  * simpan berkas + hash → status Terbit. Bila apa pun gagal, seluruhnya dibatalkan dan nomor TIDAK terpakai (tanpa lubang nomor).
  */
-export async function approveLetter(actor: Actor, id: string): Promise<LetterDetailDto> {
+export async function approveLetter(actor: Actor, id: string, raw: unknown): Promise<LetterDetailDto> {
+  const { version } = parseInput(reviewSchema, raw ?? {});
   const pre = await loadVisible(actor, id);
   const takeover = await assertReviewer(actor, pre);
   const typeFacts = await prisma.letterType.findUniqueOrThrow({ where: { id: pre.typeId } });
@@ -436,8 +464,7 @@ export async function approveLetter(actor: Actor, id: string): Promise<LetterDet
   const year = Number(issueDate.slice(0, 4));
   const row = await transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`letters:${pre.series}:${year}`}))`;
-    const cur = await tx.letterDocument.findUniqueOrThrow({ where: { id }, include });
-    if (cur.status !== "IN_REVIEW") throw Errors.conflict("Surat sudah diproses pihak lain.");
+    const cur = await lockForReview(tx, id, version);
     const unsigned = await tx.letterSignatory.count({ where: { documentId: id, kind: "INTERNAL", signedAt: null } });
     if (unsigned > 0) throw Errors.conflict(`Masih ada ${unsigned} penandatangan internal yang belum menandatangani.`);
     const counter = await tx.letterCounter.upsert({ where: { series_year: { series: pre.series, year } }, create: { series: pre.series, year, lastSeq: 1 }, update: { lastSeq: { increment: 1 } } });

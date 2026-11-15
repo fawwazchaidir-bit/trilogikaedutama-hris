@@ -112,8 +112,15 @@ export async function issueAssignmentViaLetters(
   if (patch.status() !== 200) throw new Error(`isi penugasan: ${patch.status()} ${await patch.text()}`);
   const sub = await hr.post(`/api/letters/${letterId}/submit`, { headers: h });
   if (sub.status() !== 200) throw new Error(`ajukan: ${sub.status()} ${await sub.text()}`);
-  const ok = await director.post(`/api/letters/${letterId}/approve`, { headers: h });
+  const ok = await director.post(`/api/letters/${letterId}/approve`, { data: { version: await letterVersion(director, letterId) }, headers: h });
   if (ok.status() !== 200) throw new Error(`setujui: ${ok.status()} ${await ok.text()}`);
   const d = (await ok.json()).data as { number: string; assignmentId: string };
   return { id: d.assignmentId, number: d.number, letterId };
+}
+
+/** Penanda versi peninjauan surat (= submittedAt yang dilihat penandatangan saat membuka surat). Wajib pada approve/cosign/return/reject (N-01). */
+export async function letterVersion(ctx: { get: (url: string) => Promise<{ json: () => Promise<unknown> }> }, id: string): Promise<string> {
+  const d = (await (await ctx.get(`/api/letters/${id}`)).json()) as { data?: { submittedAt?: string | null } };
+  if (!d.data?.submittedAt) throw new Error(`surat ${id} belum diajukan: tidak ada versi peninjauan`);
+  return d.data.submittedAt;
 }

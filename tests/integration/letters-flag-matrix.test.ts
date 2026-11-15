@@ -18,6 +18,7 @@ import type { Actor } from "@/server/actor";
 import { addDays, todayIso } from "@/lib/time";
 import { exitCodeFor } from "@/lib/letters-readiness";
 import { resetDb, makeUser } from "../helpers/db";
+import { reviewVersion } from "../helpers/letter-version";
 import { approveLetter, cancelLetter, createLetter, submitLetter, updateLetter } from "@/server/services/letters/documents";
 import { listTypes } from "@/server/services/letters/types";
 import { verifyByToken } from "@/server/services/letters/public";
@@ -81,7 +82,7 @@ describe(`PERSETUJUAN — Persuratan ${ON ? "MENYALA" : "MATI"}`, () => {
       const d = await createLetter(hr, { typeId: t.id });
       await updateLetter(hr, d.id, { assignment: payload(), signerId: manajer.userId });
       await submitLetter(hr, d.id);
-      const out = await approveLetter(manajer, d.id);
+      const out = await approveLetter(manajer, d.id, { version: await reviewVersion(d.id) });
       expect(out.status).toBe("ISSUED");
       expect(out.number).toMatch(/\/TE-INT\/002\//);
       const a = await prisma.assignmentLetter.findFirstOrThrow({ where: { letterDocumentId: d.id } });
@@ -91,7 +92,7 @@ describe(`PERSETUJUAN — Persuratan ${ON ? "MENYALA" : "MATI"}`, () => {
       const type = await prisma.letterType.create({ data: { series: "INT", code: 2, kind: "TUGAS", name: "Surat Tugas", templateBody: { type: "doc", content: [] } } });
       const doc = await prisma.letterDocument.create({ data: { typeId: type.id, series: "INT", creatorId: hr.userId, signerId: direktur.userId, subject: "S", body: { type: "doc", content: [] }, verifyToken: "b".repeat(32) } });
       await prisma.$executeRaw`UPDATE letter_documents SET status='IN_REVIEW' WHERE id = ${doc.id}::uuid`;
-      const e = await fail(approveLetter(direktur, doc.id));
+      const e = await fail(approveLetter(direktur, doc.id, { version: await reviewVersion(doc.id) }));
       expect(e?.code).toBe("CONFLICT");
       expect(e?.message).toMatch(/Persuratan belum diaktifkan/);
       expect((await prisma.letterDocument.findUniqueOrThrow({ where: { id: doc.id } })).status).toBe("IN_REVIEW");
@@ -113,7 +114,7 @@ describe(`PEMBATALAN — Persuratan ${ON ? "MENYALA" : "MATI"}`, () => {
       const d = await createLetter(hr, { typeId: t.id });
       await updateLetter(hr, d.id, { assignment: payload(), signerId: manajer.userId });
       await submitLetter(hr, d.id);
-      await approveLetter(manajer, d.id);
+      await approveLetter(manajer, d.id, { version: await reviewVersion(d.id) });
       await cancelLetter(direktur, d.id, { note: "Dibatalkan dari dokumen" });
       expect((await prisma.assignmentLetter.findFirstOrThrow({ where: { letterDocumentId: d.id } })).status).toBe("CANCELLED");
     });

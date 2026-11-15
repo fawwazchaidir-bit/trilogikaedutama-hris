@@ -8,6 +8,7 @@ import { AppError } from "@/server/errors";
 import { isoToDate } from "@/server/json";
 import type { Actor } from "@/server/actor";
 import { resetDb, makeUser } from "../helpers/db";
+import { reviewVersion } from "../helpers/letter-version";
 import { createLetter, updateLetter, submitLetter, approveLetter, getLetter, cancelLetter } from "@/server/services/letters/documents";
 import { listTypes } from "@/server/services/letters/types";
 import { createProjectFromLetter, getCommercial, runFollowUpReminders, setCommercialStatus, updateCommercial, uploadDealEvidence } from "@/server/services/letters/commercial";
@@ -32,7 +33,7 @@ async function issued(subject = "Penawaran In-House", signer: Actor = direktur) 
   const d = await createLetter(staf, { typeId: t.id });
   await updateLetter(staf, d.id, { subject, recipientLines: ["Bapak Klien", "PT Klien"], signerId: signer.userId, body: doc(p("Isi penawaran final.")) });
   await submitLetter(staf, d.id);
-  return approveLetter(signer, d.id);
+  return approveLetter(signer, d.id, { version: await reviewVersion(d.id) });
 }
 
 beforeEach(async () => {
@@ -141,7 +142,7 @@ describe("register, dasbor, CSV, pengingat", () => {
     await setCommercialStatus(staf, l.id, { to: "SENT" });
     const sk = await prisma.letterType.findFirstOrThrow({ where: { series: "INT", code: 1 } });
     const k = await createLetter(staf, { typeId: sk.id });
-    await updateLetter(staf, k.id, { signerId: direktur.userId, body: doc(p("Isi SK final.")) }); await submitLetter(staf, k.id); await approveLetter(direktur, k.id);
+    await updateLetter(staf, k.id, { signerId: direktur.userId, body: doc(p("Isi SK final.")) }); await submitLetter(staf, k.id); await approveLetter(direktur, k.id, { version: await reviewVersion(k.id) });
     const reg = await listRegister(direktur, {});
     expect(reg.total).toBe(2);
     const row = reg.items.find((r) => r.typeCode === "EKS-002")!;

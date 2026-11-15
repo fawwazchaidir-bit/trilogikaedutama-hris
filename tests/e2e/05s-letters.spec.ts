@@ -4,7 +4,7 @@
  * Bila LETTER_SHOTS diisi (folder), tangkapan layar tiap langkah disimpan di sana.
  */
 import { expect, request as pwRequest, test, type APIRequestContext, type Page } from "@playwright/test";
-import { E2E_PASSWORD, USERS, isoDatePlus, issueAssignmentViaLetters, login } from "./helpers";
+import { E2E_PASSWORD, USERS, isoDatePlus, issueAssignmentViaLetters, letterVersion, login } from "./helpers";
 import { PDFDocument } from "pdf-lib";
 import { demoLogo, demoSignature, demoStamp } from "../fixtures/documents/assets";
 
@@ -274,7 +274,7 @@ test("lampiran: editor + PDF digabung + PDF terpisah; verifikasi publik mencantu
   await page.getByRole("button", { name: "Ajukan ke penandatangan" }).click();
   await expect(page.getByText("Menunggu penandatangan").first()).toBeVisible();
   await ctx.close();
-  const r = await dir.post(`/api/letters/${id}/approve`, { headers: { origin: base } });
+  const r = await dir.post(`/api/letters/${id}/approve`, { data: { version: await letterVersion(dir, id) }, headers: { origin: base } });
   expect(r.status()).toBe(200);
   const d = (await r.json()).data as { number: string; verifyToken: string; attachments: { title: string }[] };
   expect(d.attachments).toHaveLength(3);
@@ -305,7 +305,7 @@ test("arsip saja: Staf minta nomor, Direktur menyetujui, Staf unggah PDF pindaia
   await expect(page.getByText("Tersimpan otomatis")).toBeVisible({ timeout: 8000 });
   await page.getByRole("button", { name: "Ajukan ke penandatangan" }).click();
   await expect(page.getByText("Menunggu penandatangan").first()).toBeVisible();
-  const r = await dir.post(`/api/letters/${id}/approve`, { headers: { origin: base } });
+  const r = await dir.post(`/api/letters/${id}/approve`, { data: { version: await letterVersion(dir, id) }, headers: { origin: base } });
   expect(r.status()).toBe(200);
   const d = (await r.json()).data as { number: string; verifyToken: string };
   expect(d.number).toMatch(/\/TE-EKS\/012\//);
@@ -339,7 +339,7 @@ test("penjualan: PIC mengisi data penawaran, status Terkirim → Deal (bukti PO)
   await expect(page.getByText("Tersimpan otomatis")).toBeVisible({ timeout: 8000 });
   await page.getByRole("button", { name: "Ajukan ke penandatangan" }).click();
   await expect(page.getByText("Menunggu penandatangan").first()).toBeVisible();
-  expect((await dir.post(`/api/letters/${id}/approve`, { headers: { origin: base } })).status()).toBe(200);
+  expect((await dir.post(`/api/letters/${id}/approve`, { data: { version: await letterVersion(dir, id) }, headers: { origin: base } })).status()).toBe(200);
   await page.reload();
   const card = page.getByRole("heading", { name: "Penawaran & penjualan" });
   await expect(card).toBeVisible();
@@ -421,7 +421,7 @@ test("galeri tahap 4: Surat Tugas lewat Persuratan, Uang Harian, dan Surat Tugas
   await shot(page, "27-pratinjau-surat-tugas");
   await page.getByRole("button", { name: "Ajukan ke penandatangan" }).click();
   await expect(page.getByText("Menunggu penandatangan").first()).toBeVisible();
-  expect((await dir.post(`/api/letters/${id}/approve`, { headers: { origin: base } })).status()).toBe(200);
+  expect((await dir.post(`/api/letters/${id}/approve`, { data: { version: await letterVersion(dir, id) }, headers: { origin: base } })).status()).toBe(200);
   await page.goto("/persuratan/surat-tugas");
   await shot(page, "28-surat-tugas-terbit-uang-harian");
   await page.getByRole("button", { name: /Terbitkan bukti penerimaan/ }).first().click();
@@ -457,10 +457,10 @@ test("galeri tampilan STAF: daftar surat, pilih jenis, dikembalikan, terbit, pen
   expect((await ayu.post(`/api/letters/${waiting}/submit`, { headers: H })).status()).toBe(200);
   const returned = await mk(["EKS", 5], "Permohonan izin penggunaan ruang praktik", "Kami mohon izin penggunaan ruang praktik.");
   expect((await ayu.post(`/api/letters/${returned}/submit`, { headers: H })).status()).toBe(200);
-  expect((await dir.post(`/api/letters/${returned}/return`, { data: { note: "Tolong tambahkan tanggal dan jam penggunaan ruang." }, headers: H })).status()).toBe(200);
+  expect((await dir.post(`/api/letters/${returned}/return`, { data: { note: "Tolong tambahkan tanggal dan jam penggunaan ruang.", version: await letterVersion(dir, returned) }, headers: H })).status()).toBe(200);
   const offer = await mk(["EKS", 2], "Penawaran In-House Training Food Production", "Bersama ini kami sampaikan penawaran program pelatihan.");
   expect((await ayu.post(`/api/letters/${offer}/submit`, { headers: H })).status()).toBe(200);
-  expect((await dir.post(`/api/letters/${offer}/approve`, { headers: H })).status()).toBe(200);
+  expect((await dir.post(`/api/letters/${offer}/approve`, { data: { version: await letterVersion(dir, offer) }, headers: H })).status()).toBe(200);
   await ayu.patch(`/api/letters/${offer}/commercial`, { data: { clientName: "PT Contoh Boga", product: "BNSP Tata Boga / Food Production", potentialValue: 45000000, picId: null, followUpAt: isoDatePlus(5) }, headers: H });
 
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -704,4 +704,58 @@ test("galeri tampilan MAGANG (Citra berstatus Magang): hanya surat umum EKS-011,
     await setStatus("CONTRACT");
     await hrApi.dispose(); await citra.dispose();
   }
+});
+
+test("N-01: penandatangan yang masih membuka versi LAMA tidak dapat memutuskan versi baru; halaman memuat ulang versi terbaru lalu keputusan memakai versi itu", async ({ browser }) => {
+  const sctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const spage = await sctx.newPage();
+  await login(spage, USERS.ayu);
+  await spage.goto("/persuratan");
+  await spage.getByRole("button", { name: "Buat surat" }).click();
+  await spage.getByLabel(/Surat dibuat di luar portal/).check();
+  await spage.getByRole("button", { name: /Perjanjian \(MoU\/PKS\)/ }).click();
+  await spage.waitForURL(/\/persuratan\/[0-9a-f-]{36}$/);
+  const id = spage.url().split("/").pop()!;
+  await spage.getByLabel("Penandatangan").selectOption({ index: 1 });
+  await spage.getByLabel("Perihal").fill("MoU uji versi peninjauan");
+  await expect(spage.getByText("Tersimpan otomatis")).toBeVisible({ timeout: 8000 });
+  await spage.getByRole("button", { name: "Ajukan ke penandatangan" }).click();
+  await expect(spage.getByText("Menunggu penandatangan").first()).toBeVisible();
+  const v1 = await letterVersion(dir, id);
+
+  // Direktur membuka surat → halamannya memegang versi v1
+  const dctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const dpage = await dctx.newPage();
+  await login(dpage, USERS.pimpinan);
+  await dpage.goto(`/persuratan/${id}`);
+  await expect(dpage.getByRole("button", { name: "Setujui & terbitkan" })).toBeVisible();
+
+  // Pembuat menarik surat, mengubah perihalnya, lalu mengajukan ulang → versi baru
+  const staf = await session(USERS.ayu);
+  expect((await staf.post(`/api/letters/${id}/withdraw`, { headers: { origin: base } })).status()).toBe(200);
+  expect((await staf.patch(`/api/letters/${id}`, { data: { subject: "MoU uji versi peninjauan (REVISI ISI)" }, headers: { origin: base } })).status()).toBe(200);
+  expect((await staf.post(`/api/letters/${id}/submit`, { headers: { origin: base } })).status()).toBe(200);
+  const v2 = await letterVersion(dir, id);
+  expect(v2).not.toBe(v1);
+
+  // Menyetujui dari halaman lama → ditolak server, tidak ada nomor terpakai, halaman memberi tahu
+  await dpage.getByRole("button", { name: "Setujui & terbitkan" }).click();
+  await expect(dpage.getByText(/Isi surat berubah sejak Anda membukanya/)).toBeVisible();
+  expect((await (await dir.get(`/api/letters/${id}`)).json()).data).toMatchObject({ status: "IN_REVIEW", number: null });
+  // API langsung dengan versi lama atau tanpa versi pun ditolak
+  const stale = await dir.post(`/api/letters/${id}/approve`, { data: { version: v1 }, headers: { origin: base } });
+  expect(stale.status()).toBe(409);
+  expect((await stale.json()).error).toMatchObject({ code: "CONFLICT", reason: "STALE_VERSION" });
+  const none = await dir.post(`/api/letters/${id}/approve`, { headers: { origin: base } });
+  expect(none.status()).toBe(422);
+  expect((await none.json()).error.message).toMatch(/Versi surat/);
+
+  // Halaman sudah memuat versi terbaru: keputusan berikutnya (kembalikan, tanpa memakai nomor) memakai v2 dan diterima
+  await dpage.getByRole("button", { name: "Kembalikan" }).click();
+  await dpage.getByLabel("Catatan / alasan").fill("Mohon cek ulang revisi isinya");
+  await dpage.getByRole("button", { name: "Kirim" }).click();
+  await expect(dpage.getByText("Surat dikembalikan ke pembuat.")).toBeVisible();
+  expect((await (await dir.get(`/api/letters/${id}`)).json()).data).toMatchObject({ status: "RETURNED", number: null });
+  await staf.dispose();
+  await sctx.close(); await dctx.close();
 });

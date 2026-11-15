@@ -9,6 +9,7 @@ import { isoToDate } from "@/server/json";
 import type { Actor } from "@/server/actor";
 import { addDays, todayIso } from "@/lib/time";
 import { resetDb, makeUser } from "../helpers/db";
+import { reviewVersion } from "../helpers/letter-version";
 import { createLetter, updateLetter, submitLetter, approveLetter, cancelLetter, getLetter } from "@/server/services/letters/documents";
 import { listTypes } from "@/server/services/letters/types";
 import { assignmentPdfFile, cancelAssignment, getAssignmentForPdf, issueReceipt, listAssignments, listMyAssignments, voidReceipt } from "@/server/services/assignments";
@@ -29,7 +30,7 @@ async function issued(creator: Actor = hr, signer: Actor = manajer) {
   const d = await createLetter(creator, { typeId: (await tugasType()).id });
   await updateLetter(creator, d.id, { assignment: payload(), signerId: signer.userId });
   await submitLetter(creator, d.id);
-  return approveLetter(signer, d.id);
+  return approveLetter(signer, d.id, { version: await reviewVersion(d.id) });
 }
 
 beforeEach(async () => {
@@ -108,9 +109,9 @@ describe("Surat Tugas via Persuratan (INT-002)", () => {
     await updateLetter(hr, d.id, { assignment: payload(), signerId: manajer.userId });
     await submitLetter(hr, d.id);
     await prisma.user.update({ where: { id: hr.userId }, data: { role: "EMPLOYEE" } });
-    expect(await fail(approveLetter(manajer, d.id))).toBeTruthy();
+    expect(await fail(approveLetter(manajer, d.id, { version: await reviewVersion(d.id) }))).toBeTruthy();
     await prisma.user.update({ where: { id: hr.userId }, data: { role: "HR_ADMIN" } });
-    expect((await approveLetter(manajer, d.id)).number).toMatch(/^001\//);
+    expect((await approveLetter(manajer, d.id, { version: await reviewVersion(d.id) })).number).toMatch(/^001\//);
     expect(await prisma.assignmentLetter.count()).toBe(1);
   });
 });
