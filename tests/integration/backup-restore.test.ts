@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, writeFileSync, rmSync, existsSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,22 +17,31 @@ const scratchUrl = `${u.protocol}//${u.username}:${u.password}@${u.host}/${scrat
 const adminUrl = `${u.protocol}//${u.username}:${u.password}@${u.host}/postgres`;
 let dir = "";
 
+const psqlRaw = (url: string, sql: string) => execFileSync("psql", [url, "-Atc", sql], { encoding: "utf8" }).trim();
+/**
+ * Klien PostgreSQL HARUS bermajor sama persis dengan server (lihat backup.sh). Mesin pengembang/CI dapat memiliki beberapa versi (mis. runner CI: pg_dump 17+ sebagai bawaan,
+ * server 16) — pakai direktori biner yang cocok bila ada (tata letak Debian/Ubuntu), bukan `pg_dump` mana pun yang pertama ditemukan di PATH.
+ */
+const SERVER_MAJOR = Number(psqlRaw(TEST_URL, "SHOW server_version_num").slice(0, 2));
+const MATCHING_BIN = `/usr/lib/postgresql/${SERVER_MAJOR}/bin`;
+const PATH_WITH_MATCHING = existsSync(path.join(MATCHING_BIN, "pg_dump")) ? `${MATCHING_BIN}:${process.env.PATH}` : process.env.PATH!;
 const sh = (script: string, args: string[], env: Record<string, string>, cwd = root) =>
-  spawnSync("bash", [path.join(root, "scripts", script), ...args], { cwd, env: { ...process.env, ...env }, encoding: "utf8" });
-const psql = (url: string, sql: string) => execFileSync("psql", [url, "-Atc", sql], { encoding: "utf8" }).trim();
+  spawnSync("bash", [path.join(root, "scripts", script), ...args], { cwd, env: { ...process.env, PATH: PATH_WITH_MATCHING, ...env }, encoding: "utf8" });
+const psql = (url: string, sql: string) => execFileSync("psql", [url, "-Atc", sql], { encoding: "utf8", env: { ...process.env, PATH: PATH_WITH_MATCHING } }).trim();
+/** Database sementara untuk pemulihan: dibuat bersih sebelum tes dan SELALU dihapus sesudahnya (juga bila tes gagal — sebelumnya sisa tes gagal membuat tes lain bertabrakan). */
+const createScratch = () => { execFileSync("psql", [adminUrl, "-c", `DROP DATABASE IF EXISTS ${scratchName}`], { stdio: "ignore" }); execFileSync("psql", [adminUrl, "-c", `CREATE DATABASE ${scratchName}`], { stdio: "ignore" }); };
+const dropScratch = () => { try { execFileSync("psql", [adminUrl, "-c", `DROP DATABASE IF EXISTS ${scratchName}`], { stdio: "ignore" }); } catch { /* sudah tiada */ } };
 const tableCount = (url: string) => Number(psql(url, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"));
 
 beforeAll(() => { dir = mkdtempSync(path.join(tmpdir(), "bk-")); });
-afterAll(() => {
-  try { execFileSync("psql", [adminUrl, "-c", `DROP DATABASE IF EXISTS ${scratchName}`], { stdio: "ignore" }); } catch { /* sudah tiada */ }
-  if (dir) rmSync(dir, { recursive: true, force: true });
-});
+afterEach(dropScratch);
+afterAll(() => { dropScratch(); if (dir) rmSync(dir, { recursive: true, force: true }); });
 
 describe("backup.sh + restore.sh (PostgreSQL nyata)", () => {
-  it("klien yang terpasang bermajor ≥ server (syarat pg_dump)", () => {
-    const client = Number(/(\d+)\./.exec(execFileSync("pg_dump", ["--version"], { encoding: "utf8" }).split(")")[1]!)![1]);
-    const server = Number(psql(TEST_URL, "SHOW server_version_num").slice(0, 2));
-    expect(client).toBeGreaterThanOrEqual(server);
+  it("klien yang dipakai skrip bermajor SAMA dengan server (klien lebih lama ditolak pg_dump; lebih baru menghasilkan arsip yang tak dapat dipulihkan)", () => {
+    const out = execFileSync("pg_dump", ["--version"], { encoding: "utf8", env: { ...process.env, PATH: PATH_WITH_MATCHING } });
+    const client = Number(/(\d+)\./.exec(out.split(")")[1]!)![1]);
+    expect(client, `pg_dump terpilih: ${out.trim()} (cari di ${MATCHING_BIN})`).toBe(SERVER_MAJOR);
   });
 
   it("backup berhasil, arsip dapat dibaca & memuat semua tabel, lalu restore ke database baru identik", () => {
@@ -45,13 +54,12 @@ describe("backup.sh + restore.sh (PostgreSQL nyata)", () => {
     expect(files).toContain(`${dump}.sha256`);
     expect(b.stdout).toContain("TIDAK terenkripsi");
 
-    execFileSync("psql", [adminUrl, "-c", `CREATE DATABASE ${scratchName}`], { stdio: "ignore" });
+    createScratch();
     const r = sh("restore.sh", [path.join(out, dump)], { TARGET_URL: scratchUrl });
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(tableCount(scratchUrl)).toBe(tableCount(TEST_URL));
     // data ikut pulih (bukan hanya skema): migrasi Prisma tercatat sama banyaknya
     expect(psql(scratchUrl, 'SELECT count(*) FROM "_prisma_migrations"')).toBe(psql(TEST_URL, 'SELECT count(*) FROM "_prisma_migrations"'));
-    execFileSync("psql", [adminUrl, "-c", `DROP DATABASE ${scratchName}`], { stdio: "ignore" });
   });
 
   it("restore menolak menimpa database berisi data tanpa CONFIRM_RESTORE=yes", () => {
@@ -74,7 +82,7 @@ describe("backup.sh + restore.sh (PostgreSQL nyata)", () => {
     expect(enc).toBeDefined();
     expect(files).toContain(`${enc}.sha256`);
 
-    execFileSync("psql", [adminUrl, "-c", `CREATE DATABASE ${scratchName}`], { stdio: "ignore" });
+    createScratch();
     // tanpa frasa sandi → ditolak
     const noPass = sh("restore.sh", [path.join(out, enc)], { TARGET_URL: scratchUrl, BACKUP_PASSPHRASE_FILE: "" });
     expect(noPass.status).not.toBe(0);
@@ -87,8 +95,7 @@ describe("backup.sh + restore.sh (PostgreSQL nyata)", () => {
     const ok = sh("restore.sh", [path.join(out, enc)], { TARGET_URL: scratchUrl, BACKUP_PASSPHRASE_FILE: pass });
     expect(ok.status, ok.stderr + ok.stdout).toBe(0);
     expect(tableCount(scratchUrl)).toBe(tableCount(TEST_URL));
-    // tidak ada sisa berkas dekripsi sementara yang menampung data polos
-    execFileSync("psql", [adminUrl, "-c", `DROP DATABASE ${scratchName}`], { stdio: "ignore" });
+    // (sisa berkas dekripsi sementara dibersihkan restore.sh lewat trap EXIT)
   });
 
   it("arsip yang dirusak terdeteksi checksum-nya", () => {
@@ -108,20 +115,23 @@ describe("backup.sh + restore.sh (PostgreSQL nyata)", () => {
     const dump = readdirSync(path.join(work, "backups")).find((f) => f.endsWith(".dump"))!;
     const sum = execFileSync("cat", [path.join(work, "backups", `${dump}.sha256`)], { encoding: "utf8" });
     expect(sum.trim().split(/\s+/)[1]).toBe(dump);
-    execFileSync("psql", [adminUrl, "-c", `CREATE DATABASE ${scratchName}`], { stdio: "ignore" });
+    createScratch();
     const r = sh("restore.sh", [`backups/${dump}`], { TARGET_URL: scratchUrl }, work);
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(tableCount(scratchUrl)).toBe(tableCount(TEST_URL));
-    execFileSync("psql", [adminUrl, "-c", `DROP DATABASE ${scratchName}`], { stdio: "ignore" });
   });
 
-  it("klien lebih lama dari server ditolak dengan pesan jelas (simulasi pg_dump v15)", () => {
-    const fake = path.join(dir, "fakebin"); execFileSync("mkdir", ["-p", fake]);
-    writeFileSync(path.join(fake, "pg_dump"), '#!/usr/bin/env bash\nif [ "$1" = "--version" ]; then echo "pg_dump (PostgreSQL) 15.14 (Debian 15.14-0+deb12u1)"; exit 0; fi\necho "pg_dump: error: aborting because of server version mismatch" >&2; exit 1\n', { mode: 0o755 });
-    const out = path.join(dir, "old");
-    const b = sh("backup.sh", [], { DATABASE_URL: TEST_URL, BACKUP_DIR: out, PATH: `${fake}:${process.env.PATH}` });
+  it.each([
+    { name: "lebih lama (simulasi pg_dump v15, ditolak pg_dump: server version mismatch)", major: SERVER_MAJOR - 1, msg: new RegExp(`pg_dump v${SERVER_MAJOR - 1} lebih lama dari server PostgreSQL v${SERVER_MAJOR}`) },
+    { name: "lebih baru (simulasi pg_dump v17: arsip memuat SET transaction_timeout, tak dapat dipulihkan ke server 16)", major: SERVER_MAJOR + 1, msg: new RegExp(`pg_dump v${SERVER_MAJOR + 1} lebih baru dari server PostgreSQL v${SERVER_MAJOR}`) },
+  ])("klien $name ditolak dengan pesan jelas, tanpa membuat arsip", ({ major, msg }) => {
+    const fake = path.join(dir, `fakebin-${major}`); execFileSync("mkdir", ["-p", fake]);
+    // pg_dump palsu: BUKAN pg_dump sungguhan — bila skrip tetap memanggilnya untuk membuat arsip, ia akan menulis berkas sehingga asersi "tanpa arsip" gagal.
+    writeFileSync(path.join(fake, "pg_dump"), `#!/usr/bin/env bash\nif [ "$1" = "--version" ]; then echo "pg_dump (PostgreSQL) ${major}.1 (fake)"; exit 0; fi\nfor a in "$@"; do case "$a" in --file=*) : > "\${a#--file=}";; esac; done\nexit 0\n`, { mode: 0o755 });
+    const out = path.join(dir, `old-${major}`);
+    const b = sh("backup.sh", [], { DATABASE_URL: TEST_URL, BACKUP_DIR: out, PATH: `${fake}:${PATH_WITH_MATCHING}` });
     expect(b.status).toBe(1);
-    expect(b.stderr).toMatch(/pg_dump v15 lebih lama dari server PostgreSQL v16/);
+    expect(b.stderr).toMatch(msg);
     expect(existsSync(out) ? readdirSync(out).filter((f) => f.includes(".dump")) : []).toHaveLength(0);
   });
 });

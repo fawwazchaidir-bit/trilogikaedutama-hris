@@ -51,9 +51,23 @@ describe("Dockerfile ↔ docker-compose: versi klien PostgreSQL", () => {
   });
 });
 
+describe("CI: layanan PostgreSQL dan klien sama dengan compose", () => {
+  const ci = read(".github/workflows/ci.yml");
+  const compose = read("docker-compose.yml");
+  it("image layanan postgres di CI bermajor sama dengan compose", () => {
+    expect(/image:\s*postgres:(\d+)/.exec(ci)![1]).toBe(/image:\s*postgres:(\d+)/.exec(compose)![1]);
+  });
+  it("CI memasang klien postgresql-client-<major> yang sama (pg_dump bawaan runner bisa lebih baru dan menghasilkan arsip yang tak dapat dipulihkan)", () => {
+    const major = /image:\s*postgres:(\d+)/.exec(compose)![1];
+    expect(ci).toContain(`postgresql-client-${major}`);
+  });
+});
+
 describe("scripts/backup.sh: pengaman", () => {
   const backup = read("scripts/backup.sh");
-  it("menolak klien yang lebih lama dari server dengan pesan jelas, sebelum memulai dump", () => {
+  it("menolak klien yang berbeda mayor dari server (lebih lama MAUPUN lebih baru) dengan pesan jelas, sebelum memulai dump", () => {
+    expect(backup).toMatch(/-gt "\$SERVER_MAJOR"/);
+    expect(backup).toMatch(/-lt "\$SERVER_MAJOR"/);
     expect(backup).toMatch(/CLIENT_MAJOR/);
     expect(backup).toMatch(/SERVER_MAJOR/);
     expect(backup.indexOf("SERVER_MAJOR")).toBeLessThan(backup.indexOf("pg_dump --format=custom"));

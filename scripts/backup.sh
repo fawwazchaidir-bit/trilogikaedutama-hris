@@ -16,11 +16,18 @@ BACKUP_DIR="${BACKUP_DIR:-./backups}"
 KEEP_DAYS="${BACKUP_KEEP_DAYS:-30}"
 URL="${DATABASE_URL%%\?*}"   # buang parameter Prisma (?schema=public) — tidak dikenali pg_dump
 
-# Klien harus bermajor SAMA ATAU LEBIH BARU dari server — pg_dump menolak server yang lebih baru. Diperiksa di awal agar galatnya jelas (bukan "server version mismatch" di tengah jalan).
+# Klien harus bermajor SAMA PERSIS dengan server. Klien LEBIH LAMA ditolak pg_dump ("server version mismatch"); klien LEBIH BARU membuat arsip yang tidak dapat dipulihkan ke server ini
+# (mis. pg_dump 17 menulis `SET transaction_timeout`, tidak dikenal server 16 → restore berhenti). Diperiksa di awal agar galatnya jelas, bukan gagal di tengah jalan atau baru ketahuan saat pemulihan.
 CLIENT_MAJOR="$(pg_dump --version | sed -E 's/^[^0-9]*([0-9]+).*/\1/')"
 SERVER_MAJOR="$(psql "$URL" -Atc 'SHOW server_version_num' | cut -c1-2)"
-if [ -z "$SERVER_MAJOR" ] || [ "$CLIENT_MAJOR" -lt "$SERVER_MAJOR" ]; then
-  echo "[backup] GAGAL: pg_dump v${CLIENT_MAJOR} lebih lama dari server PostgreSQL v${SERVER_MAJOR:-?} (atau server tidak terjangkau). Pasang postgresql-client-${SERVER_MAJOR:-<versi server>} (lihat Dockerfile: ARG PG_MAJOR)." >&2
+if [ -z "$SERVER_MAJOR" ]; then
+  echo "[backup] GAGAL: server PostgreSQL tidak terjangkau / versinya tidak terbaca." >&2
+  exit 1
+elif [ "$CLIENT_MAJOR" -lt "$SERVER_MAJOR" ]; then
+  echo "[backup] GAGAL: pg_dump v${CLIENT_MAJOR} lebih lama dari server PostgreSQL v${SERVER_MAJOR}. Pasang postgresql-client-${SERVER_MAJOR} (lihat Dockerfile: ARG PG_MAJOR)." >&2
+  exit 1
+elif [ "$CLIENT_MAJOR" -gt "$SERVER_MAJOR" ]; then
+  echo "[backup] GAGAL: pg_dump v${CLIENT_MAJOR} lebih baru dari server PostgreSQL v${SERVER_MAJOR}; arsipnya dapat memuat perintah yang tidak dikenal server (mis. SET transaction_timeout) sehingga TIDAK dapat dipulihkan. Pakai postgresql-client-${SERVER_MAJOR} (mis. /usr/lib/postgresql/${SERVER_MAJOR}/bin di PATH)." >&2
   exit 1
 fi
 PASS_FILE="${BACKUP_PASSPHRASE_FILE:-}"

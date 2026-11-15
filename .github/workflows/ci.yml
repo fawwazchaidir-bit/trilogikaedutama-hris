@@ -29,8 +29,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
-      - name: Dependensi sistem (pdftotext/pdfinfo untuk uji PDF)
-        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      # postgresql-client-16 = SAMA dengan image layanan `postgres:16` di atas dan docker-compose.yml. Wajib sama persis: pg_dump yang lebih baru (mis. 17) menulis perintah yang tidak
+      # dikenal server 16 sehingga arsip tidak dapat dipulihkan (tes backup→restore di tests/integration/backup-restore.test.ts memakai /usr/lib/postgresql/16/bin).
+      - name: Dependensi sistem (pdftotext/pdfinfo untuk uji PDF; klien PostgreSQL 16 untuk uji backup/restore)
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils postgresql-client-16
       - run: npm ci
       - run: npx prisma migrate deploy
       - run: npm run lint
