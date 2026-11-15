@@ -141,10 +141,12 @@ test("dialog 'Ubah jam & tanggal': validasi di layar, asal Template tetap, ditan
   await expect(dlg.getByText(/tetap Selesai setelah diubah/)).toBeVisible();
   await dlg.getByLabel("Jam total").fill(String(done.hours + 1));
   await dlg.getByRole("button", { name: "Simpan" }).click();
-  await expect(page.getByText("Jam dan tanggal diperbarui.").last()).toBeVisible();
+  // Toast simpan PERTAMA masih tampil, jadi `getByText(...).last()` terpenuhi seketika dan tidak membuktikan simpan KEDUA selesai (balapan saat mesin sibuk).
+  // Tunggu hal yang pasti: dialog tertutup (hanya setelah sukses), lalu nilai di server.
+  await expect(dlg).toBeHidden();
   await expect(drow.getByLabel(`Status ${done.name}`)).toHaveValue("DONE");
-  const doneAfter = ((await call(page, "get", `/api/training/projects/${projectId}/workload`)) as R2[]).find((r) => r.id === done.id)!;
-  expect(doneAfter).toMatchObject({ status: "DONE", adjusted: true, hours: done.hours + 1 });
+  await expect.poll(async () => ((await call(page, "get", `/api/training/projects/${projectId}/workload`)) as R2[]).find((r) => r.id === done.id), { timeout: 15_000 })
+    .toMatchObject({ status: "DONE", adjusted: true, hours: done.hours + 1 });
   await ctx.close();
 });
 

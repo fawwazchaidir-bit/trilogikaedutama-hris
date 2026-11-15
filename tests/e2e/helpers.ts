@@ -63,12 +63,19 @@ export function isoDatePlus(days: number): string {
   return wib.toISOString().slice(0, 10);
 }
 
-/** Tanggal hari kerja (Sen–Jum) terdekat setelah `days` hari. */
+/**
+ * Libur nasional BERTANGGAL TETAP yang disemai kalender demo (prisma/seed-demo.ts: `fixed`). Tetap sama dengan seed — bila seed bertambah, tambahkan di sini.
+ * Tanpa ini `workdayPlus` bisa jatuh pada 25 Des / 1 Jan / 17 Agu dst., dan aplikasi (dengan benar) menolak pengajuan "tidak ada hari kerja" — tes menjadi gagal
+ * hanya pada tanggal tertentu di kalender (bom waktu).
+ */
+const SEEDED_FIXED_HOLIDAYS = ["01-01", "05-01", "06-01", "08-17", "12-25"];
+
+/** Tanggal HARI KERJA (Sen–Jum, bukan libur tetap pada kalender demo) terdekat setelah `days` hari. */
 export function workdayPlus(days: number): string {
   for (let i = days; ; i++) {
     const iso = isoDatePlus(i);
     const wd = new Date(`${iso}T00:00:00Z`).getUTCDay();
-    if (wd >= 1 && wd <= 5) return iso;
+    if (wd >= 1 && wd <= 5 && !SEEDED_FIXED_HOLIDAYS.includes(iso.slice(5))) return iso;
   }
 }
 
