@@ -50,7 +50,7 @@ export function DesktopPrefsCard({ initial, pushReady }: { initial: DesktopPrefs
           <Button size="sm" disabled={busy !== null || data.customized === 0} onClick={() => void reset()}><RotateCcw className="size-3.5" />Bawaan peran</Button>
         </div>
         {data.groups.map((g) => <Group key={g.key} g={g} busy={busy} pushReady={pushReady} onToggle={(i, v) => void change([i], v, `c:${i.type}`)} onBulk={(v) => void change(g.items, v, `g:${g.key}`)} onReset={() => void reset(g.key)} onSample={(i) => void sample(i)} />)}
-        <p className="text-xs text-muted">Bawaan setiap peran berbeda (mis. pengingat ulang tahun hanya hidup untuk Admin/HR). <Zap className="mb-0.5 inline size-3" aria-hidden /> <strong>Penting</strong> = notifikasi tetap tampil sampai Anda menutupnya. <Lock className="mb-0.5 inline size-3" aria-hidden /> <strong>Keamanan</strong> = selalu hidup dan tidak dapat dimatikan.</p>
+        <p className="text-xs text-muted">Bawaan setiap peran berbeda dan diatur Direktur (mis. pengingat ulang tahun hanya hidup untuk Admin/HR). Keterangan &quot;Email&quot; menunjukkan jenis yang dikirim ke email Anda menurut kebijakan lembaga (bila email Anda aktif di kartu di atas); jenis itu tidak dapat dipilih per orang. <Zap className="mb-0.5 inline size-3" aria-hidden /> <strong>Penting</strong> = notifikasi tetap tampil sampai Anda menutupnya. <Lock className="mb-0.5 inline size-3" aria-hidden /> <strong>Keamanan</strong> = selalu hidup dan tidak dapat dimatikan.</p>
       </div>
     </Card>
   );
@@ -84,7 +84,7 @@ function Group({ g, busy, pushReady, onToggle, onBulk, onReset, onSample }: {
                 {i.urgent && <span className="ml-2 inline-flex items-center gap-0.5 rounded bg-amber-50 px-1.5 py-0.5 align-middle text-[11px] font-medium text-amber-800"><Zap className="size-3" aria-hidden />Penting</span>}
                 {i.locked && <span className="ml-2 inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 align-middle text-[11px] font-medium text-slate-700"><Lock className="size-3" aria-hidden />Keamanan · selalu aktif</span>}
                 {!i.isDefault && <span className="ml-2 rounded bg-brand-50 px-1.5 py-0.5 align-middle text-[11px] font-medium text-brand-700">Diubah</span>}
-                <span className="block text-xs text-muted">{i.description}{i.note ? ` — ${i.note}.` : ""}{!i.locked && !i.defaultEnabled ? " Bawaan peran ini: mati." : ""}</span>
+                <span className="block text-xs text-muted">{i.description}{i.note ? ` — ${i.note}.` : ""}{!i.locked && !i.defaultEnabled ? " Bawaan peran ini: mati." : ""}{i.email !== null && <span className="ml-1 whitespace-nowrap" data-testid={`desktop-pref-email-${i.type}`}>· Email: {i.email ? "dikirim" : "tidak dikirim"}</span>}</span>
               </span>
             </label>
             <Button size="sm" disabled={busy !== null || !pushReady} onClick={() => onSample(i)} aria-label={`Kirim contoh: ${i.label}`} title={pushReady ? "Kirim contoh notifikasi ini ke desktop Anda" : "Aktifkan notifikasi desktop di perangkat ini dulu"}>Coba</Button>

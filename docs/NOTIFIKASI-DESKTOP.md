@@ -56,11 +56,11 @@ Notifikasi desktop tidak lagi mengirim *semua* jenis begitu saja: tiap pengguna 
 
 ### 5.1 Prinsip
 
-- **Semua notifikasi dalam aplikasi (ikon lonceng) selalu dibuat.** Pilihan di sini hanya mengatur **notifikasi desktop**; email/WhatsApp memakai sakelar lain.
+- **Semua notifikasi dalam aplikasi (ikon lonceng) selalu dibuat.** Pilihan di bagian ini hanya mengatur **notifikasi desktop**; jenis yang dikirim ke **email** diatur Direktur (bagian 6); WhatsApp memakai sakelar pribadi tanpa pilihan per jenis.
 - **Daftar dipisah menurut peran akun.** Karyawan (Staf/Manajer), Admin/HR, dan Direktur masing-masing hanya melihat jenis yang relevan bagi perannya
   (mis. *Penggajian menunggu persetujuan Anda* hanya untuk Direktur; *Pengajuan perubahan data diri menunggu Anda* hanya untuk Admin/HR dan Direktur).
-- **Bawaan berbeda per peran** (mis. pengingat ulang tahun karyawan hidup untuk Admin/HR, mati untuk Direktur). Pengguna menimpa bawaan sesuka hati.
-- **Hanya selisih yang disimpan** (`notification_preferences`): memilih nilai yang sama dengan bawaan menghapus barisnya, sehingga perubahan bawaan di masa depan ikut berlaku bagi yang belum pernah mengubahnya.
+- **Bawaan berbeda per peran** (mis. pengingat ulang tahun karyawan hidup untuk Admin/HR, mati untuk Direktur). Bawaan katalog dapat **ditimpa Direktur per peran** dari Pengaturan (bagian 6); pengguna tetap menimpa bawaan untuk dirinya sendiri.
+- **Hanya selisih yang disimpan** (`notification_preferences`): memilih nilai yang sama dengan bawaan efektif (bawaan katalog atau setelan Direktur) menghapus barisnya, sehingga perubahan bawaan di masa depan ikut berlaku bagi yang belum pernah menyimpang.
 - **Jenis keamanan terkunci hidup** (`auth.password_changed`, `employee.bank_changed`) — tidak dapat dimatikan, baik lewat layar maupun API (422).
 - **Jenis mendesak** (persetujuan menunggu, kontrak berakhir, eskalasi Merah, keamanan, dll.): notifikasi tetap tampil sampai ditutup (`requireInteraction`) dan dikirim berprioritas tinggi.
 - **Jenis yang tidak terdaftar di katalog dianggap hidup**, agar jenis baru yang lupa didaftarkan tidak hilang diam-diam. Tes statis (`tests/unit/notification-catalog.test.ts`) memindai kode sumber dan **gagal** bila ada jenis yang dikirim tetapi tidak terdaftar, atau terdaftar tetapi tidak pernah dikirim.
@@ -69,7 +69,7 @@ Notifikasi desktop tidak lagi mengirim *semua* jenis begitu saja: tiap pengguna 
 
 1. **Katalog** (`src/lib/notification-catalog.ts`, murni): daftar 65 jenis dengan kategori, label, deskripsi, peran penerima, bawaan per peran, penanda *mendesak* dan *terkunci*.
 2. **Penyimpanan**: tabel `notification_preferences` (`userId`, `type`, `desktop`) — hanya selisih dari bawaan.
-3. **Gerbang saat antre**: `queueDeliveries` (dipanggil `notifyUsers` dalam transaksi yang sama dengan peristiwanya) hanya membuat pengiriman PUSH untuk jenis yang hidup bagi pengguna itu.
+3. **Gerbang saat antre**: `queueDeliveries` (dipanggil `notifyUsers` dalam transaksi yang sama dengan peristiwanya) hanya membuat pengiriman PUSH untuk jenis yang hidup bagi pengguna itu (pilihan pengguna → bawaan Direktur → bawaan katalog).
 4. **Gerbang saat kirim**: `processDeliveries` memeriksa ulang; bila pengguna mematikan jenis setelah antrean dibuat, pengiriman dilewati (`SKIPPED`, "Jenis notifikasi dimatikan pengguna").
 5. **Obrolan** punya jalur push sendiri (tanpa baris Notification): `chat.message` (pesan baru) dan `chat.mention` (disebut) mengikuti pilihan yang sama; aturan jeda/bisu per ruang tetap berlaku.
 6. **Contoh per jenis**: tombol *Coba* mengirim contoh notifikasi jenis itu ke semua perangkat pengguna (memakai pembatas 5 pesan uji per jam yang sama dengan pesan uji lain).
@@ -224,6 +224,76 @@ e2e `tests/e2e/05zx-desktop-notification-prefs.spec.ts` (daftar per peran di bro
 
 ### 5.7 Yang sengaja belum ada
 
-- **Bawaan per peran yang diubah Direktur dari layar** — bawaan kini ditetapkan di katalog (kode). Bila dibutuhkan, dapat ditambahkan tabel bawaan organisasi.
 - **Pilihan per perangkat** — pilihan berlaku untuk semua perangkat milik pengguna.
 - **Jam tenang** (tidak mengganggu di luar jam kerja).
+- **Pilihan email pribadi per jenis** dan **pilihan WhatsApp per jenis** — lihat bagian 6.6.
+
+## 6. Bawaan per peran oleh Direktur, dan jenis notifikasi yang dikirim ke email
+
+Direktur menentukan, **per peran akun** (Karyawan, Admin/HR, Direktur) dan **per saluran** (Desktop, Email), jenis notifikasi mana yang hidup. Tidak semua notifikasi dikirim ke email: bawaan katalog sengaja mematikan jenis yang informatif atau sering muncul.
+
+### 6.1 Prinsip
+
+- **Lapisan penentu** (dari yang terkuat): (1) jenis **keamanan terkunci** selalu hidup, di desktop maupun email; (2) **pilihan pribadi pengguna** (hanya desktop); (3) **bawaan peran yang disetel Direktur**; (4) **bawaan katalog**.
+- **Desktop**: setelan Direktur adalah *bawaan* peran. Pengguna yang belum pernah menyimpang langsung mengikutinya; yang sudah memilih sendiri **tidak ikut berubah**. Tombol *Bawaan peran* milik pengguna kembali ke bawaan Direktur.
+- **Email**: setelan Direktur adalah *kebijakan lembaga*. Hanya jenis yang dihidupkan yang diantrekan ke email; pengguna tidak memilih per jenis, tetapi sakelar *Kirim ke email* di halaman Akun tetap dapat mematikan email seluruhnya.
+- **Pesan obrolan** (`chat.message`, `chat.mention`) tidak pernah dikirim lewat email (hanya notifikasi desktop). Jenis keamanan (`auth.password_changed`, `employee.bank_changed`) selalu diemail.
+- **Hanya selisih dari bawaan katalog yang disimpan** (`notification_role_defaults`: `role`, `type`, `channel`, `enabled`, `updatedById`). Memilih nilai yang sama dengan katalog menghapus barisnya; **Bawaan sistem** menghapus semua setelan.
+- **Notifikasi di lonceng aplikasi tidak terpengaruh** oleh setelan mana pun.
+- **Hanya Direktur** (`settings:manage`): HR dan Staf mendapat 403 pada API dan 404 pada halaman.
+
+### 6.2 Layar
+
+*Pengaturan → Notifikasi per peran* (`/pengaturan/notifikasi`, tautan di halaman Pengaturan):
+
+- Tab per peran (menampilkan jumlah akun aktif dan jumlah perubahan yang belum disimpan); ringkasan "Desktop X/Y · Email X/Y".
+- Per kategori dan jenis: kotak centang **Desktop** dan **Email**; email bertanda "—" untuk jenis yang tidak dikirim lewat email; jenis keamanan terkunci (tercentang, tidak dapat diubah). Aksi massal per saluran dan per kategori.
+- **Draf, lalu simpan sekaligus**: perubahan ditampung (penanda *Draf*), bar bawah menampilkan "N perubahan belum disimpan" dengan *Simpan perubahan* / *Batalkan*; mengembalikan sel ke nilai semula mengeluarkannya dari draf. Satu penyimpanan = satu catatan audit.
+- *Bawaan sistem* per peran atau semua peran (dengan konfirmasi).
+- Peringatan bila SMTP (email) atau kunci VAPID (desktop) belum dikonfigurasi: setelan tetap tersimpan.
+- Kartu *Jenis notifikasi desktop* milik pengguna (Akun) menampilkan bawaan peran yang berlaku dan keterangan **Email: dikirim / tidak dikirim** per jenis.
+
+### 6.3 API (hanya Direktur)
+
+| Metode | Alamat | Fungsi |
+|---|---|---|
+| GET | `/api/settings/notifications` | Matriks semua peran × jenis × saluran: `enabled`, `catalogDefault`, `isCustom`, `applicable`, `locked`; jumlah akun per peran; status SMTP/VAPID. |
+| PUT | `/api/settings/notifications` | `{ changes: [{ role, type, channel: "DESKTOP"\|"EMAIL", enabled }] }` (maks. 400). Jenis tak dikenal / bukan untuk peran itu / email untuk obrolan / mematikan jenis keamanan / duplikat → 422. |
+| DELETE | `/api/settings/notifications` | `{ role?, channel? }` — kembali ke bawaan sistem (kosong = semua). |
+
+Audit: `settings.notification_defaults_update` (memuat daftar perubahan dari→ke) dan `settings.notification_defaults_reset`.
+
+### 6.4 Bawaan email katalog
+
+Dari 65 jenis, **63** dapat dikirim lewat email; bawaannya **hidup** untuk keputusan atas pengajuan, persetujuan menunggu, dokumen resmi (slip gaji, surat, kontrak, uang harian), perubahan data pribadi, eskalasi Merah/milestone terlambat, dan keamanan. Bawaan **mati** (informatif/berfrekuensi tinggi; Direktur dapat menghidupkannya per peran):
+
+| Jenis | Karyawan | Admin/HR | Direktur |
+|---|:--:|:--:|:--:|
+| `org.report_added` — Bawahan langsung baru | mati | mati | mati |
+| `employee.birthday` — Ulang tahun karyawan (H-7) | — | mati | mati |
+| `checklist.reminder` — Pengingat butir checklist | mati | mati | mati |
+| `letter.cosigned` — Penandatangan tambahan menandatangani | mati | mati | mati |
+| `training.access` — Akses Training diperbarui | mati | mati | mati |
+| `training.member.added` — Ditambahkan ke proyek pelatihan | mati | mati | mati |
+| `training.task.comment` — Komentar pada tugas Anda | mati | mati | mati |
+| `training.task.cancelled` — Tugas dibatalkan saat penutupan proyek | mati | mati | mati |
+| `training.reminder.due_tomorrow` / `due_today` / `start_tomorrow` / `start_today` — pengingat tenggat & mulai proyek | mati | mati | mati |
+| `training.escalation.yellow` / `yellow_streak` / `overload` — eskalasi Kuning & beban | mati | mati | mati |
+| `chat.message`, `chat.mention` — pesan obrolan | tidak berlaku | tidak berlaku | tidak berlaku |
+
+Jumlah jenis yang diemail secara bawaan: Karyawan 37 dari 51, Admin/HR 46 dari 61, Direktur 48 dari 63. Matriks desktop lengkap ada di bagian 5.5.
+
+### 6.5 Cara kerja & tes
+
+1. **Penyimpanan**: tabel `notification_role_defaults` (unik `role`+`type`+`channel`; CHECK saluran `DESKTOP`/`EMAIL`), hanya selisih dari katalog.
+2. **Logika murni** (`src/lib/notification-catalog.ts`): `catalogDefault`, `effectiveDefault`, `resolveDesktop`, `resolveEmail`, `appliesToChannel`.
+3. **Gerbang antre**: `queueDeliveries` memakai `desktopGate` (pilihan pengguna → bawaan Direktur → katalog) untuk PUSH dan `emailGate` (bawaan Direktur → katalog) untuk EMAIL, selain syarat lama (email terkonfigurasi, `notifyEmail` pengguna, alamat ada).
+4. **Gerbang kirim**: `processDeliveries` memeriksa ulang EMAIL dan PUSH; bila Direktur mengubah setelan setelah antrean dibuat, pengiriman dilewati (`SKIPPED`, "Jenis notifikasi tidak dikirim lewat email (kebijakan lembaga)" / "Jenis notifikasi dimatikan pengguna"). Email tanpa baris notifikasi (mis. email uji) tidak dipengaruhi.
+5. **Tes**: unit `tests/unit/notification-role-defaults.test.ts` (lapisan penentu, saluran, bawaan email katalog); integrasi `tests/integration/notification-role-defaults.test.ts` (izin Direktur, hanya-selisih, validasi, audit, reset, gerbang email antre & kirim, desktop mengikuti bawaan Direktur dengan pilihan pengguna tetap menang, kartu pengguna); e2e `tests/e2e/05zw-notification-role-defaults.spec.ts` (halaman Direktur, draf/simpan/muat ulang, 404/403 untuk HR & Staf, kartu Akun mengikuti). 13 mutasi pada gerbang dan logika semuanya tertangkap.
+
+### 6.6 Yang sengaja belum ada
+
+- **Pilihan email pribadi per jenis** (kini kebijakan lembaga; pengguna hanya punya sakelar email keseluruhan). Dapat ditambahkan: pengguna hanya boleh mematikan jenis yang diizinkan Direktur.
+- **WhatsApp per jenis** — WhatsApp tetap mengirim semua jenis bagi pengguna yang mengaktifkannya.
+- **Penguncian bawaan desktop oleh Direktur** (memaksa pengguna tidak dapat menyimpang) — kini bawaan saja.
+- **Pilihan per perangkat** dan **jam tenang**.

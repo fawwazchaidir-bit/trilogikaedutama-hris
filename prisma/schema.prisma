@@ -620,8 +620,9 @@ model User {
   /// Level akses modul Training & Operations (opsional; tanpa baris = tanpa level modul).
   trainingAccess  TrainingAccess?
 
-  pushSubscriptions PushSubscription[]
-  notificationPreferences NotificationPreference[]
+  pushSubscriptions               PushSubscription[]
+  notificationPreferences         NotificationPreference[]
+  notificationRoleDefaultsUpdated NotificationRoleDefault[] @relation("NotificationRoleDefaultUpdatedBy")
 
   @@map("users")
 }
@@ -2562,6 +2563,27 @@ model NotificationPreference {
   @@unique([userId, type])
   @@index([type])
   @@map("notification_preferences")
+}
+
+/// Bawaan notifikasi per PERAN akun yang disetel Direktur dari Pengaturan (menimpa bawaan katalog `src/lib/notification-catalog.ts`), per saluran:
+/// DESKTOP (notifikasi desktop; pilihan pribadi pengguna tetap menimpanya) dan EMAIL (jenis apa yang dikirim ke email; kebijakan lembaga).
+/// HANYA selisih dari bawaan katalog yang disimpan; memilih nilai sama dengan bawaan katalog menghapus barisnya.
+model NotificationRoleDefault {
+  id          String   @id @default(uuid()) @db.Uuid
+  role        Role
+  /// Jenis notifikasi (mis. "payslip.issued"); divalidasi terhadap katalog saat disimpan.
+  type        String
+  /// "DESKTOP" atau "EMAIL" (dibatasi CHECK di basis data).
+  channel     String
+  enabled     Boolean
+  updatedById String?  @db.Uuid
+  updatedAt   DateTime @updatedAt
+
+  updatedBy User? @relation("NotificationRoleDefaultUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([role, type, channel])
+  @@index([type])
+  @@map("notification_role_defaults")
 }
 
 model PushSubscription {
