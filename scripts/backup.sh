@@ -42,7 +42,12 @@ echo "[backup] mulai → $OUT"
 pg_dump --format=custom --no-owner --no-privileges --file="$OUT" "$URL"
 
 # Verifikasi: arsip harus dapat dibaca dan memuat SEMUA tabel basis data (dibandingkan dengan jumlah tabel di server — bukan angka tetap yang cepat usang saat skema bertambah).
-TABLES="$(pg_restore --list "$OUT" | grep -c 'TABLE DATA' || true)"
+# Pisahkan status pg_restore dari penghitungan: error pembaca arsip harus menghentikan backup.
+if ! TOC="$(pg_restore --list "$OUT")"; then
+  echo "[backup] GAGAL verifikasi: daftar isi arsip tidak dapat dibaca." >&2
+  rm -f "$OUT"; exit 1
+fi
+TABLES="$(printf '%s\n' "$TOC" | awk 'index($0, "TABLE DATA") { n++ } END { print n+0 }')"
 SERVER_TABLES="$(psql "$URL" -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")"
 if [ "$TABLES" -lt 1 ] || [ "$TABLES" -lt "$SERVER_TABLES" ]; then
   echo "[backup] GAGAL verifikasi: arsip memuat $TABLES tabel data, server memiliki $SERVER_TABLES tabel" >&2
@@ -50,10 +55,24 @@ if [ "$TABLES" -lt 1 ] || [ "$TABLES" -lt "$SERVER_TABLES" ]; then
 fi
 
 if [ -n "$PASS_FILE" ]; then
-  openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass "file:$PASS_FILE" -in "$OUT" -out "$OUT.enc"
-  # Pastikan arsip terenkripsi dapat didekripsi dan dibaca ulang SEBELUM berkas polos dihapus.
-  DEC="$(openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass "file:$PASS_FILE" -in "$OUT.enc" | pg_restore --list | grep -c 'TABLE DATA' || true)"
-  if [ "$DEC" -ne "$TABLES" ]; then echo "[backup] GAGAL verifikasi enkripsi (dekripsi tidak cocok)" >&2; rm -f "$OUT" "$OUT.enc"; exit 1; fi
+  if ! openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass "file:$PASS_FILE" -in "$OUT" -out "$OUT.enc"; then
+    echo "[backup] GAGAL enkripsi arsip." >&2
+    rm -f "$OUT" "$OUT.enc"; exit 1
+  fi
+  # sha256sum mengonsumsi SELURUH aliran dekripsi; pg_restore --list dapat berhenti setelah TOC
+  # dan menutup pipe lebih awal. pipefail wajib menangkap kegagalan OpenSSL maupun sha256sum.
+  if ! PLAIN_HASH="$(sha256sum "$OUT")"; then
+    echo "[backup] GAGAL menghitung checksum arsip asli." >&2
+    rm -f "$OUT" "$OUT.enc"; exit 1
+  fi
+  if ! DECRYPTED_HASH="$(openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass "file:$PASS_FILE" -in "$OUT.enc" | sha256sum)"; then
+    echo "[backup] GAGAL verifikasi enkripsi (dekripsi tidak selesai)." >&2
+    rm -f "$OUT" "$OUT.enc"; exit 1
+  fi
+  if [ "${PLAIN_HASH%% *}" != "${DECRYPTED_HASH%% *}" ]; then
+    echo "[backup] GAGAL verifikasi enkripsi (isi dekripsi tidak cocok)." >&2
+    rm -f "$OUT" "$OUT.enc"; exit 1
+  fi
   rm -f "$OUT"; OUT="$OUT.enc"
 fi
 # Simpan NAMA BERKAS saja (bukan path): restore.sh memeriksa dari folder arsip, sehingga checksum tetap berlaku bila arsip dipindah/disalin ke server lain.
@@ -63,3 +82,4 @@ echo "[backup] OK — $(du -h "$OUT" | cut -f1), $TABLES tabel data (server: $SE
 # Retensi
 find "$BACKUP_DIR" -name 'hris_*.dump*' -type f -mtime +"$KEEP_DAYS" -print -delete | sed 's/^/[backup] hapus lama: /' || true
 echo "[backup] SELESAI. Salin arsip ke penyimpanan LUAR server (mis. object storage terenkripsi)."
+
