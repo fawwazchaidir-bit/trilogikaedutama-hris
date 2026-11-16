@@ -179,10 +179,10 @@ test.describe("2FA (TOTP) & kode pemulihan", () => {
     await expect(page.getByRole("heading", { name: "Keamanan & Notifikasi" })).toBeVisible();
     await page.getByRole("button", { name: "Aktifkan 2FA" }).click();
     await page.getByLabel("Konfirmasi dengan password Anda").fill("password-salah-sekali");
-    await page.getByRole("button", { name: "Lanjut" }).click();
+    await page.getByRole("button", { name: "Lanjut", exact: true }).click();
     await expect(alertWith(page, /\S/).first()).toBeVisible(); // password salah → tidak ada rahasia dikirim
     await page.getByLabel("Konfirmasi dengan password Anda").fill(E2E_PASSWORD);
-    await page.getByRole("button", { name: "Lanjut" }).click();
+    await page.getByRole("button", { name: "Lanjut", exact: true }).click();
     const raw = await page.getByTestId("totp-secret").innerText();
     secret = raw.replace(/\s+/g, "");
     expect(secret).toMatch(/^[A-Z2-7]{32}$/);
@@ -267,7 +267,7 @@ test.describe("2FA (TOTP) & kode pemulihan", () => {
 
     await page.goto("/akun");
     await page.getByRole("button", { name: "Matikan 2FA" }).first().click();
-    await page.getByLabel("Password").fill(E2E_PASSWORD);
+    await page.getByRole("textbox", { name: "Password", exact: true }).fill(E2E_PASSWORD);   // peran textbox + nama persis: kartu "Jenis notifikasi desktop" punya kotak centang "Password akun Anda diubah"
     const off = await codeAfter(secret, usedStep);
     usedStep = off.step;
     await page.getByLabel("Kode 6 digit").fill(off.code);
@@ -317,7 +317,7 @@ async function enableTwoFactorUi(page: Page): Promise<{ secret: string; step: nu
   await page.goto("/akun");
   await page.getByRole("button", { name: "Aktifkan 2FA" }).click();
   await page.getByLabel("Konfirmasi dengan password Anda").fill(E2E_PASSWORD);
-  await page.getByRole("button", { name: "Lanjut" }).click();
+  await page.getByRole("button", { name: "Lanjut", exact: true }).click();
   const secret = (await page.getByTestId("totp-secret").innerText()).replace(/\s+/g, "");
   const { code, step } = await codeAfter(secret, 0);
   await page.getByLabel("Kode 6 digit").fill(code);

@@ -621,6 +621,7 @@ model User {
   trainingAccess  TrainingAccess?
 
   pushSubscriptions PushSubscription[]
+  notificationPreferences NotificationPreference[]
 
   @@map("users")
 }
@@ -2546,6 +2547,23 @@ model PortalAnnouncement {
 
 /// Satu baris = satu peramban/perangkat desktop yang SENGAJA diaktifkan pengguna (izin peramban + klik "Aktifkan"). Alamat `endpoint` adalah
 /// URL rahasia milik push service peramban (hanya host resmi yang diterima — lihat src/lib/webpush.ts). Dihapus saat keluar/dimatikan/kedaluwarsa.
+/// Pilihan jenis notifikasi desktop per pengguna. HANYA selisih dari bawaan peran yang disimpan (bawaan ada di `src/lib/notification-catalog.ts`),
+/// sehingga perubahan bawaan di masa depan ikut berlaku bagi yang belum pernah mengubahnya. `desktop` = true/false memaksa hidup/mati.
+model NotificationPreference {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  /// Jenis notifikasi (mis. "leave.submitted", "chat.message"); divalidasi terhadap katalog saat disimpan.
+  type      String
+  desktop   Boolean
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type])
+  @@index([type])
+  @@map("notification_preferences")
+}
+
 model PushSubscription {
   id            String    @id @default(uuid()) @db.Uuid
   userId        String    @db.Uuid

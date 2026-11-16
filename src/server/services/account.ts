@@ -1,3 +1,4 @@
+import { typeAppliesTo, typeDef, type NotifRole } from "@/lib/notification-catalog";
 import "server-only";
 import { z } from "zod";
 import { prisma, transaction } from "../db";
@@ -76,12 +77,13 @@ export async function updateNotificationPrefs(actor: Actor, raw: unknown): Promi
   return { email: u.notifyEmail, whatsapp: u.notifyWhatsapp, whatsappNumber: u.whatsappNumber, emailAvailable: emailAvailable(), whatsappAvailable: whatsappAvailable() };
 }
 
-const testSchema = z.object({ channel: z.enum(["EMAIL", "WHATSAPP", "PUSH"]) });
+const testSchema = z.object({ channel: z.enum(["EMAIL", "WHATSAPP", "PUSH"]), /** Hanya untuk PUSH: kirim CONTOH jenis notifikasi ini (harus relevan bagi peran pengguna). */ type: z.string().trim().min(3).max(80).optional() });
 const TEST_LIMIT = { max: 5, windowMs: 3_600_000, blockMs: 3_600_000 };
 
 /** Kirim pesan uji LANGSUNG (bukan lewat antrean) agar pengguna melihat hasilnya; dibatasi 5 per jam. */
 export async function sendTestNotification(actor: Actor, raw: unknown): Promise<{ sent: true }> {
-  const { channel } = parseInput(testSchema, raw);
+  const { channel, type } = parseInput(testSchema, raw);
+  if (type && (channel !== "PUSH" || !typeDef(type) || !typeAppliesTo(type, actor.role as NotifRole))) throw Errors.validation("Jenis notifikasi tidak dikenal untuk peran Anda.", { type: "Tidak dikenal" });
   const key = `notify-test:${actor.userId}`;
   const wait = await blockedSeconds(key);
   if (wait > 0) throw Errors.rateLimited(`Terlalu banyak pesan uji. Coba lagi dalam ${Math.ceil(wait / 60)} menit.`, { retryAfterSeconds: wait });
@@ -90,7 +92,7 @@ export async function sendTestNotification(actor: Actor, raw: unknown): Promise<
   await recordFailure(key, TEST_LIMIT);
   try {
     if (channel === "PUSH") {
-      await sendTestPush(actor, brand);
+      await sendTestPush(actor, brand, type);
     } else if (channel === "EMAIL") {
       if (!emailAvailable()) throw Errors.validation("Email belum dikonfigurasi di server (SMTP).");
       await sendEmail({ to: u.email, subject: `[${brand}] Pesan uji notifikasi`, text: `Halo ${u.name},\n\nIni pesan uji dari ${brand} HRIS. Bila Anda menerimanya, notifikasi email berfungsi.` });
