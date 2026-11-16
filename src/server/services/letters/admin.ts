@@ -1,3 +1,4 @@
+import { signerDisplayTitle } from "@/lib/documents/signer-title";
 import "server-only";
 import { z } from "zod";
 import { prisma, transaction, type Tx } from "../../db";
@@ -145,9 +146,9 @@ export async function listSignatureHolders(actor: Actor): Promise<{ userId: stri
   assertDirector(actor);
   const users = await prisma.user.findMany({
     where: { isActive: true, OR: [{ role: "SUPER_ADMIN" }, { employee: { jobLevel: { in: ["SUPERVISOR", "MANAGER"] }, isActive: true } }] },
-    select: { id: true, name: true, employee: { select: { fullName: true, position: true } } },
+    select: { id: true, name: true, role: true, employee: { select: { fullName: true, position: true, jobLevel: true, division: { select: { name: true } } } } },
   });
   const sigs = await prisma.letterSigner.findMany({ where: { userId: { in: users.map((u) => u.id) }, signatureFileId: { not: null } }, select: { userId: true } });
   const has = new Set(sigs.map((s) => s.userId));
-  return users.map((u) => ({ userId: u.id, name: u.employee?.fullName ?? u.name, title: u.employee?.position ?? null, hasSignature: has.has(u.id) })).sort((a, b) => a.name.localeCompare(b.name, "id"));
+  return users.map((u) => ({ userId: u.id, name: u.employee?.fullName ?? u.name, title: signerDisplayTitle({ role: u.role, jobLevel: u.employee?.jobLevel ?? null, title: u.employee?.position ?? null, divisionName: u.employee?.division?.name ?? null }), hasSignature: has.has(u.id) })).sort((a, b) => a.name.localeCompare(b.name, "id"));
 }

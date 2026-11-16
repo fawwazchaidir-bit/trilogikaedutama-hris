@@ -1,3 +1,4 @@
+import { signerDisplayTitle } from "@/lib/documents/signer-title";
 import "server-only";
 import { z } from "zod";
 import { prisma } from "../../db";
@@ -119,8 +120,8 @@ export async function updateTypePolicy(actor: Actor, id: string, raw: unknown): 
 /** Karyawan aktif (bukan magang) bertaut akun — kandidat penandatangan tambahan berita acara. */
 export async function listCoSignerCandidates(actor: Actor): Promise<{ userId: string; name: string; title: string | null }[]> {
   requireLetters(actor);
-  const rows = await prisma.employee.findMany({ where: { isActive: true, employmentStatus: { not: "INTERN" }, user: { isActive: true } }, select: { userId: true, fullName: true, position: true }, orderBy: { fullName: "asc" } });
-  return rows.filter((r): r is typeof r & { userId: string } => !!r.userId && r.userId !== actor.userId).map((r) => ({ userId: r.userId, name: r.fullName, title: r.position }));
+  const rows = await prisma.employee.findMany({ where: { isActive: true, employmentStatus: { not: "INTERN" }, user: { isActive: true } }, select: { userId: true, fullName: true, position: true, jobLevel: true, division: { select: { name: true } }, user: { select: { role: true } } }, orderBy: { fullName: "asc" } });
+  return rows.filter((r): r is typeof r & { userId: string } => !!r.userId && r.userId !== actor.userId).map((r) => ({ userId: r.userId, name: r.fullName, title: signerDisplayTitle({ role: r.user?.role ?? "EMPLOYEE", jobLevel: r.jobLevel, title: r.position, divisionName: r.division?.name ?? null }) }));
 }
 
 export interface SignerMatrixRow { typeId: string; holders: { userId: string; name: string; title: string | null; via: "DIREKTUR" | "MANAJER" | "SUPERVISOR" | "HR" }[] }

@@ -1,4 +1,5 @@
 "use client";
+import { titleHasDivision } from "@/lib/documents/signer-title";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -184,9 +185,11 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
             <div className="space-y-3 p-3">
               <SelectField label="Penandatangan" value={meta.signerId} onChange={set("signerId")} disabled={!editable} error={errors.signerId} hint="Pilih satu orang yang berwenang menandatangani jenis surat ini (menurut jabatan & divisi). Direktur dapat mengambil alih bila perlu.">
                 <option value="">— pilih —</option>
-                {signers.map((s) => <option key={s.userId} value={s.userId}>{s.name}{s.title ? ` · ${s.title}` : ""}{s.division ? ` · ${s.division}` : ""}</option>)}
+                {signers.map((s) => <option key={s.userId} value={s.userId}>{s.name}{s.title ? ` · ${s.title}` : ""}{s.division && !titleHasDivision(s.title, s.division) ? ` · ${s.division}` : ""}</option>)}
                 {meta.signerId && !signers.some((s) => s.userId === meta.signerId) && <option value={meta.signerId}>{d.signerName}</option>}
               </SelectField>
+              {/* Kotak pilihan sempit memotong teks panjang: tampilkan nama + jabatan lengkap penandatangan terpilih. */}
+              {(() => { const sel = signers.find((x) => x.userId === meta.signerId); return sel ? <p className="rounded-md bg-canvas px-2.5 py-1.5 text-xs text-ink-soft" data-testid="signer-selected"><span className="font-medium text-ink">{sel.name}</span> — {sel.title ?? "—"}{sel.division && !titleHasDivision(sel.title, sel.division) ? `, ${sel.division}` : ""}</p> : null; })()}
               {d.kind === "TUGAS" && <AssignmentDialog letterId={d.id} current={d.assignment} employees={employees} editable={editable} selfEmployeeId={me?.employeeId ?? null} isSuper={!!me?.isSuper} onSaved={(n) => { setD(n); setMeta((m) => ({ ...m, subject: n.subject })); editor?.commands.setContent(n.body, { emitUpdate: false }); setPdfKey((k) => k + 1); setErrors({}); }} />}
               {d.kind === "TUGAS" && d.assignmentId && me?.canManage && <Link href={`/persuratan/surat-tugas?q=${encodeURIComponent(d.number ?? "")}`} className="block rounded-md bg-emerald-50 p-2 text-xs font-medium text-emerald-900 hover:underline">Kelola Uang Harian & Bukti Penerimaan →</Link>}
               {(d.kind === "SURAT" || d.kind === "EDARAN") && <>

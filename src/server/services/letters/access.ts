@@ -1,3 +1,4 @@
+import { signerDisplayTitle } from "@/lib/documents/signer-title";
 import "server-only";
 import type { LetterDocument } from "@prisma/client";
 import { prisma } from "../../db";
@@ -31,7 +32,7 @@ export async function personFacts(userId: string): Promise<(PersonFacts & { name
   const e = u.employee;
   return {
     role: u.role, jobLevel: e?.jobLevel ?? null, isIntern: e?.employmentStatus === "INTERN", isActive: u.isActive && (e ? e.isActive : true),
-    name: e?.fullName ?? u.name, title: e?.position ?? null, employeeId: e?.id ?? null, divisionId: e?.divisionId ?? null, divisionName: e?.division?.name ?? null,
+    name: e?.fullName ?? u.name, title: signerDisplayTitle({ role: u.role, jobLevel: e?.jobLevel ?? null, title: e?.position ?? null, divisionName: e?.division?.name ?? null }), employeeId: e?.id ?? null, divisionId: e?.divisionId ?? null, divisionName: e?.division?.name ?? null,
   };
 }
 
