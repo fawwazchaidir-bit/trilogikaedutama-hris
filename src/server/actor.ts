@@ -1,5 +1,5 @@
 import "server-only";
-import { can, selfModificationBlocked, type Permission, type Role } from "@/lib/permissions";
+import { can, type Permission, type Role } from "@/lib/permissions";
 import { Errors } from "./errors";
 
 /** Identitas pelaku sebuah operasi — diteruskan ke SETIAP service agar izin & audit konsisten. */
@@ -20,16 +20,6 @@ export function assertCan(actor: Actor, permission: Permission): void {
 
 export function actorCan(actor: Actor, permission: Permission): boolean {
   return can(actor.role, permission);
-}
-
-/**
- * Tolak bila pelaku (bukan Direktur) mengubah data karyawan yang adalah DIRINYA SENDIRI. `what` = objek yang diubah, mis. "komponen gaji".
- * Dipanggil sebelum pembacaan/penulisan data apa pun agar tidak ada efek samping. Aturan: `selfModificationBlocked` di `@/lib/permissions`.
- */
-export function assertNotSelfModification(actor: Actor, employeeId: string, what: string): void {
-  if (selfModificationBlocked(actor.role, actor.employeeId, employeeId)) {
-    throw Errors.forbidden(`Anda tidak dapat mengubah ${what} Anda sendiri. Minta Direktur (Super Admin) untuk melakukannya.`);
-  }
 }
 
 /** Layanan mandiri: akun harus tertaut ke data karyawan. Mengembalikan ID karyawan milik pelaku. */

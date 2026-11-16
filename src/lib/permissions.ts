@@ -106,6 +106,22 @@ export function selfModificationBlocked(role: Role | null | undefined, actorEmpl
   return !!actorEmployeeId && actorEmployeeId === targetEmployeeId && role !== "SUPER_ADMIN";
 }
 
+/**
+ * KUSTODI DATA AKUN HR/DIREKTUR: data (kepegawaian, gaji, absensi, cuti, jadwal, kontrak, dst.) karyawan yang memiliki akun berperan Admin/HR atau Direktur HANYA disetel oleh Direktur
+ * (Super Admin) — bukan oleh dirinya sendiri maupun oleh HR lain. Karyawan biasa tetap dikelola HR. Dihitung dari peran akun target SAAT INI (bukan dari isian klien). Satu sumber aturan:
+ * service (`assertMayManageEmployeeData` di `src/server/employee-guard.ts`) dan halaman (tombol disembunyikan) memakainya.
+ *   "SELF"               — pelaku non-Direktur mengubah data dirinya sendiri (lebih spesifik, pesan lama dipertahankan);
+ *   "PRIVILEGED_ACCOUNT" — pelaku non-Direktur mengubah data karyawan ber-akun HR/Direktur.
+ */
+export type DataBlockReason = "SELF" | "PRIVILEGED_ACCOUNT";
+export const isPrivilegedAccountRole = (role: Role | null | undefined): boolean => role === "HR_ADMIN" || role === "SUPER_ADMIN";
+export function employeeDataBlock(actorRole: Role | null | undefined, actorEmployeeId: string | null | undefined, target: { employeeId: string; accountRole: Role | null | undefined }): DataBlockReason | null {
+  if (actorRole === "SUPER_ADMIN") return null;
+  if (actorEmployeeId && actorEmployeeId === target.employeeId) return "SELF";
+  if (isPrivilegedAccountRole(target.accountRole)) return "PRIVILEGED_ACCOUNT";
+  return null;
+}
+
 /** Peran akun yang boleh dikelola oleh `role` (HR hanya akun Karyawan). */
 export function manageableRoles(role: Role): Role[] {
   if (can(role, "user:manage")) return ["SUPER_ADMIN", "HR_ADMIN", "EMPLOYEE"];

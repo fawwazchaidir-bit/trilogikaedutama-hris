@@ -4,7 +4,8 @@ import { Prisma } from "@prisma/client";
 import { prisma, transaction, type Tx } from "../db";
 import { Errors } from "../errors";
 import { parseInput } from "../validate";
-import { actorCan, assertCan, assertNotSelfModification, type Actor } from "../actor";
+import { actorCan, assertCan, type Actor } from "../actor";
+import { assertMayManageEmployeeData } from "../employee-guard";
 import { manageableRoles, type Role } from "@/lib/permissions";
 import { diffFields, writeAudit } from "../audit";
 import { dateToIso, isoToDate } from "../json";
@@ -17,7 +18,7 @@ import { TAX_STATUSES, type TaxStatus } from "@/lib/statutory";
 import { EMPLOYMENT_LABEL, type EmploymentStatus } from "@/lib/labels";
 import { addDays, todayIso } from "@/lib/time";
 import { ensureOrgBaseline, recordOrgChangeFromUpdate } from "./org";
-import { accountNumberChanged, notifyBankChange } from "./bank-change";
+import { accountNumberChanged, notifyBankChange, notifyTaxBpjsChange, taxBpjsChanges } from "./bank-change";
 import { assertMayBecomeIntern } from "./function-guard";
 import type { JobLevelValue } from "@/lib/org-level";
 import { autoTarget, startChecklistIfNone } from "./employee-checklists";
@@ -285,7 +286,7 @@ export async function updateEmployee(actor: Actor, id: string, raw: unknown): Pr
   assertCan(actor, "employee:manage");
   // Pemisahan tugas: selain Direktur, tidak ada yang mengubah data kepegawaian DIRINYA SENDIRI lewat formulir ini — rekening gaji, nama pemilik rekening, status PTKP, BPJS,
   // jabatan, status, tanggal mulai. Perubahan data pribadi diajukan lewat Profil & Jadwal (HR: diputuskan Direktur); data kepegawaian/gaji HR disetel Direktur.
-  assertNotSelfModification(actor, id, "data kepegawaian");
+  await assertMayManageEmployeeData(prisma, actor, id, "data kepegawaian");
   const input = parseInput(employeeSchema, raw);
   assertBirthDate(input.birthDate);
   return transaction(async (tx) => {
@@ -322,6 +323,8 @@ export async function updateEmployee(actor: Actor, id: string, raw: unknown): Pr
     // Rekening gaji diubah ORANG LAIN → pemiliknya diberi tahu (perubahan tanpa sepengetahuan pemilik = jalur pengalihan gaji).
     const bankChanged = { bankName: before.bankName !== e.bankName, holder: before.bankAccountHolder !== e.bankAccountHolder, account: accountNumberChanged(before.bankAccountEnc, input.bankAccountNo) };
     if (bankChanged.bankName || bankChanged.holder || bankChanged.account) await notifyBankChange(tx, actor, e, bankChanged, e.bankAccountLast4);
+    // Status PTKP/NPWP atau kepesertaan BPJS diubah ORANG LAIN → pemiliknya diberi tahu (memengaruhi potongan pajak/iuran di gajinya).
+    await notifyTaxBpjsChange(tx, actor, e, taxBpjsChanges(before, e));
     // Nama akun mengikuti nama karyawan agar konsisten.
     if (e.userId && before.fullName !== e.fullName) await tx.user.update({ where: { id: e.userId }, data: { name: e.fullName } });
     return toEmployeeDto(e);
@@ -332,6 +335,7 @@ export async function updateEmployee(actor: Actor, id: string, raw: unknown): Pr
 export async function setEmployeePhoto(actor: Actor, id: string, fileId: string, outer?: Tx): Promise<void> {
   assertCan(actor, "employee:manage");
   await (outer ? (fn: (t: Tx) => Promise<void>) => fn(outer) : transaction)(async (tx) => {
+    await assertMayManageEmployeeData(tx, actor, id, "foto profil");
     const f = await tx.storedFile.findUnique({ where: { id: fileId }, select: { kind: true } });
     if (f?.kind !== "EMPLOYEE_PHOTO") throw Errors.validation("File foto tidak valid.");
     const e = await tx.employee.findUnique({ where: { id }, select: { fullName: true } });
@@ -364,6 +368,7 @@ export async function deactivateEmployee(actor: Actor, id: string, raw: unknown)
     if (!e) throw Errors.notFound("Karyawan");
     if (!e.isActive) throw Errors.conflict("Karyawan sudah nonaktif.");
     if (e.userId === actor.userId) throw Errors.validation("Anda tidak dapat menonaktifkan data karyawan akun Anda sendiri.");
+    await assertMayManageEmployeeData(tx, actor, id, "status kepegawaian");
     const acct = await linkedAccount(tx, e.userId);
     if (acct?.isActive && acct.role !== "EMPLOYEE") {
       if (!manageableRoles(actor.role).includes(acct.role)) throw Errors.forbidden("Karyawan ini memiliki akun admin yang masih aktif; hanya Super Admin yang dapat mengelolanya.");
@@ -398,6 +403,7 @@ export async function reactivateEmployee(actor: Actor, id: string): Promise<{ ac
   return transaction(async (tx) => {
     const e = await tx.employee.findUnique({ where: { id } });
     if (!e) throw Errors.notFound("Karyawan");
+    await assertMayManageEmployeeData(tx, actor, id, "status kepegawaian");
     if (e.isActive) throw Errors.conflict("Karyawan sudah aktif.");
     const acct = await linkedAccount(tx, e.userId);
     await tx.employee.update({ where: { id }, data: { isActive: true, endDate: null } });

@@ -605,9 +605,16 @@ describe("alur persetujuan & penguncian", () => {
     await salary();
     const s = await mk();
     await submitSettlement(fx.hr, s.id);
-    // Pimpinan yang sekaligus karyawan ybs (mis. direktur yang berhenti) tidak bisa menyetujui penyelesaian miliknya.
-    const self = await makeUser("direktur@uji.test", "Direktur Uji", "SUPER_ADMIN", emp());
-    expect((await fail(approveSettlement(self, s.id)))?.code).toBe("FORBIDDEN");
+    // Pimpinan yang sekaligus karyawan ybs (mis. direktur yang berhenti) tidak bisa menyetujui penyelesaian miliknya. Karyawan ber-akun Direktur disiapkan DIREKTUR (kustodi data akun HR/Direktur),
+    // jadi skenarionya memakai karyawan terpisah; HR tidak dapat membuat maupun mengubah penyelesaian akhirnya.
+    const dirEmp = fx.empIds[1];
+    await salary(dirEmp);
+    const own = await createSettlement(fx.superAdmin, { employeeId: dirEmp, lastWorkDate: LAST });
+    await submitSettlement(fx.superAdmin, own.id);
+    const self = await makeUser("direktur@uji.test", "Direktur Uji", "SUPER_ADMIN", dirEmp);
+    expect((await fail(approveSettlement(self, own.id)))?.code).toBe("FORBIDDEN");
+    expect((await fail(createSettlement(fx.hr, { employeeId: dirEmp, lastWorkDate: LAST })))?.code).toBe("FORBIDDEN");
+    expect((await fail(addLine(fx.hr, own.id, { category: "SEVERANCE", name: "Pesangon HR", amount: 1_000_000 })))?.code).toBe("FORBIDDEN");
     expect((await fail(returnSettlement(fx.superAdmin, s.id, { note: "" })))?.fieldErrors?.note).toBeTruthy();
     const back = await returnSettlement(fx.superAdmin, s.id, { note: "Mohon periksa dasar pesangon" });
     expect(back).toMatchObject({ status: "DRAFT", returnedNote: "Mohon periksa dasar pesangon" });

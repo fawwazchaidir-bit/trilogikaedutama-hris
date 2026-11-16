@@ -6,7 +6,8 @@ import { prisma, transaction } from "../db";
 import { env } from "../env";
 import { Errors } from "../errors";
 import { parseInput } from "../validate";
-import { assertCan, assertNotSelfModification, type Actor } from "../actor";
+import { assertCan, type Actor } from "../actor";
+import { assertMayManageEmployeeData } from "../employee-guard";
 import { writeAudit } from "../audit";
 import { dateToIso, isoToDate } from "../json";
 import { componentsHash, computeEmployeePeriod, employeeLite, loadRangeContext, sourceHash } from "./context";
@@ -507,7 +508,7 @@ async function refreshItemTotals(tx: Prisma.TransactionClient, itemId: string) {
 async function draftItem(tx: Prisma.TransactionClient, itemId: string, actor: Actor) {
   const item = await tx.payrollItem.findUnique({ where: { id: itemId }, include: { run: { select: { id: true, status: true, label: true } } } });
   if (!item) throw Errors.notFound("Item penggajian");
-  assertNotSelfModification(actor, item.employeeId, "rincian gaji");
+  await assertMayManageEmployeeData(tx, actor, item.employeeId, "rincian gaji");
   if (item.run.status !== "DRAFT") throw Errors.conflict("Penyesuaian hanya dapat dilakukan pada periode berstatus Draf.");
   return item;
 }

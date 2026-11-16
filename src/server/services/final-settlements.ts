@@ -5,6 +5,7 @@ import { prisma, transaction, type Tx } from "../db";
 import { Errors } from "../errors";
 import { parseInput } from "../validate";
 import { assertCan, actorCan, type Actor } from "../actor";
+import { assertMayManageEmployeeData } from "../employee-guard";
 import { writeAudit } from "../audit";
 import { dateToIso, isoToDate } from "../json";
 import { env } from "../env";
@@ -348,6 +349,7 @@ function assertDraft(r: { status: string }): void {
 export async function createSettlement(actor: Actor, raw: unknown): Promise<SettlementDto> {
   assertCan(actor, "payroll:prepare");
   const input = parseInput(settlementCreateSchema, raw);
+  await assertMayManageEmployeeData(prisma, actor, input.employeeId, "penyelesaian akhir");
   const emp = await prisma.employee.findUnique({ where: { id: input.employeeId }, select: { id: true, fullName: true, joinDate: true, endDate: true } });
   if (!emp) throw Errors.notFound("Karyawan");
   const last = input.lastWorkDate ?? (emp.endDate ? dateToIso(emp.endDate) : today());
@@ -377,6 +379,7 @@ export async function updateSettlement(actor: Actor, id: string, raw: unknown): 
   assertCan(actor, "payroll:prepare");
   const input = parseInput(settlementPatchSchema, raw);
   const cur = await load(prisma, id);
+  await assertMayManageEmployeeData(prisma, actor, cur.employeeId, "penyelesaian akhir");
   assertDraft(cur);
   const last = input.lastWorkDate ?? dateToIso(cur.lastWorkDate);
   const emp = await prisma.employee.findUniqueOrThrow({ where: { id: cur.employeeId }, select: { joinDate: true } });
@@ -401,6 +404,7 @@ export async function updateSettlement(actor: Actor, id: string, raw: unknown): 
 export async function recomputeSettlement(actor: Actor, id: string): Promise<SettlementDto> {
   assertCan(actor, "payroll:prepare");
   const cur = await load(prisma, id);
+  await assertMayManageEmployeeData(prisma, actor, cur.employeeId, "penyelesaian akhir");
   assertDraft(cur);
   let sug!: Suggestions;
   await transaction(async (tx) => {
@@ -420,6 +424,7 @@ export async function addLine(actor: Actor, id: string, raw: unknown): Promise<S
   await transaction(async (tx) => {
     await lockRow(tx, id);
     const cur = await load(tx, id);
+    await assertMayManageEmployeeData(tx, actor, cur.employeeId, "penyelesaian akhir");
     assertDraft(cur);
     if (cur.lines.length >= MAX_LINES) throw Errors.validation(`Baris maksimal ${MAX_LINES} per penyelesaian akhir.`);
     const order = (cur.lines.reduce((m, l) => Math.max(m, l.sortOrder), 0)) + 1;
@@ -445,6 +450,7 @@ export async function updateLine(actor: Actor, lineId: string, raw: unknown): Pr
   await transaction(async (tx) => {
     await lockRow(tx, settlementId);
     const cur = await load(tx, settlementId);
+    await assertMayManageEmployeeData(tx, actor, cur.employeeId, "penyelesaian akhir");
     assertDraft(cur);
     const before = cur.lines.find((l) => l.id === lineId);
     if (!before) throw Errors.notFound("Baris");
@@ -461,6 +467,7 @@ export async function deleteLine(actor: Actor, lineId: string): Promise<Settleme
   await transaction(async (tx) => {
     await lockRow(tx, settlementId);
     const cur = await load(tx, settlementId);
+    await assertMayManageEmployeeData(tx, actor, cur.employeeId, "penyelesaian akhir");
     assertDraft(cur);
     const before = cur.lines.find((l) => l.id === lineId);
     if (!before) throw Errors.notFound("Baris");

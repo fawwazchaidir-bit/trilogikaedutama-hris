@@ -6,6 +6,7 @@ import { prisma, transaction, type Tx } from "../../db";
 import { env } from "../../env";
 import { Errors } from "../../errors";
 import { actorCan, type Actor } from "../../actor";
+import { assertMayManageEmployeesData } from "../../employee-guard";
 import { can } from "@/lib/permissions";
 import { parseInput } from "../../validate";
 import { writeAudit } from "../../audit";
@@ -159,6 +160,8 @@ async function normalizeAssignment(creator: Actor, raw: unknown): Promise<{ payl
   if (creator.role !== "SUPER_ADMIN" && creator.employeeId && v.assignees.some((a) => a.employeeId === creator.employeeId)) {
     throw Errors.validation("Anda tidak dapat menugaskan diri sendiri. Minta Direktur membuatnya.", { assignment: "Pilih penerima lain" });
   }
+  // Kustodi data akun HR/Direktur: surat tugas (uang harian) untuk HR/Direktur diterbitkan Direktur — ditolak sejak draf, bukan baru gagal saat disetujui.
+  await assertMayManageEmployeesData(prisma, creator, v.assignees.map((x) => x.employeeId), "surat tugas", "diterbitkan");
   const emps = await prisma.employee.findMany({ where: { id: { in: v.assignees.map((a) => a.employeeId) } }, select: { id: true, employeeNo: true, fullName: true, position: true, isActive: true, division: { select: { name: true } } } });
   const byId = new Map(emps.map((e) => [e.id, e]));
   v.assignees.forEach((a, i) => {

@@ -127,8 +127,10 @@ export function DocumentUpload({ employees, renewable, prefill, onClose, trigger
 
 type Action = { kind: "DECIDE"; doc: DocumentDto } | { kind: "ARCHIVE"; doc: DocumentDto };
 
-export function DocumentTable({ items, employees, renewable, canManage, canDecide, showEmployee = true }: {
+export function DocumentTable({ items, employees, renewable, canManage, canDecide, showEmployee = true, lockedEmployeeIds = [] }: {
   items: DocumentDto[]; employees: EmpOpt[]; renewable: RenewableContract[]; canManage: boolean; canDecide: boolean; showEmployee?: boolean;
+  /** Karyawan yang dokumennya hanya dapat diproses Direktur (akun HR/Direktur atau milik pelaku sendiri) — tombol kelola diganti keterangan. */
+  lockedEmployeeIds?: string[];
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -180,8 +182,12 @@ export function DocumentTable({ items, employees, renewable, canManage, canDecid
                     {d.decision === "PENDING" ? "Putuskan lanjut/tidak" : "Ubah keputusan"}
                   </Button>
                 )}
-                {canManage && d.needsRenewalUpload && <Button size="sm" variant="primary" onClick={() => setRenewFor(d)}><Upload className="size-3.5" />Unggah perpanjangan</Button>}
-                {canManage && !d.archived && <Button size="sm" variant="danger" onClick={() => setAction({ kind: "ARCHIVE", doc: d })} aria-label={`Arsipkan ${d.title}`}><Archive className="size-3.5" />Arsipkan</Button>}
+                {canManage && lockedEmployeeIds.includes(d.employeeId)
+                  ? !d.archived && <span data-testid="document-locked" className="text-xs text-muted" title="Dokumen karyawan ber-akun Admin/HR atau Direktur (dan dokumen Anda sendiri) hanya diproses Direktur.">Hanya Direktur</span>
+                  : <>
+                    {canManage && d.needsRenewalUpload && <Button size="sm" variant="primary" onClick={() => setRenewFor(d)}><Upload className="size-3.5" />Unggah perpanjangan</Button>}
+                    {canManage && !d.archived && <Button size="sm" variant="danger" onClick={() => setAction({ kind: "ARCHIVE", doc: d })} aria-label={`Arsipkan ${d.title}`}><Archive className="size-3.5" />Arsipkan</Button>}
+                  </>}
               </div>
             </Td>
           </tr>

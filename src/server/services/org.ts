@@ -4,7 +4,8 @@ import type { Prisma } from "@prisma/client";
 import { prisma, transaction, type Tx } from "../db";
 import { Errors } from "../errors";
 import { parseInput } from "../validate";
-import { assertCan, assertNotSelfModification, type Actor } from "../actor";
+import { assertCan, type Actor } from "../actor";
+import { assertMayManageEmployeeData } from "../employee-guard";
 import { writeAudit } from "../audit";
 import { dateToIso, isoToDate } from "../json";
 import { env } from "../env";
@@ -229,7 +230,7 @@ const CHANGE_LABEL: Record<string, string> = { DIVISION: "divisi", POSITION: "ja
 export async function changeOrg(actor: Actor, employeeId: string, raw: unknown): Promise<OrgProfileDto> {
   assertCan(actor, "employee:manage");
   // Pemisahan tugas: selain Direktur, tidak ada yang mengubah jabatan, divisi, status, tingkat, atau atasan DIRINYA SENDIRI (menentukan kewenangan dan perhitungan gaji).
-  assertNotSelfModification(actor, employeeId, "data organisasi (jabatan, divisi, status, tingkat, atasan)");
+  await assertMayManageEmployeeData(prisma, actor, employeeId, "data organisasi (jabatan, divisi, status, tingkat, atasan)");
   const input = parseInput(orgChangeSchema, raw);
   const on = today();
   await transaction(async (tx) => {

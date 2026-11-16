@@ -6,6 +6,7 @@ import { env } from "../env";
 import { Errors } from "../errors";
 import { parseInput } from "../validate";
 import { actorCan, assertCan, requireSelf, type Actor } from "../actor";
+import { assertMayManageEmployeesData, assertMayManageEmployeeData } from "../employee-guard";
 import { writeAudit } from "../audit";
 import { dateToIso, isoToDate } from "../json";
 import { getSettings } from "./settings";
@@ -246,6 +247,8 @@ export async function createAssignmentIn(tx: Prisma.TransactionClient, actor: Ac
   if (creator.role !== "SUPER_ADMIN" && creator.employeeId && input.assignees.some((a) => a.employeeId === creator.employeeId)) {
     throw Errors.forbidden("Anda tidak dapat menerbitkan surat tugas yang menugaskan diri Anda sendiri. Minta Super Admin menerbitkannya.");
   }
+  // Kustodi data akun HR/Direktur: uang harian untuk HR/Direktur ditetapkan Direktur saja (bukan HR lain).
+  await assertMayManageEmployeesData(tx, creator, input.assignees.map((x) => x.employeeId), "surat tugas", "diterbitkan");
   const settings = await getSettings();
   const issueDate = ext?.issueDate ?? input.issueDate ?? todayIso(env().APP_TIMEZONE);
   const days = tripDays(input.startDate, input.endDate);
@@ -459,6 +462,7 @@ export async function issueReceipt(actor: Actor, raw: unknown): Promise<ReceiptD
     if (actor.role !== "SUPER_ADMIN" && actor.employeeId && a.employeeId === actor.employeeId) {
       throw Errors.forbidden("Anda tidak dapat menerbitkan bukti penerimaan uang harian untuk diri Anda sendiri. Minta Super Admin menerbitkannya.");
     }
+    await assertMayManageEmployeeData(tx, actor, a.employeeId, "bukti penerimaan uang harian", "diterbitkan");
     const letter = await tx.assignmentLetter.findUniqueOrThrow({ where: { id: a.letterId } });
     if (letter.status !== "ISSUED") throw Errors.conflict("Surat tugas sudah dibatalkan; bukti penerimaan tidak dapat diterbitkan.");
     const issueDate = dateToIso(letter.issueDate);

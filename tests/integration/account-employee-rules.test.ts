@@ -46,7 +46,10 @@ describe("nonaktifkan karyawan yang tertaut ke akun Super Admin", () => {
     const { e, a } = await director();
     await updateUser(fx.superAdmin, a.userId, { isActive: false });              // langkah 1 (masih ada Super Admin lain)
     expect((await acct(a.userId)).isActive).toBe(false);
-    await deactivateEmployee(fx.hr, e.id, { reason: "Pensiun" });                // langkah 2 — HR boleh: akun sudah mati, tidak ada hak akun yang dipakai
+    // langkah 2 — kini DIREKTUR (kustodi data akun HR/Direktur): walau akun sudah mati, HR tidak lagi menyentuh data karyawan ber-akun HR/Direktur
+    expect((await fail(deactivateEmployee(fx.hr, e.id, { reason: "Pensiun" })))?.code).toBe("FORBIDDEN");
+    expect(await emp(e.id)).toMatchObject({ isActive: true });
+    await deactivateEmployee(fx.superAdmin, e.id, { reason: "Pensiun" });
     expect(await emp(e.id)).toMatchObject({ isActive: false });
     expect((await acct(a.userId)).isActive).toBe(false);
     expect(await prisma.auditLog.count({ where: { action: "employee.deactivate", entityId: e.id } })).toBe(1);
@@ -108,8 +111,10 @@ describe("mengaktifkan kembali karyawan", () => {
     const hr2 = await makeUser("hr2@uji.test", "HR Dua", "HR_ADMIN", e.id);
     await updateUser(fx.superAdmin, hr2.userId, { isActive: false });               // Super Admin mematikan akun (mis. alasan keamanan)
     expect((await fail(updateUser(fx.hr, hr2.userId, { isActive: true })))?.code).toBe("FORBIDDEN");
-    await deactivateEmployee(fx.hr, e.id, {});                                      // akun sudah mati → HR boleh menonaktifkan data karyawan
-    expect(await reactivateEmployee(fx.hr, e.id)).toEqual({ account: "ADMIN_KEPT_INACTIVE" });
+    expect((await fail(deactivateEmployee(fx.hr, e.id, {})))?.code).toBe("FORBIDDEN");         // kustodi: data karyawan ber-akun HR/Direktur hanya Direktur
+    await deactivateEmployee(fx.superAdmin, e.id, {});
+    expect((await fail(reactivateEmployee(fx.hr, e.id)))?.code).toBe("FORBIDDEN");
+    expect(await reactivateEmployee(fx.superAdmin, e.id)).toEqual({ account: "ADMIN_KEPT_INACTIVE" });
     expect((await acct(hr2.userId)).isActive).toBe(false);                          // tetap mati
     expect(await canLogin("hr2@uji.test")).toBe(false);
     expect((await prisma.auditLog.findFirstOrThrow({ where: { action: "employee.reactivate", entityId: e.id } })).summary).toMatch(/akun admin tetap nonaktif/);
@@ -120,8 +125,8 @@ describe("mengaktifkan kembali karyawan", () => {
   it("akun Super Admin pun tidak ikut hidup; diaktifkan Super Admin lain di Akun Pengguna", async () => {
     const { e, a } = await director();
     await updateUser(fx.superAdmin, a.userId, { isActive: false });
-    await deactivateEmployee(fx.hr, e.id, {});
-    expect(await reactivateEmployee(fx.hr, e.id)).toEqual({ account: "ADMIN_KEPT_INACTIVE" });
+    await deactivateEmployee(fx.superAdmin, e.id, {});
+    expect(await reactivateEmployee(fx.superAdmin, e.id)).toEqual({ account: "ADMIN_KEPT_INACTIVE" });
     expect((await acct(a.userId)).isActive).toBe(false);
     await updateUser(fx.superAdmin, a.userId, { isActive: true });
     expect(await canLogin("direktur@uji.test")).toBe(true);

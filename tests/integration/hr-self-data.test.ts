@@ -180,3 +180,36 @@ describe("rekening karyawan diubah orang lain → pemiliknya diberi tahu", () =>
     expect(await bankNotices(fx.superAdmin)).toHaveLength(0);
   });
 });
+
+describe("status PTKP/NPWP & BPJS diubah orang lain → pemiliknya diberi tahu", () => {
+  const taxNotices = async (a: Actor) => (await listNotifications(a, 50)).items.filter((n) => n.type === "employee.tax_bpjs_changed");
+  const ayu = (over: Record<string, unknown> = {}) => form({ employeeNo: "TE-001", fullName: "Ayu Lestari", position: "Staf", divisionId: fx.divisionA, bankName: null, bankAccountHolder: null, ...over });
+  beforeEach(async () => {
+    await prisma.employee.update({ where: { id: fx.empIds[0]! }, data: { taxStatus: "TK0", hasNpwp: true, bpjsHealthEnrolled: true, bpjsEmploymentEnrolled: true } });
+  });
+
+  it("tiap bagian yang berubah disebut (sebelum → sesudah); nilai sama atau perubahan lain tidak memicu; karyawan lain tidak terkena", async () => {
+    await updateEmployee(fx.hr, fx.empIds[0]!, ayu({ taxStatus: "TK0", hasNpwp: true, bpjsHealthEnrolled: true, bpjsEmploymentEnrolled: true, phone: "0812-0000-1111" }));
+    expect(await taxNotices(fx.emp1)).toHaveLength(0);                                 // diisi ulang dengan nilai sama + telepon berubah → tidak ada
+    await updateEmployee(fx.hr, fx.empIds[0]!, ayu({ taxStatus: "K1", bpjsHealthEnrolled: false }));
+    const n = await taxNotices(fx.emp1);
+    expect(n).toHaveLength(1);
+    expect(n[0]!.title).toMatch(/pajak\/BPJS Anda diubah/);
+    expect(n[0]!.body).toContain("status PTKP (TK0 → K1)");
+    expect(n[0]!.body).toContain("BPJS Kesehatan (ikut → tidak ikut)");
+    expect(n[0]!.body).not.toContain("NPWP");                                           // yang tidak berubah tidak disebut
+    expect(n[0]!.body).not.toContain("Ketenagakerjaan");
+    await updateEmployee(fx.hr, fx.empIds[0]!, ayu({ hasNpwp: false, bpjsEmploymentEnrolled: false }));
+    const n2 = (await taxNotices(fx.emp1))[0]!;
+    expect(n2.body).toContain("NPWP (ada → tidak ada)");
+    expect(n2.body).toContain("BPJS Ketenagakerjaan (ikut → tidak ikut)");
+    expect(await taxNotices(fx.emp2)).toHaveLength(0);
+  });
+
+  it("Direktur yang mengubah data pajak/BPJS dirinya sendiri tidak memberi notifikasi ke dirinya", async () => {
+    const e = await makeEmployee({ employeeNo: "TE-DIR2", fullName: "Pimpinan Dua" });
+    await prisma.employee.update({ where: { id: e.id }, data: { userId: fx.superAdmin.userId } });
+    await updateEmployee({ ...fx.superAdmin, employeeId: e.id }, e.id, form({ employeeNo: "TE-DIR2", fullName: "Pimpinan Dua", taxStatus: "K2", bpjsHealthEnrolled: false }));
+    expect(await taxNotices(fx.superAdmin)).toHaveLength(0);
+  });
+});

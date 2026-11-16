@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, UserRound } from "lucide-react";
 import { requirePagePermission } from "@/server/auth/current";
 import { actorCan } from "@/server/actor";
-import { selfModificationBlocked } from "@/lib/permissions";
+import { dataBlockForPage } from "@/server/employee-guard";
 import { AppError } from "@/server/errors";
 import { getEmployee, listDivisions, listEmployeeOptions } from "@/server/services/employees";
 import { getOrgProfile, listOrgHistory } from "@/server/services/org";
@@ -18,7 +18,7 @@ import { currentContractOf } from "@/server/services/documents";
 import { getBalance, getLedger, getLeavePolicy } from "@/server/services/leave";
 import { listCorrections } from "@/server/services/attendance";
 import { env } from "@/server/env";
-import { Card, CardHeader, EmptyState, PageHeader } from "@/components/ui/card";
+import { Card, CardHeader, EmptyState, Notice, PageHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EmployeeActions } from "@/components/employee-forms";
 import { ComponentsManager } from "@/components/components-manager";
@@ -62,14 +62,16 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
     !e.isActive && actorCan(user, "employee:manage") ? getEmployeeHandover(user, id) : Promise.resolve(null),
     actorCan(user, "document:view_all") ? currentContractOf(user, id) : Promise.resolve(null),
   ]);
-  // Pemisahan tugas: selain Direktur, data penggajian/cuti DIRI SENDIRI tampil baca-saja (service juga menolak). Lihat selfModificationBlocked.
-  const ownRecord = selfModificationBlocked(user.role, user.employeeId, id);
+  // Kustodi data: selain Direktur, data DIRI SENDIRI maupun data karyawan ber-akun HR/Direktur tampil baca-saja (service juga menolak). Lihat employeeDataBlock.
+  const dataBlock = await dataBlockForPage(user, id);
+  const ownRecord = dataBlock !== null;
   const row = (k: string, v: React.ReactNode) => (<div className="grid grid-cols-[9rem_1fr] gap-2 py-2 text-sm"><dt className="text-muted">{k}</dt><dd className="font-medium">{v || "—"}</dd></div>);
   return (
     <div className="space-y-4">
       <Link href="/karyawan" className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" />Daftar karyawan</Link>
       <PageHeader title={e.fullName} description={`${e.employeeNo} · ${e.position}${e.divisionName ? ` · ${e.divisionName}` : ""}`}
         actions={<EmployeeActions employee={e} divisions={divisions} today={today} canManage={actorCan(user, "employee:manage") && !ownRecord} canCreateAccount={actorCan(user, "user:manage") || actorCan(user, "user:manage_employee")} />} />
+      {dataBlock && actorCan(user, "employee:manage") && <div data-testid="data-custody-notice"><Notice tone="info">{dataBlock === "SELF" ? "Ini data Anda sendiri — hanya Direktur (Super Admin) yang dapat mengubahnya." : "Karyawan ini memiliki akun Admin/HR atau Direktur — datanya hanya dapat disetel oleh Direktur (Super Admin)."}</Notice></div>}
       <Card>
         <div className="flex items-center gap-4 border-b border-line p-5">
           {e.photoUrl

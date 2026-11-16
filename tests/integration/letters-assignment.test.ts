@@ -44,6 +44,18 @@ beforeEach(async () => {
 });
 
 describe("Surat Tugas via Persuratan (INT-002)", () => {
+  it("kustodi data akun HR/Direktur: HR tidak dapat menyusun surat tugas (uang harian) untuk HR lain sejak draf; Direktur dapat", async () => {
+    const hr2Emp = (await emp("H-2", "HR Kedua")).id;
+    await makeUser("hr2@uji.test", "HR Kedua", "HR_ADMIN", hr2Emp);
+    const forHr2 = payload({ assignees: [{ employeeId: hr2Emp, dailyRate: 300_000 }] });
+    const d = await createLetter(hr, { typeId: (await tugasType()).id });
+    const e = await fail(updateLetter(hr, d.id, { assignment: forHr2 }));
+    expect(e).toMatchObject(FORBIDDEN);
+    expect(e!.message).toMatch(/Admin\/HR atau Direktur/);
+    const dd = await createLetter(direktur, { typeId: (await tugasType()).id });
+    expect(await fail(updateLetter(direktur, dd.id, { assignment: forHr2 }))).toBeNull();
+  });
+
   it("hanya HR/Direktur yang dapat membuat; jenis tersembunyi bagi staf", async () => {
     const t = await tugasType();
     expect((await listTypes(hr)).some((x) => x.id === t.id)).toBe(true);

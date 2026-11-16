@@ -4,7 +4,8 @@ import { Prisma } from "@prisma/client";
 import { prisma, transaction } from "../db";
 import { Errors } from "../errors";
 import { assertCan, type Actor } from "../actor";
-import { selfModificationBlocked } from "@/lib/permissions";
+import { employeeDataBlock } from "@/lib/permissions";
+import { accountRolesOf } from "../employee-guard";
 import { accountNumberChanged, notifyBankChange } from "./bank-change";
 import { writeAudit } from "../audit";
 import { isoToDate } from "../json";
@@ -131,6 +132,8 @@ async function analyze(actor: Actor, bytes: Uint8Array, filename: string, mode: 
 
   const existing = await prisma.employee.findMany({ select: { id: true, employeeNo: true } });
   const existingByNo = new Map(existing.map((e) => [e.employeeNo.toLowerCase(), e.id]));
+  // Kustodi data akun HR/Direktur: peran akun tiap karyawan yang akan ditimpa (Direktur tidak perlu kueri).
+  const roleOfEmployee = actor.role === "SUPER_ADMIN" || mode !== "update" ? new Map<string, never>() : await accountRolesOf(prisma, existing.map((e) => e.id));
   const divisions = await prisma.division.findMany({ select: { id: true, name: true } });
   const divByName = new Map(divisions.map((d) => [d.name.toLowerCase(), d.id]));
 
@@ -169,9 +172,12 @@ async function analyze(actor: Actor, bytes: Uint8Array, filename: string, mode: 
   const rows: ImportRowResult[] = parsed.map((p) => {
     const exists = existingByNo.has(p.employeeNo.toLowerCase());
     if (p.errors.length) return { line: p.line, employeeNo: p.employeeNo, fullName: p.fullName, action: "error", errors: p.errors };
-    // Pemisahan tugas: selain Direktur, baris yang akan MENIMPA data diri pelaku sendiri ditolak (sama seperti formulir; jalur impor tidak boleh menjadi jalan pintas).
-    if (exists && mode === "update" && selfModificationBlocked(actor.role, actor.employeeId, existingByNo.get(p.employeeNo.toLowerCase())!)) {
-      return { line: p.line, employeeNo: p.employeeNo, fullName: p.fullName, action: "error", errors: ["Baris ini adalah data Anda sendiri — tidak dapat diperbarui lewat impor (ajukan perubahan di Profil & Jadwal; Direktur yang memutuskan)"] };
+    // Pemisahan tugas: selain Direktur, baris yang akan MENIMPA data diri pelaku sendiri ATAU data karyawan ber-akun HR/Direktur ditolak (sama seperti formulir; impor bukan jalan pintas).
+    if (exists && mode === "update") {
+      const targetId = existingByNo.get(p.employeeNo.toLowerCase())!;
+      const block = employeeDataBlock(actor.role, actor.employeeId, { employeeId: targetId, accountRole: roleOfEmployee.get(targetId) ?? null });
+      if (block === "SELF") return { line: p.line, employeeNo: p.employeeNo, fullName: p.fullName, action: "error", errors: ["Baris ini adalah data Anda sendiri — tidak dapat diperbarui lewat impor (ajukan perubahan di Profil & Jadwal; Direktur yang memutuskan)"] };
+      if (block === "PRIVILEGED_ACCOUNT") return { line: p.line, employeeNo: p.employeeNo, fullName: p.fullName, action: "error", errors: ["Baris ini adalah karyawan ber-akun Admin/HR atau Direktur — hanya Direktur yang dapat memperbaruinya (lewat impor maupun formulir)"] };
     }
     if (exists && mode === "skip") return { line: p.line, employeeNo: p.employeeNo, fullName: p.fullName, action: "skip", errors: [], note: "Nomor induk sudah ada — dilewati" };
     return { line: p.line, employeeNo: p.employeeNo, fullName: p.fullName, action: exists ? "update" : "create", errors: [], note: exists ? "Data kosong pada file tidak menimpa data lama" : undefined };

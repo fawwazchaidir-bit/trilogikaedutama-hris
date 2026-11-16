@@ -32,3 +32,31 @@ export function accountNumberChanged(currentEnc: string | null, next: string | n
   const digits = next.replace(/\D/g, "");
   return !currentEnc || decryptField(currentEnc) !== digits;
 }
+
+/** Atribut pajak/BPJS yang memengaruhi potongan gaji. */
+export interface TaxBpjsFields { taxStatus: string; hasNpwp: boolean; bpjsHealthEnrolled: boolean; bpjsEmploymentEnrolled: boolean }
+
+/** Bagian pajak/BPJS yang berubah, sebagai kalimat pendek "nama (sebelum → sesudah)". Nilainya bukan rahasia bagi pemilik datanya sendiri. */
+export function taxBpjsChanges(before: TaxBpjsFields, after: TaxBpjsFields): string[] {
+  const yn = (v: boolean, yes: string, no: string) => (v ? yes : no);
+  const out: string[] = [];
+  if (before.taxStatus !== after.taxStatus) out.push(`status PTKP (${before.taxStatus} → ${after.taxStatus})`);
+  if (before.hasNpwp !== after.hasNpwp) out.push(`NPWP (${yn(before.hasNpwp, "ada", "tidak ada")} → ${yn(after.hasNpwp, "ada", "tidak ada")})`);
+  if (before.bpjsHealthEnrolled !== after.bpjsHealthEnrolled) out.push(`BPJS Kesehatan (${yn(before.bpjsHealthEnrolled, "ikut", "tidak ikut")} → ${yn(after.bpjsHealthEnrolled, "ikut", "tidak ikut")})`);
+  if (before.bpjsEmploymentEnrolled !== after.bpjsEmploymentEnrolled) out.push(`BPJS Ketenagakerjaan (${yn(before.bpjsEmploymentEnrolled, "ikut", "tidak ikut")} → ${yn(after.bpjsEmploymentEnrolled, "ikut", "tidak ikut")})`);
+  return out;
+}
+
+/**
+ * Pemberitahuan ke KARYAWAN bila status PTKP/NPWP atau kepesertaan BPJS-nya diubah ORANG LAIN: perubahan itu langsung mengubah potongan pajak/iuran di gajinya, jadi tidak boleh terjadi
+ * tanpa sepengetahuannya. Perubahan oleh pemilik sendiri tidak diberi tahu. `parts` dari `taxBpjsChanges`; kosong = tidak ada pemberitahuan.
+ */
+export async function notifyTaxBpjsChange(tx: Prisma.TransactionClient, actor: Actor, employee: { userId: string | null }, parts: string[]): Promise<void> {
+  if (!employee.userId || employee.userId === actor.userId || parts.length === 0) return;
+  await notifyUsers(tx, [employee.userId], {
+    type: "employee.tax_bpjs_changed",
+    title: "Data pajak/BPJS Anda diubah oleh HR",
+    body: `${parts.join("; ")}. Perubahan ini memengaruhi potongan pajak/iuran di gaji Anda. Bila Anda tidak mengetahui perubahan ini, segera hubungi HR atau Direktur.`,
+    href: "/profil",
+  });
+}

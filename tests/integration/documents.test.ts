@@ -4,7 +4,8 @@ import { AppError } from "@/server/errors";
 import { archiveDocument, createDocument, currentContractOf, decideRenewal, documentAttentionCount, getDocument, listDocuments, listMyDocuments, listRenewableContracts, readDocumentFile, runContractReminders } from "@/server/services/documents";
 import { listNotifications } from "@/server/services/notifications";
 import { readFileForActor } from "@/server/services/files";
-import { resetDb, seedFixtures, type Fixtures } from "../helpers/db";
+import { makeEmployee, makeUser, resetDb, seedFixtures, type Fixtures } from "../helpers/db";
+import { lockedEmployeeIds } from "@/server/employee-guard";
 import { pinNow } from "../helpers/pin-now";
 
 pinNow(); // 1 Nov 2026 (WIB)
@@ -97,12 +98,12 @@ describe("pengingat H-3 bulan & keputusan pimpinan", () => {
     expect(sa[0]).toMatchObject({ href: "/dokumen?view=perlu-keputusan" });
     expect(sa[0]!.title).toMatch(/Ayu Lestari/);
     expect(sa[0]!.body).toMatch(/H-3 bulan/);
-    // HR ikut diberi tahu (butuh menyiapkan perpanjangan / one month notice) dengan arahan yang berbeda: Direktur memutuskan, HR menyiapkan.
+    // HR ikut diberi tahu (butuh menyiapkan perpanjangan / One Month Notice) dengan arahan yang berbeda: Direktur memutuskan, HR menyiapkan.
     const hrN = (await listNotifications(fx.hr, 50)).items.filter((n) => n.type === "document.contract_expiring");
     expect(hrN).toHaveLength(1);
     expect(hrN[0]!.title).toMatch(/Ayu Lestari/);
     expect(hrN[0]!.body).toMatch(/H-3 bulan/);
-    expect(hrN[0]!.body).toMatch(/one month notice/);
+    expect(hrN[0]!.body).toMatch(/One Month Notice/);
     expect(hrN[0]!.body).not.toMatch(/Mohon putuskan/);
     expect(sa[0]!.body).toMatch(/Mohon putuskan/);
     expect(await notifTypes(fx.emp1)).not.toContain("document.contract_expiring");
@@ -184,7 +185,7 @@ describe("pengingat H-3 bulan & keputusan pimpinan", () => {
     expect((await getDocument(fx.hr, old.id)).renewedById).toBeNull();
   });
 
-  it("Direktur dapat memproses SENDIRI seluruh alur — perpanjangan (unggah kontrak baru) maupun tidak diperpanjang / one month notice — tanpa bantuan HR", async () => {
+  it("Direktur dapat memproses SENDIRI seluruh alur — perpanjangan (unggah kontrak baru) maupun tidak diperpanjang / One Month Notice — tanpa bantuan HR", async () => {
     // Jalur perpanjangan: Direktur memutuskan LANJUT lalu mengunggah kontrak perpanjangan sendiri
     const a = await createDocument(fx.hr, contract({ endDate: "2027-01-15" }), pdf(), NOW);
     await decideRenewal(fx.superAdmin, a.id, { decision: "CONTINUE", note: "Kinerja baik" });
@@ -194,10 +195,10 @@ describe("pengingat H-3 bulan & keputusan pimpinan", () => {
     expect(await documentAttentionCount(fx.superAdmin)).toBe(0);
     expect(await prisma.auditLog.count({ where: { action: "document.create", entityId: renewal.id, actorId: fx.superAdmin.userId } })).toBe(1);
 
-    // Jalur tidak diperpanjang (one month notice): keputusan wajib beralasan; HR diberi tahu untuk menindaklanjuti administrasi; pengingat berhenti
+    // Jalur tidak diperpanjang (One Month Notice): keputusan wajib beralasan; HR diberi tahu untuk menindaklanjuti administrasi; pengingat berhenti
     const b = await createDocument(fx.hr, contract({ employeeId: fx.empIds[1], endDate: "2027-01-15" }), pdf(), NOW);
     expect((await fail(decideRenewal(fx.superAdmin, b.id, { decision: "DISCONTINUE", note: "" })))?.fieldErrors?.note).toBeTruthy();
-    expect(await decideRenewal(fx.superAdmin, b.id, { decision: "DISCONTINUE", note: "One month notice disampaikan; kontrak tidak diperpanjang" })).toMatchObject({ decision: "DISCONTINUE", needsDecision: false, needsRenewalUpload: false });
+    expect(await decideRenewal(fx.superAdmin, b.id, { decision: "DISCONTINUE", note: "One Month Notice disampaikan; kontrak tidak diperpanjang" })).toMatchObject({ decision: "DISCONTINUE", needsDecision: false, needsRenewalUpload: false });
     const hrNotice = (await listNotifications(fx.hr, 50)).items.find((n) => n.type === "document.decision" && /TIDAK dilanjutkan/.test(n.title));
     expect(hrNotice?.body).toMatch(/tindak lanjuti administrasinya/);
     expect((await runContractReminders(at("2027-01-01"))).sent).toBe(0);
@@ -247,5 +248,72 @@ describe("ringkasan kontrak berlaku (tampil di data karyawan: tanggal akhir)", (
     expect((await currentContractOf(fx.hr, fx.empIds[0]!, NOW))?.documentId).toBe(cur.id);
     await archiveDocument(fx.hr, cur.id, { reason: "Salah unggah, kontrak ini bukan milik karyawan" });
     expect((await currentContractOf(fx.hr, fx.empIds[0]!, NOW))?.documentId).toBe(old.id);
+  });
+});
+
+describe("kontrak akun HR/Direktur diproses Direktur saja", () => {
+  let hrB: { actor: typeof fx.hr; empId: string };
+  beforeEach(async () => {
+    const e = await makeEmployee({ employeeNo: "HR-B", fullName: "HR Kedua", position: "Staf SDM" });
+    hrB = { empId: e.id, actor: await makeUser("hr2@uji.test", "HR Kedua", "HR_ADMIN", e.id) };
+  });
+  const hrContract = (over: Record<string, unknown> = {}) => contract({ employeeId: hrB.empId, title: "PKWT — HR Kedua", endDate: "2026-12-15", ...over });
+  const expiring = async (a: typeof fx.hr) => (await listNotifications(a, 50)).items.filter((n) => n.type === "document.contract_expiring");
+
+  it("HR tidak dapat mengunggah atau mengarsipkan dokumen/kontrak HR lain maupun miliknya sendiri; Direktur dapat", async () => {
+    for (const who of [fx.hr, hrB.actor]) {
+      const e = await fail(createDocument(who, hrContract(), pdf(), NOW));
+      expect(e, who.email).toMatchObject({ code: "FORBIDDEN" });
+      expect(e!.message).toMatch(/Direktur/);
+    }
+    expect(await prisma.employeeDocument.count({ where: { employeeId: hrB.empId } })).toBe(0);
+    const d = await createDocument(fx.superAdmin, hrContract(), pdf(), NOW);
+    expect(await fail(archiveDocument(fx.hr, d.id, { reason: "Salah unggah, mau diganti" }))).toMatchObject({ code: "FORBIDDEN" });
+    expect(await fail(archiveDocument(hrB.actor, d.id, { reason: "Salah unggah, mau diganti" }))).toMatchObject({ code: "FORBIDDEN" });
+    expect((await getDocument(fx.superAdmin, d.id)).archived).toBe(false);
+    expect(await fail(archiveDocument(fx.superAdmin, d.id, { reason: "Salah unggah, mau diganti" }))).toBeNull();
+    // kontrol: dokumen karyawan biasa tetap dikelola HR
+    const ok = await createDocument(fx.hr, contract(), pdf(), NOW);
+    expect(await fail(archiveDocument(fx.hr, ok.id, { reason: "Salah unggah, mau diganti" }))).toBeNull();
+  });
+
+  it("pengingat akhir kontrak akun HR hanya ke Direktur (HR tidak diberi tugas yang tak dapat dikerjakan); kontrak karyawan biasa tetap ke Direktur DAN HR", async () => {
+    await createDocument(fx.superAdmin, hrContract({ endDate: "2027-03-01" }), pdf(), NOW);
+    await createDocument(fx.hr, contract({ endDate: "2027-03-01" }), pdf(), NOW);
+    expect((await runContractReminders(at("2026-12-01"))).sent).toBe(2);       // H-3 bulan keduanya
+    const sa = await expiring(fx.superAdmin), hr = await expiring(fx.hr);
+    expect(sa).toHaveLength(2);
+    expect(sa.find((n) => /HR Kedua/.test(n.title))?.body).toMatch(/diproses Direktur sendiri/);
+    expect(hr).toHaveLength(1);                                                // hanya kontrak karyawan biasa
+    expect(hr.some((n) => /HR Kedua/.test(n.title))).toBe(false);
+    const own = await expiring(hrB.actor);                                      // HR kedua menerima kontrak karyawan biasa, tetapi bukan kontraknya sendiri
+    expect(own).toHaveLength(1);
+    expect(own.some((n) => /HR Kedua/.test(n.title))).toBe(false);
+  });
+
+  it("keputusan atas kontrak akun HR hanya diberitahukan ke Direktur lain; lencana & daftar perpanjangan HR tidak memuatnya", async () => {
+    const boss = await makeUser("dir2@uji.test", "Direktur Kedua", "SUPER_ADMIN", null);
+    const d = await createDocument(fx.superAdmin, hrContract({ endDate: "2027-01-15" }), pdf(), NOW);
+    await decideRenewal(fx.superAdmin, d.id, { decision: "CONTINUE", note: "Lanjut" });
+    const decisions = async (a: typeof fx.hr) => (await listNotifications(a, 50)).items.filter((n) => n.type === "document.decision");
+    expect(await decisions(fx.hr)).toHaveLength(0);
+    expect((await decisions(boss))[0]?.body).toMatch(/diproses Direktur/);
+    expect(await documentAttentionCount(fx.hr)).toBe(0);                        // bukan tugas HR
+    expect(await documentAttentionCount(fx.superAdmin)).toBe(1);                // tugas Direktur: unggah perpanjangan
+    expect((await listRenewableContracts(fx.hr)).map((x) => x.id)).not.toContain(d.id);
+    expect((await listRenewableContracts(fx.superAdmin)).map((x) => x.id)).toContain(d.id);
+    // Direktur mengunggah perpanjangan; HR tetap tidak bisa
+    expect(await fail(createDocument(fx.hr, hrContract({ title: "PKWT II", startDate: "2027-01-16", endDate: "2028-01-15", renewsDocumentId: d.id }), pdf("k2.pdf"), NOW))).toMatchObject({ code: "FORBIDDEN" });
+    const renewal = await createDocument(fx.superAdmin, hrContract({ title: "PKWT II", startDate: "2027-01-16", endDate: "2028-01-15", renewsDocumentId: d.id }), pdf("k2.pdf"), NOW);
+    expect((await getDocument(fx.superAdmin, d.id)).renewedById).toBe(renewal.id);
+  });
+
+  it("halaman: karyawan terkunci = akun HR/Direktur dan milik pelaku; Direktur tidak mengunci apa pun", async () => {
+    const boss = await makeEmployee({ employeeNo: "DIR-2", fullName: "Direktur Kedua" });
+    await makeUser("dir2@uji.test", "Direktur Kedua", "SUPER_ADMIN", boss.id);
+    const all = [hrB.empId, boss.id, fx.empIds[0]!];
+    expect([...(await lockedEmployeeIds(fx.hr, all))].sort()).toEqual([hrB.empId, boss.id].sort());
+    expect([...(await lockedEmployeeIds(hrB.actor, all))].sort()).toEqual([hrB.empId, boss.id].sort());
+    expect((await lockedEmployeeIds(fx.superAdmin, all)).size).toBe(0);
   });
 });
