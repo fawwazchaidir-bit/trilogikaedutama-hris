@@ -24,6 +24,7 @@
     "db:seed:training-demo": "tsx --conditions=react-server prisma/seed-training-demo.ts",
     "db:backup": "bash scripts/backup.sh",
     "db:restore": "bash scripts/restore.sh",
+    "backup:passphrase": "bash scripts/backup-passphrase.sh",
     "user:create": "tsx --conditions=react-server scripts/create-user.ts",
     "db:verify": "tsx scripts/verify-db.ts",
     "audit:allowance": "tsx scripts/audit-allowance.ts",

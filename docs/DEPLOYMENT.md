@@ -110,6 +110,22 @@ CONFIRM_RESTORE=yes TARGET_URL=… npm run db:restore -- backups/hris_….dump
 - Pemulihan ke versi aplikasi yang lebih lama tidak didukung: jalankan versi aplikasi yang sama atau lebih baru, lalu `npm run db:migrate`.
 - Latihan pemulihan diverifikasi di lingkungan pengembangan: dump 22 tabel (versi Tahap 1; Tahap 2 menambah tabel: pengajuan lembur, catatan lokasi, antrean pengiriman, pemulihan 2FA, tantangan login, token reset) → pulih ke DB kosong → `db:verify` lulus → penimpaan tanpa konfirmasi ditolak.
 
+### Pemegang frasa sandi cadangan: Direktur
+
+Keputusan (15 November 2026): **Direktur (Super Admin) adalah pemegang frasa sandi cadangan.** Aplikasi belum dideploy, jadi ini disiapkan sekarang agar saat deploy tidak ada yang menyimpan frasa di tempat yang salah.
+
+1. **Pembuatan — saat Direktur hadir** (atau dijalankan Direktur sendiri) di server tujuan:
+   ```bash
+   npm run backup:passphrase -- /etc/trilogika/backup.pass --show
+   ```
+   Skrip membuat frasa acak (64 karakter), berkas berizin 600, dan menampilkannya **sekali**. Direktur menyimpannya di **pengelola kata sandi miliknya** *dan* satu **salinan kertas tersegel** di tempat aman terpisah dari server, lalu `clear` layar. Direktur boleh mencatat **sidik jari** (12 karakter heksadesimal; `npm run backup:passphrase -- --fingerprint /etc/trilogika/backup.pass`) untuk memastikan salinannya sama dengan berkas di server. Skrip **tidak pernah menimpa** berkas yang sudah ada.
+2. **Pemakaian harian:** `BACKUP_PASSPHRASE_FILE=/etc/trilogika/backup.pass npm run db:backup` (otomatis oleh jadwal; Direktur tidak perlu hadir).
+3. **Pemulihan:** hanya dapat dilakukan bersama Direktur — frasa sandi diambil dari pengelola kata sandi / salinan tersegel, ditaruh sementara di berkas berizin 600, dipakai untuk `db:restore`, lalu berkas sementara dihapus. **Latihan pemulihan** berkala (minimal tiap kuartal) dilakukan dengan Direktur sebagai pemegang frasa, ke database kosong.
+4. **Jangan** menyimpan frasa di repositori, di tiket/obrolan, di email, atau di folder yang sama dengan arsip. **Pisahkan** dari `DATA_ENCRYPTION_KEY`: dua rahasia itu disimpan di tempat berbeda agar satu kebocoran tidak membuka semuanya.
+5. **Mengganti frasa:** buat berkas baru (nama baru); arsip lama tetap dipulihkan dengan frasa lamanya. Catat tiap frasa beserta rentang tanggal arsipnya. Frasa hilang = arsip yang terenkripsi dengannya **tidak dapat dipulihkan**.
+6. **Batas yang perlu dipahami:** karena enkripsi simetris dan jadwal harus berjalan tanpa Direktur, **berkas frasa tetap ada di server** (izin 600) dan dapat dibaca siapa pun yang berhak `root` di server itu. "Direktur memegang" berarti Direktur memegang salinan induk dan menjadi syarat pemulihan, bukan bahwa server tidak mampu mendekripsi. Bila diinginkan server **tidak** mampu mendekripsi arsipnya sendiri, opsi lanjutan adalah enkripsi kunci publik (server hanya menyimpan kunci publik; kunci privat hanya Direktur) — belum diimplementasikan.
+7. **Jadwal:** belum diputuskan (menunggu deploy). Rekomendasi: cron di host (contoh `30 1 * * *` di atas) — paling sederhana dan tidak menambah layanan; layanan terjadwal di compose baru layak bila server tidak punya cron yang dikelola.
+
 ## Menerapkan pembaruan yang berisi migrasi & memeriksa data lama
 
 Urutan untuk basis data yang **sudah berisi transaksi nyata** (cadangkan lebih dulu):
