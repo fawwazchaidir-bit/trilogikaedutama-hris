@@ -4,17 +4,21 @@ import { Prisma } from "@prisma/client";
 import { prisma, transaction } from "../db";
 import { Errors } from "../errors";
 import { assertCan, type Actor } from "../actor";
+import { employeeDataBlock } from "@/lib/permissions";
+import { accountRolesOf } from "../employee-guard";
+import { accountNumberChanged, notifyBankChange } from "./bank-change";
 import { writeAudit } from "../audit";
 import { isoToDate } from "../json";
 import { encryptField } from "../crypto";
 import { employeeSchema } from "./employees";
 import { parseCsv } from "@/lib/csv";
-import { isValidIsoDate } from "@/lib/time";
+import { isValidIsoDate, todayIso } from "@/lib/time";
+import { env } from "../env";
 
 export const MAX_IMPORT_ROWS = 500;
 export type ImportMode = "skip" | "update";
 
-type Field = "employeeNo" | "fullName" | "division" | "position" | "status" | "joinDate" | "phone" | "email" | "address" | "bankName" | "bankAccountNo" | "bankAccountHolder" | "notes";
+type Field = "employeeNo" | "fullName" | "division" | "position" | "status" | "joinDate" | "phone" | "email" | "address" | "bankName" | "bankAccountNo" | "bankAccountHolder" | "notes" | "birthPlace" | "birthDate";
 
 /** Nama kolom yang dikenali (tanpa membedakan huruf besar/kecil, spasi, dan tanda baca). */
 const ALIASES: Record<Field, string[]> = {
@@ -31,13 +35,15 @@ const ALIASES: Record<Field, string[]> = {
   bankAccountNo: ["rekening", "norekening", "nomorrekening", "accountno"],
   bankAccountHolder: ["pemilikrekening", "namapemilikrekening", "atasnama", "pemilik"],
   notes: ["catatan", "keterangan", "notes"],
+  birthPlace: ["tempatlahir", "tmplahir", "birthplace"],
+  birthDate: ["tanggallahir", "tgllahir", "birthdate", "dob"],
 };
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
-export const IMPORT_TEMPLATE_HEADERS = ["No. Induk", "Nama Lengkap", "Divisi", "Jabatan", "Status", "Mulai Bekerja", "Telepon", "Email", "Alamat", "Bank", "Nomor Rekening", "Pemilik Rekening", "Catatan"];
+export const IMPORT_TEMPLATE_HEADERS = ["No. Induk", "Nama Lengkap", "Divisi", "Jabatan", "Status", "Mulai Bekerja", "Telepon", "Email", "Alamat", "Bank", "Nomor Rekening", "Pemilik Rekening", "Catatan", "Tempat Lahir", "Tanggal Lahir"];
 export const IMPORT_TEMPLATE_ROWS = [
-  ["DEMO-101", "Contoh Satu (fiktif)", "Operasional", "Staf Administrasi", "Tetap", "2026-01-05", "0812-0000-0001", "contoh1@contoh.test", "Jl. Contoh No. 1", "Bank Contoh", "1234567890", "Contoh Satu", ""],
-  ["DEMO-102", "Contoh Dua (fiktif)", "Pemasaran", "Staf Pemasaran", "Kontrak", "05/02/2026", "0812-0000-0002", "contoh2@contoh.test", "Jl. Contoh No. 2", "", "", "", "Hapus dua baris contoh ini sebelum mengunggah"],
+  ["DEMO-101", "Contoh Satu (fiktif)", "Operasional", "Staf Administrasi", "Tetap", "2026-01-05", "0812-0000-0001", "contoh1@contoh.test", "Jl. Contoh No. 1", "Bank Contoh", "1234567890", "Contoh Satu", "", "Sleman", "1995-03-04"],
+  ["DEMO-102", "Contoh Dua (fiktif)", "Pemasaran", "Staf Pemasaran", "Kontrak", "05/02/2026", "0812-0000-0002", "contoh2@contoh.test", "Jl. Contoh No. 2", "", "", "", "Hapus dua baris contoh ini sebelum mengunggah", "Bantul", "17/08/1998"],
 ];
 
 const STATUS_MAP: Record<string, "PERMANENT" | "CONTRACT" | "INTERN"> = {
@@ -126,6 +132,8 @@ async function analyze(actor: Actor, bytes: Uint8Array, filename: string, mode: 
 
   const existing = await prisma.employee.findMany({ select: { id: true, employeeNo: true } });
   const existingByNo = new Map(existing.map((e) => [e.employeeNo.toLowerCase(), e.id]));
+  // Kustodi data akun HR/Direktur: peran akun tiap karyawan yang akan ditimpa (Direktur tidak perlu kueri).
+  const roleOfEmployee = actor.role === "SUPER_ADMIN" || mode !== "update" ? new Map<string, never>() : await accountRolesOf(prisma, existing.map((e) => e.id));
   const divisions = await prisma.division.findMany({ select: { id: true, name: true } });
   const divByName = new Map(divisions.map((d) => [d.name.toLowerCase(), d.id]));
 
@@ -141,9 +149,16 @@ async function analyze(actor: Actor, bytes: Uint8Array, filename: string, mode: 
     const join = normalizeDate(get("joinDate"));
     if (!join) errors.push(`Tanggal mulai "${get("joinDate")}" tidak valid (gunakan YYYY-MM-DD atau DD/MM/YYYY)`);
     const divisionName = get("division") || null;
+    // Tanggal lahir: kosong = tidak diisi; terisi tetapi tidak valid / di masa depan = baris bermasalah.
+    const rawBirth = get("birthDate");
+    const birth = rawBirth ? normalizeDate(rawBirth) : null;
+    if (rawBirth && !birth) errors.push(`Tanggal lahir "${rawBirth}" tidak valid (gunakan YYYY-MM-DD atau DD/MM/YYYY)`);
+    else if (birth && birth > todayIso(env().APP_TIMEZONE)) errors.push("Tanggal lahir tidak boleh di masa depan");
     const candidate = {
       employeeNo: get("employeeNo"), fullName: get("fullName"), position: get("position"), employmentStatus: status ?? "PERMANENT", joinDate: join ?? "",
       phone: get("phone"), email: get("email"), address: get("address"), bankName: get("bankName"), bankAccountHolder: get("bankAccountHolder"), notes: get("notes"),
+      ...(birth ? { birthDate: birth } : {}),
+      birthPlace: get("birthPlace"),
       ...(get("bankAccountNo") ? { bankAccountNo: get("bankAccountNo") } : {}), divisionId: divisionName ? divByName.get(divisionName.toLowerCase()) ?? null : null,
     };
     const v = employeeSchema.safeParse(candidate);
@@ -157,6 +172,13 @@ async function analyze(actor: Actor, bytes: Uint8Array, filename: string, mode: 
   const rows: ImportRowResult[] = parsed.map((p) => {
     const exists = existingByNo.has(p.employeeNo.toLowerCase());
     if (p.errors.length) return { line: p.line, employeeNo: p.employeeNo, fullName: p.fullName, action: "error", errors: p.errors };
+    // Pemisahan tugas: selain Direktur, baris yang akan MENIMPA data diri pelaku sendiri ATAU data karyawan ber-akun HR/Direktur ditolak (sama seperti formulir; impor bukan jalan pintas).
+    if (exists && mode === "update") {
+      const targetId = existingByNo.get(p.employeeNo.toLowerCase())!;
+      const block = employeeDataBlock(actor.role, actor.employeeId, { employeeId: targetId, accountRole: roleOfEmployee.get(targetId) ?? null });
+      if (block === "SELF") return { line: p.line, employeeNo: p.employeeNo, fullName: p.fullName, action: "error", errors: ["Baris ini adalah data Anda sendiri — tidak dapat diperbarui lewat impor (ajukan perubahan di Profil & Jadwal; Direktur yang memutuskan)"] };
+      if (block === "PRIVILEGED_ACCOUNT") return { line: p.line, employeeNo: p.employeeNo, fullName: p.fullName, action: "error", errors: ["Baris ini adalah karyawan ber-akun Admin/HR atau Direktur — hanya Direktur yang dapat memperbaruinya (lewat impor maupun formulir)"] };
+    }
     if (exists && mode === "skip") return { line: p.line, employeeNo: p.employeeNo, fullName: p.fullName, action: "skip", errors: [], note: "Nomor induk sudah ada — dilewati" };
     return { line: p.line, employeeNo: p.employeeNo, fullName: p.fullName, action: exists ? "update" : "create", errors: [], note: exists ? "Data kosong pada file tidak menimpa data lama" : undefined };
   });
@@ -190,11 +212,12 @@ export async function commitEmployeeImport(actor: Actor, bytes: Uint8Array, file
       const bank = d.bankAccountNo ? (() => { const digits = d.bankAccountNo!.replace(/\D/g, ""); return { bankAccountEnc: encryptField(digits), bankAccountLast4: digits.slice(-4) }; })() : {};
       if (row.action === "create") {
         await tx.employee.create({
-          data: { employeeNo: d.employeeNo, fullName: d.fullName, divisionId, position: d.position, employmentStatus: d.employmentStatus, joinDate: isoToDate(d.joinDate), phone: d.phone, email: d.email, address: d.address, bankName: d.bankName, bankAccountHolder: d.bankAccountHolder, notes: d.notes, ...bank },
+          data: { employeeNo: d.employeeNo, fullName: d.fullName, divisionId, position: d.position, employmentStatus: d.employmentStatus, joinDate: isoToDate(d.joinDate), phone: d.phone, email: d.email, address: d.address, bankName: d.bankName, bankAccountHolder: d.bankAccountHolder, notes: d.notes, birthPlace: d.birthPlace ?? null, birthDate: d.birthDate ? isoToDate(d.birthDate) : null, ...bank },
         });
       } else {
         const existingId = a.existingByNo.get(d.employeeNo.toLowerCase())!;
         const has = (f: Field) => p.present.has(f);
+        const was = await tx.employee.findUniqueOrThrow({ where: { id: existingId }, select: { userId: true, bankName: true, bankAccountHolder: true, bankAccountEnc: true } });
         await tx.employee.update({
           where: { id: existingId },
           data: {
@@ -202,8 +225,15 @@ export async function commitEmployeeImport(actor: Actor, bytes: Uint8Array, file
             ...(has("division") ? { divisionId } : {}), ...(has("phone") ? { phone: d.phone } : {}), ...(has("email") ? { email: d.email } : {}),
             ...(has("address") ? { address: d.address } : {}), ...(has("bankName") ? { bankName: d.bankName } : {}),
             ...(has("bankAccountHolder") ? { bankAccountHolder: d.bankAccountHolder } : {}), ...(has("notes") ? { notes: d.notes } : {}), ...bank,
+            ...(has("birthPlace") ? { birthPlace: d.birthPlace ?? null } : {}), ...(has("birthDate") ? { birthDate: d.birthDate ? isoToDate(d.birthDate) : null } : {}),
           } satisfies Prisma.EmployeeUncheckedUpdateInput,
         });
+        // Rekening gaji diubah lewat impor → pemiliknya diberi tahu (sama seperti lewat formulir).
+        const bankChanged = {
+          bankName: has("bankName") && (d.bankName ?? null) !== was.bankName, holder: has("bankAccountHolder") && (d.bankAccountHolder ?? null) !== was.bankAccountHolder,
+          account: accountNumberChanged(was.bankAccountEnc, d.bankAccountNo ?? undefined),
+        };
+        if (bankChanged.bankName || bankChanged.holder || bankChanged.account) await notifyBankChange(tx, actor, was, bankChanged, "bankAccountLast4" in bank ? (bank.bankAccountLast4 as string) : null);
       }
     }
     await writeAudit(tx, actor, {

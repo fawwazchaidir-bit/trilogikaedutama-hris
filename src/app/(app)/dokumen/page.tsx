@@ -3,6 +3,7 @@ import { requirePagePermission } from "@/server/auth/current";
 import { actorCan } from "@/server/actor";
 import { listDocuments, listRenewableContracts } from "@/server/services/documents";
 import { listEmployeeOptions } from "@/server/services/employees";
+import { lockedEmployeeIds } from "@/server/employee-guard";
 import { Card, PageHeader } from "@/components/ui/card";
 import { Pagination } from "@/components/ui/pagination";
 import { Tile } from "@/components/ui/stat";
@@ -29,10 +30,13 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Se
     manage ? listRenewableContracts(user) : Promise.resolve([]),
   ]);
   const c = res.counts;
+  // Kustodi data akun HR/Direktur: dokumen/kontrak mereka (dan milik pelaku sendiri) hanya diproses Direktur → tombol kelola disembunyikan, karyawan itu tidak dapat dipilih saat mengunggah.
+  const locked = await lockedEmployeeIds(user, [...res.items.map((d) => d.employeeId), ...employees.map((e) => e.id)]);
+  const uploadable = employees.filter((e) => !locked.has(e.id));
   return (
     <div>
       <PageHeader title="Dokumen" description="Kontrak kerja bermaterai (PDF hasil pindai, tanda tangan basah) dan dokumen kepegawaian lain. Pimpinan diingatkan H-3 bulan sebelum kontrak berakhir untuk memutuskan lanjut atau tidak."
-        actions={manage ? <DocumentUpload employees={employees} renewable={renewable} initialEmployeeId={sp.employeeId} /> : undefined} />
+        actions={manage ? <DocumentUpload employees={uploadable} renewable={renewable} initialEmployeeId={sp.employeeId} /> : undefined} />
       <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Tile label="Perlu keputusan pimpinan" value={c.needsDecision} tone={c.needsDecision ? "amber" : undefined} href="/dokumen?view=perlu-keputusan" hint="kontrak ≤ 3 bulan / sudah berakhir, belum diputuskan" />
         <Tile label="Menunggu kontrak perpanjangan" value={c.needsRenewalUpload} tone={c.needsRenewalUpload ? "amber" : undefined} href="/dokumen?view=perlu-perpanjangan" hint="diputuskan lanjut, PDF baru belum diunggah" />
@@ -46,7 +50,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Se
         {sp.employeeId && <input type="hidden" name="employeeId" value={sp.employeeId} />}
       </FilterBar>
       <Card>
-        <DocumentTable items={res.items} employees={employees} renewable={renewable} canManage={manage} canDecide={actorCan(user, "document:decide")} />
+        <DocumentTable items={res.items} employees={uploadable} renewable={renewable} lockedEmployeeIds={[...locked]} canManage={manage} canDecide={actorCan(user, "document:decide")} />
         <Pagination page={res.page} pageCount={res.pageCount} total={res.total} hrefFor={(p) => `/dokumen${buildQuery({ ...filters, page: p })}`} />
       </Card>
     </div>

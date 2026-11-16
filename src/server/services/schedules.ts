@@ -5,6 +5,7 @@ import { prisma, transaction } from "../db";
 import { Errors } from "../errors";
 import { parseInput } from "../validate";
 import { assertCan, type Actor } from "../actor";
+import { assertMayManageEmployeeData } from "../employee-guard";
 import { writeAudit } from "../audit";
 import { env } from "../env";
 import { dateToIso, isoToDate } from "../json";
@@ -165,6 +166,7 @@ export async function createAssignment(actor: Actor, raw: unknown): Promise<void
   const input = parseInput(assignmentSchema, raw);
   await transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('schedule_assignments'))`;
+    if (input.scope === "EMPLOYEE" && input.employeeId) await assertMayManageEmployeeData(tx, actor, input.employeeId, "jadwal kerja");
     const schedule = await tx.workSchedule.findUnique({ where: { id: input.scheduleId } });
     if (!schedule || !schedule.isActive) throw Errors.validation("Jadwal tidak ditemukan atau nonaktif.", { scheduleId: "Jadwal tidak valid" });
     if (input.scope === "DIVISION" && !(await tx.division.findUnique({ where: { id: input.divisionId! } }))) throw Errors.validation("Divisi tidak ditemukan.", { divisionId: "Divisi tidak ditemukan" });
@@ -200,6 +202,7 @@ export async function deleteAssignment(actor: Actor, id: string): Promise<void> 
   await transaction(async (tx) => {
     const a = await tx.scheduleAssignment.findUnique({ where: { id }, include: { schedule: { select: { name: true } } } });
     if (!a) throw Errors.notFound("Penugasan");
+    if (a.employeeId) await assertMayManageEmployeeData(tx, actor, a.employeeId, "jadwal kerja");
     await tx.scheduleAssignment.delete({ where: { id } });
     await writeAudit(tx, actor, {
       action: "schedule.unassign", entityType: "ScheduleAssignment", entityId: id,

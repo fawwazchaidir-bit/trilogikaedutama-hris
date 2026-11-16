@@ -6,6 +6,7 @@ import { prisma, transaction } from "../db";
 import { Errors } from "../errors";
 import { parseInput } from "../validate";
 import { assertCan, type Actor } from "../actor";
+import { assertMayDecideRequestOf, excludeHrAccountRequests } from "../employee-guard";
 import { writeAudit } from "../audit";
 import { dateToIso, isoToDate } from "../json";
 import { getSettings, geoPolicyOf } from "./settings";
@@ -232,8 +233,8 @@ export async function listLocationChecks(actor: Actor, raw: unknown = {}): Promi
   };
 }
 
-export async function openLocationReviewCount(): Promise<number> {
-  return prisma.locationCheck.count({ where: { reviewStatus: "OPEN" } });
+export async function openLocationReviewCount(actor: Actor): Promise<number> {
+  return prisma.locationCheck.count({ where: { reviewStatus: "OPEN", ...excludeHrAccountRequests(actor) } });
 }
 
 const reviewSchema = z.object({
@@ -249,6 +250,7 @@ export async function reviewLocationCheck(actor: Actor, id: string, raw: unknown
   await transaction(async (tx) => {
     const row = await tx.locationCheck.findUnique({ where: { id: BigInt(id) }, include });
     if (!row) throw Errors.notFound("Catatan lokasi");
+    await assertMayDecideRequestOf(tx, actor, row.employeeId);   // absensi akun HR: hanya Direktur yang meninjau
     const r = await tx.locationCheck.updateMany({
       where: { id: row.id, reviewStatus: "OPEN" },
       data: { reviewStatus: input.decision, reviewedById: actor.userId, reviewedAt: new Date(), reviewNote: input.note },

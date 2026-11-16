@@ -1,17 +1,19 @@
-# Trilogika HRIS — Internal Human Resources Information System Trilogika Edutama
+# Trilogika Internal Portal — HRIS & Training Operations Trilogika Edutama
 
 Aplikasi web internal untuk **data karyawan, absensi, rekap otomatis, penggajian, dan slip gaji (PDF)** — Bahasa Indonesia,
 responsif (komputer & ponsel), tampilan mengikuti aplikasi invoice Trilogika agar familier.
 
-> **Bukan mockup.** Setiap tombol terhubung ke database PostgreSQL dan diuji: 618 tes unit/integrasi (terhadap PostgreSQL sungguhan)
-> dan 92 tes E2E di browser (login → absensi → pengajuan → persetujuan → penggajian → slip PDF → pembatalan/revisi → 2FA → lembur → laporan → surat tugas & uang harian → dokumen kontrak → kebijakan cuti).
+**Satu portal, satu akun:** HRIS (di bawah) + modul **Training & Operations** untuk mengelola proyek/pelaksanaan pelatihan dari persiapan sampai penutupan — lihat [bagian modul](#trilogika-internal-portal--training--operations) dan [docs/TRAINING-OPS.md](docs/TRAINING-OPS.md). Modul baru **mati secara bawaan** (`TRAINING_MODULE_ENABLED`).
+
+> **Bukan mockup.** Setiap tombol terhubung ke database PostgreSQL dan diuji: 713 tes unit/integrasi (terhadap PostgreSQL sungguhan; 2 dilewati)
+> dan 100 tes E2E di browser (login → absensi → pengajuan → persetujuan → penggajian → slip PDF → pembatalan/revisi → 2FA → lembur → laporan → surat tugas & uang harian → dokumen kontrak → kebijakan cuti → proyek pelatihan).
 > Data demo bersifat fiktif. **Baca [docs/KEPUTUSAN-BISNIS.md](docs/KEPUTUSAN-BISNIS.md) sebelum dipakai operasional.**
 
 ## Peran
 
 | Peran | Ringkasan hak akses |
 |---|---|
-| **Super Admin / Pimpinan** | Semua: akun admin & karyawan (termasuk reset 2FA), kebijakan absensi/cuti/keamanan, aturan penggajian & BPJS/PPh 21, **persetujuan** & pembatalan penggajian, audit log, laporan. |
+| **Direktur (Super Admin)** | Semua: akun admin & karyawan (termasuk reset 2FA), kebijakan absensi/cuti/keamanan, aturan penggajian & BPJS/PPh 21, **persetujuan** & pembatalan penggajian, audit log, laporan. |
 | **Admin / HR** | Data karyawan, jadwal & hari libur, koreksi absensi (beralasan), proses izin/sakit/cuti & lembur, tinjauan lokasi, rekap & laporan, komponen gaji, menghitung & **menerbitkan** gaji, unduh slip. **Tidak** dapat menyetujui gaji, mengubah aturan penggajian/BPJS/PPh 21/kebijakan/keamanan, mengelola akun admin, atau melihat audit log. |
 | **Karyawan** | Profil & jadwal sendiri, check-in/out, riwayat & rekap sendiri, mengajukan izin/sakit/cuti (termasuk setengah hari) dan lembur, melihat & mengunduh **slip miliknya** yang sudah terbit, mengatur 2FA & notifikasi. Tidak dapat melihat data orang lain — dipaksa di sisi server, bukan hanya disembunyikan di menu. |
 
@@ -36,11 +38,17 @@ responsif (komputer & ponsel), tampilan mengikuti aplikasi invoice Trilogika aga
 |---|---|
 | **Shift lintas tengah malam** | Jadwal 22.00–06.00 dst. (maks. 16 jam); shift milik tanggal ia dimulai; check-out dini hari menutup shift kemarin (masa tenggang 6 jam); koreksi admin & dashboard mengikuti. |
 | **Izin/sakit/cuti setengah hari** | Pagi/siang, pecahan 0,5 di rekap, saldo, buku saldo, gaji; jam masuk efektif cuti pagi = tengah shift. |
-| **Lembur dengan persetujuan** | Pengajuan → setujui/kurangi/tolak → dibayar sesuai bukti absensi; tarif tetap atau gaji ÷ pembagi; pengali jam; periode gaji ditandai "Data berubah" bila persetujuan berubah. |
+| **Checklist karyawan masuk & berhenti** | Daftar centang masuk (9 butir) dan berhenti (5 butir) yang dimulai otomatis, dengan sinyal dari data (atasan, jadwal, gaji, akun, tugas aktif, bawahan, sisa cuti) dan jejak siapa/kapan; terkunci setelah selesai — [docs/MASUK-BERHENTI.md](docs/MASUK-BERHENTI.md). |
+| **Template, penanggung jawab & pengingat checklist** | Template checklist diedit dari aplikasi (berlaku untuk checklist baru); tiap butir bisa ditunjuk ke penanggung jawab dengan tenggat, menu **Checklist Saya**, pengingat otomatis H-1/hari-H/mingguan (idempoten) — [docs/MASUK-BERHENTI.md](docs/MASUK-BERHENTI.md). |
+| **Aset** | Daftar aset, serah-terima ke karyawan, pengembalian dengan kondisi (baik/rusak/hilang), satu pemegang aktif per aset, riwayat terkunci; menjadi sinyal pada checklist berhenti — [docs/ASET.md](docs/ASET.md). |
+| **Penyelesaian akhir** | Usulan gaji prorata, uang cuti (pembagi diisi HR), uang harian belum dibayar + baris manual pesangon/UPMK/UPH/THR/pajak (**tidak ada tarif yang ditanam**), alur Draf → disetujui pimpinan → dicatat dibayar, terkunci — [docs/PENYELESAIAN-AKHIR.md](docs/PENYELESAIAN-AKHIR.md). |
+| **Penugasan di jadwal & Ketersediaan Tim** | Surat tugas terbit tampil sebagai "Dinas luar — tujuan" pada jadwal dan grid Ketersediaan Tim (HR + pemegang level Training); hanya penanda — kehadiran tetap dari absensi — [docs/PENUGASAN-JADWAL.md](docs/PENUGASAN-JADWAL.md). |
+| **Atasan langsung & alur tinjauan** | Atasan langsung, tingkat jabatan (Staf/Supervisor/Manajer), tanggal berlaku jabatan, riwayat mutasi append-only; cuti & lembur ditinjau atasan (atau pengganti / eskalasi saat atasan cuti), HR memantau dan memproses bila perlu; tak seorang pun menyetujui pengajuannya sendiri — [docs/ORGANISASI-ATASAN.md](docs/ORGANISASI-ATASAN.md). |
+| **Lembur dengan persetujuan** | Pengajuan → setujui/kurangi/tolak → dibayar sesuai bukti absensi; tarif tetap atau gaji ÷ pembagi; pengali jam; bukti = irisan jam lembur disetujui dengan kehadiran nyata; periode gaji ditandai "Data berubah" bila persetujuan lembur atau komponen gaji berubah setelah dihitung. |
 | **BPJS & PPh 21 otomatis** | BPJS (Kesehatan, JHT, JP, JKK, JKM; porsi karyawan & perusahaan), PPh 21 TER + true-up masa pajak terakhir; semua tarif/tabel dapat diubah; komponen manual menggantikan otomatis; konfirmasi Super Admin wajib. **Nonaktif secara bawaan & wajib diverifikasi.** |
 | **Lupa password mandiri** | Email, tautan sekali pakai 30 menit, anti-enumerasi, dibatasi, akun ber-2FA wajib kode. |
 | **2FA (TOTP)** | Aplikasi autentikator + QR, 10 kode pemulihan, anti-replay, dapat diwajibkan untuk admin, reset oleh Super Admin. |
-| **Notifikasi email/WhatsApp** | Selain dalam aplikasi: SMTP, WhatsApp (Fonnte / Meta Cloud API / webhook), antrean transaksional + percobaan ulang, preferensi per pengguna, pesan uji, status antrean di Pengaturan. |
+| **Notifikasi email/WhatsApp** | Selain dalam aplikasi: SMTP, WhatsApp (Fonnte / Meta Cloud API / webhook), antrean transaksional + percobaan ulang, preferensi per pengguna, pesan uji, status antrean di Pengaturan. Mekanisme, prasyarat, dan batasan: [docs/NOTIFIKASI-WHATSAPP.md](docs/NOTIFIKASI-WHATSAPP.md). **Notifikasi desktop (Web Push)** — notifikasi sistem di komputer tanpa biaya per pesan, diaktifkan sendiri per peramban: [docs/NOTIFIKASI-DESKTOP.md](docs/NOTIFIKASI-DESKTOP.md). |
 | **Foto absensi bercap** | Foto dari kamera saat check-in/out; **server** mencetak waktu server + koordinat + nama pada foto (tanpa syarat Wi-Fi/jaringan kantor — cocok untuk **dinas luar**), EXIF dibuang, disimpan sebagai bukti append-only, ditinjau HR di rekap & Tinjauan Lokasi. Mati / opsional / wajib. **Retensi otomatis** (bawaan 6 bulan; jejak teks tetap, yang sedang ditinjau dikecualikan, tiap penghapusan diaudit). **Bukti untuk ditinjau manusia, bukan jaminan keaslian.** |
 | **Pencegahan lokasi palsu** | Penilaian risiko berlapis (kesegaran, akurasi/presisi, titik pusat, koordinat berulang/bersama, perpindahan mustahil, perangkat) → tandai/tolak, antrean Tinjauan Lokasi (memuat tautan foto). **Tidak menjamin anti-manipulasi** — lihat batasan. |
 | **Laporan & analisis lanjutan** | `/laporan`: ringkasan eksekutif (KPI vs bulan lalu, tren, temuan), kehadiran, cuti & lembur, biaya SDM, rekap BPJS & PPh 21, headcount & turnover; ekspor Excel/CSV/PDF. |
@@ -56,6 +64,28 @@ responsif (komputer & ponsel), tampilan mengikuti aplikasi invoice Trilogika aga
 | **Kebijakan cuti per karyawan** | Tiap karyawan punya kebijakan cuti sendiri: **berhak sejak** (bawaan: mulai bekerja + masa kerja minimum, 12 bulan), **kuota/tahun**, dan **boleh saldo negatif** — masing-masing ikut bawaan lembaga atau **dikhususkan** (wajib alasan, diaudit, karyawan diberi tahu). Contoh: karyawan A bekerja > 1 tahun mendapat 12 hari; karyawan B baru 2 bulan **belum berhak** (pengajuan cuti ditolak dengan alasan jelas; izin/sakit tetap boleh). Pemberian kuota tahunan mengikuti kebijakan masing-masing (yang belum berhak dilewati). |
 
 Batasan yang jujur (lokasi palsu tidak 100% dapat dicegah di web, integrasi WhatsApp/email belum diuji ke penyedia sungguhan, tabel pajak wajib diverifikasi) ada di [docs/KEPUTUSAN-BISNIS.md](docs/KEPUTUSAN-BISNIS.md).
+
+## Trilogika Internal Portal — Training & Operations
+
+Modul untuk satu siklus pelatihan: **program → proyek/batch → tim → tugas & checklist → jadwal → peserta → instruktur/asesor → dokumen → penutupan → laporan**.
+Memakai akun, karyawan, audit, dan penyimpanan berkas HRIS yang sudah ada; hanya menambah tabel `training_*` (tidak mengubah tabel HRIS).
+
+| Area | Isi |
+|---|---|
+| **Akses** | Role HRIS **tidak diubah**. Di atasnya: *level modul* (Pemantau · Admin Program · Koordinator Program, diatur Super Admin) + *peran proyek* (PIC · Admin Program · PJ Peserta · PJ Materi · PJ Dokumentasi · Staf). Admin HRIS **tidak otomatis** punya akses. Direktur (Super Admin) kelola penuh seperti Koordinator Program; jumlah pemegang level Koordinator Program tidak dibatasi. Proyek di luar lingkup menjawab 404. |
+| **Antarmuka portal** | Sidebar maroon (dapat disembunyikan, grup dapat dilipat), bilah atas dengan **pencarian cepat Ctrl+K** (menu + proyek dalam lingkup akses), notifikasi, dan menu pengguna; beranda per peran (sapaan, **banner pesan Direktur yang dapat diubah** untuk broadcast ke seluruh karyawan, menu utama, kartu ringkasan, grafik aktivitas, proyek saya, kalender, aktivitas terbaru) — semua angka dari data nyata. |
+| **Dashboard** | Per peran (Staf, Admin Program, Koordinator Program, Direktur), dihitung dari data nyata dengan definisi indikator tertulis. Persentase tidak dikarang: angka ringkasan dashboard dihitung dari data, sedangkan indikator terformula ada di baris **Pemantauan**. |
+| **Pemantauan** | Indikator **Ketepatan Waktu (SPI), Kesiapan (IKP vs target), Beban Tim, proyeksi peserta, kepadatan kelas paralel** menurut dokumen *Indikator Pemantauan Program Pelatihan v1.0*; status program = terburuk dari ketiganya + pemicu Merah. Parameter (bobot, ambang warna, template milestone, jam standar, kapasitas) **diubah Direktur di aplikasi** (*Rumus Indikator*, berversi, dapat dikembalikan) — rumus tetap di kode. **Eskalasi otomatis** (Kuning/Merah/terlambat/beban), aturan **Kuning berturut-turut**, dan **pengingat tenggat H-1/hari-H** dikirim oleh pekerja harian (idempoten); catatan pemulihan ditulis di portal. |
+| **Proyek** | Kode `TRN-2026-0001` (aman saat dibuat bersamaan), alur Draf → Persiapan → Berjalan → Selesai/Dibatalkan, cari/filter/urut, penanda "perlu perhatian", detail 9 tab, riwayat aktivitas. |
+| **Tugas & checklist** | Prioritas, tenggat, komentar, "Tugas Saya"; tugas "perlu diperiksa" tidak dapat disetujui penanggung jawabnya sendiri. Template checklist **disalin** ke proyek; item wajib menentukan penutupan. |
+| **Jadwal** | Daftar & kalender bulanan WIB; peringatan bentrok ruangan/instruktur lintas proyek. |
+| **Peserta & instruktur** | Data operasional lokal (input manual); kontak hanya untuk yang berwenang; instruktur internal ditautkan ke karyawan, eksternal tanpa akun. |
+| **Dokumen** | Privat (PDF/PNG/JPEG), izin diperiksa pada setiap unduhan. |
+| **Penutupan** | Checklist wajib harus selesai; pengecualian hanya Koordinator Program dengan alasan tertulis; sesudahnya proyek baca-saja (dapat dibuka kembali). |
+| **Referensi** | Surat tugas HRIS ditautkan sebagai referensi (tabel milik modul; surat tugas tetap beku). Referensi Website/HaloAI/Sistem Keuangan dicatat **manual — belum ada integrasi**. |
+
+Aktifkan di development: set `TRAINING_MODULE_ENABLED="true"` di `.env`, `npm run db:migrate`, `npm run db:seed:dev`, `npm run db:seed:training-demo`.
+Peran & keputusan untuk pemilik sistem: [docs/TRAINING-PERAN.md](docs/TRAINING-PERAN.md). Audit, arsitektur, staging/UAT, deployment, rollback: [docs/TRAINING-OPS.md](docs/TRAINING-OPS.md).
 
 ## Teknologi
 
@@ -90,7 +120,7 @@ Seed demo **menolak** berjalan bila `NODE_ENV=production`, host database bukan l
 | `npm run lint` · `typecheck` | ESLint · TypeScript strict |
 | `npm test` | Unit + integrasi (PostgreSQL `TEST_DATABASE_URL`; tabelnya dikosongkan) |
 | `npm run test:e2e` | E2E Playwright (build produksi + DB test; di sandbox: `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium`) |
-| `npm run db:migrate` · `db:seed` · `db:seed:dev` | Migrasi · seed produksi · seed demo |
+| `npm run db:migrate` · `db:seed` · `db:seed:dev` · `db:seed:training-demo` | Migrasi · seed produksi · seed demo HRIS · seed demo Training & Operations (hanya dev/staging lokal) |
 | `npm run db:backup` · `db:restore` · `db:verify` | Cadangan · pemulihan · verifikasi hasil pemulihan |
 | `npm run user:create` | Buat akun dari terminal (pemulihan akses) |
 | `npm run typecheck` | Pemeriksaan tipe (strict) |
@@ -103,4 +133,8 @@ Seed demo **menolak** berjalan bila `NODE_ENV=production`, host database bukan l
 - [SECURITY](docs/SECURITY.md) — kontrol keamanan & privasi
 - [AUDIT](docs/AUDIT.md) — hasil audit pra-PR (temuan & perbaikan, uji silang waktu/zona, sapuan rute API, uji antar sistem, latihan pemasangan) dan **batasannya**
 - [DEPLOYMENT](docs/DEPLOYMENT.md) — konfigurasi, Docker, cadangan/pemulihan
-- [API](docs/API.md) — daftar endpoint
+- [API](docs/API.md) — daftar endpoint (termasuk `/api/training/*`)
+- [TRAINING-OPS](docs/TRAINING-OPS.md) — modul Training & Operations: audit, arsitektur, model data, feature flag, staging/UAT, deployment, rollback, rancangan integrasi
+- [PERAN-DAN-WEWENANG](docs/PERAN-DAN-WEWENANG.md) — penyelarasan peran dengan Buku SOP Rev 0.5: tingkat jabatan, Koordinator Program, Pemantau otomatis, aturan Magang, konfigurasi awal
+- [OBROLAN](docs/OBROLAN.md) — obrolan internal (japri, kanal publik, utas penugasan): akses, realtime SSE, push, retensi, konfigurasi
+- [TRAINING-PERAN](docs/TRAINING-PERAN.md) — peran & hak akses modul, usulan pemetaan dari bagan organisasi, keputusan untuk pemilik sistem

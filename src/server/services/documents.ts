@@ -9,6 +9,8 @@ import { actorCan, assertCan, requireSelf, type Actor } from "../actor";
 import { writeAudit } from "../audit";
 import { dateToIso, isoToDate } from "../json";
 import { notifyUsers, reviewerUserIds, superAdminUserIds } from "./notifications";
+import { accountRolesOf, assertMayManageEmployeeData } from "../employee-guard";
+import { isPrivilegedAccountRole } from "@/lib/permissions";
 import { storeFile } from "./files";
 import { contractPhase, daysLeft, dueReminder, type ContractPhase } from "@/lib/contract";
 import { todayIso } from "@/lib/time";
@@ -210,6 +212,8 @@ export async function readDocumentFile(actor: Actor, id: string) {
 export async function createDocument(actor: Actor, raw: unknown, file: { name: string; bytes: Uint8Array }, nowDate: Date = new Date()): Promise<DocumentDto> {
   assertCan(actor, "document:manage");
   const input = parseInput(documentCreateSchema, raw);
+  // Kustodi data akun HR/Direktur: dokumen/kontrak karyawan ber-akun HR atau Direktur (dan milik pelaku sendiri) hanya diunggah Direktur.
+  await assertMayManageEmployeeData(prisma, actor, input.employeeId, "dokumen kepegawaian", "diunggah");
   const today = todayIso(env().APP_TIMEZONE, nowDate);
   return transaction(async (tx) => {
     const emp = await tx.employee.findUnique({ where: { id: input.employeeId }, select: { id: true, fullName: true, userId: true } });
@@ -256,6 +260,7 @@ export async function archiveDocument(actor: Actor, id: string, raw: unknown): P
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"doc:" + id}))`;
     const doc = await tx.employeeDocument.findUnique({ where: { id }, include: { employee: { select: { fullName: true } } } });
     if (!doc) throw Errors.notFound("Dokumen");
+    await assertMayManageEmployeeData(tx, actor, doc.employeeId, "dokumen kepegawaian", "diarsipkan");
     if (doc.archivedAt) throw Errors.conflict("Dokumen sudah diarsipkan.");
     await tx.employeeDocument.update({ where: { id }, data: { archivedAt: new Date(), archivedById: actor.userId, archiveReason: reason } });
     await writeAudit(tx, actor, { action: "document.archive", entityType: "EmployeeDocument", entityId: id, summary: `Dokumen "${doc.title}" ${doc.employee.fullName} diarsipkan`, before: { archived: false }, after: { archived: true }, reason });
@@ -297,12 +302,14 @@ export async function decideRenewal(actor: Actor, id: string, raw: unknown): Pro
       summary: `Kontrak "${doc.title}" ${who} (berakhir ${formatDateLong(end)}): ${input.decision === "CONTINUE" ? "DILANJUTKAN" : "TIDAK dilanjutkan"}`,
       before: { decision: doc.renewalDecision }, after: { decision: input.decision }, reason: input.note,
     });
-    await notifyUsers(tx, await reviewerUserIds(tx, actor.userId), {
+    // Kontrak akun HR/Direktur diproses Direktur saja: pemberitahuan keputusan hanya ke Direktur lain (HR tidak dapat menindaklanjuti, jadi tidak diberi tugas yang tidak bisa ia kerjakan).
+    const privileged = isPrivilegedAccountRole((await accountRolesOf(tx, [doc.employeeId])).get(doc.employeeId));
+    await notifyUsers(tx, privileged ? await superAdminUserIds(tx, actor.userId) : await reviewerUserIds(tx, actor.userId), {
       type: "document.decision",
       title: input.decision === "CONTINUE" ? `Kontrak ${who} akan dilanjutkan` : `Kontrak ${who} TIDAK dilanjutkan`,
       body: input.decision === "CONTINUE"
-        ? `Pimpinan memutuskan melanjutkan. Mohon unggah kontrak perpanjangan sebelum ${formatDateLong(end)}.${input.note ? ` Catatan: ${input.note}` : ""}`
-        : `Kontrak berakhir ${formatDateLong(end)}. Alasan: ${input.note}. Mohon tindak lanjuti administrasinya.`,
+        ? `${privileged ? "Kontrak akun HR/Direktur diproses Direktur: unggah kontrak perpanjangan" : "Pimpinan memutuskan melanjutkan. Mohon unggah kontrak perpanjangan"} sebelum ${formatDateLong(end)}.${input.note ? ` Catatan: ${input.note}` : ""}`
+        : `Kontrak berakhir ${formatDateLong(end)}. Alasan: ${input.note}. ${privileged ? "Kontrak akun HR/Direktur: One Month Notice dan administrasinya diproses Direktur." : "Mohon tindak lanjuti administrasinya."}`,
       href: `/dokumen?employeeId=${doc.employeeId}`,
     });
     return (await toDtos([await tx.employeeDocument.findUniqueOrThrow({ where: { id }, include })], todayIso(env().APP_TIMEZONE)))[0]!;
@@ -331,17 +338,50 @@ async function remindIfDue(tx: Tx, id: string, today: string): Promise<boolean> 
   });
   if (upd.count === 0) return false;
   const left = daysLeft(end, today);
-  await notifyUsers(tx, await superAdminUserIds(tx), {
-    type: "document.contract_expiring",
-    title: `Kontrak ${doc.employee.fullName} berakhir ${left <= 0 ? "hari ini" : `${left} hari lagi`} — lanjut atau tidak?`,
-    body: `"${doc.title}" berakhir ${formatDateLong(end)} (pengingat H-${MILESTONE_TEXT[due.milestone.key] ?? due.milestone.label}). Mohon putuskan: lanjutkan atau tidak.`,
+  const lead = `H-${MILESTONE_TEXT[due.milestone.key] ?? due.milestone.label}`;
+  const title = `Kontrak ${doc.employee.fullName} berakhir ${left <= 0 ? "hari ini" : `${left} hari lagi`} — lanjut atau tidak?`;
+  // Direktur memutuskan; HR menyiapkan (perpanjangan kontrak, atau pemberitahuan tidak diperpanjang / One Month Notice) — keduanya diberi tahu pada tonggak yang sama.
+  const directors = await superAdminUserIds(tx);
+  // Kontrak akun HR/Direktur diproses Direktur saja → HR tidak diberi tugas yang tidak dapat ia kerjakan.
+  const privileged = isPrivilegedAccountRole((await accountRolesOf(tx, [doc.employeeId])).get(doc.employeeId));
+  const hr = privileged ? [] : (await reviewerUserIds(tx)).filter((u) => !directors.includes(u));
+  await notifyUsers(tx, directors, {
+    type: "document.contract_expiring", title,
+    body: `"${doc.title}" berakhir ${formatDateLong(end)} (pengingat ${lead}). Mohon putuskan: lanjutkan atau tidak.${privileged ? " Kontrak akun HR/Direktur diproses Direktur sendiri (perpanjangan atau One Month Notice)." : ""}`,
+    href: `/dokumen?view=perlu-keputusan`,
+  });
+  await notifyUsers(tx, hr, {
+    type: "document.contract_expiring", title,
+    body: `"${doc.title}" berakhir ${formatDateLong(end)} (pengingat ${lead}). Siapkan perpanjangan kontrak atau pemberitahuan tidak diperpanjang (One Month Notice); keputusan lanjut atau tidak ada di Direktur.`,
     href: `/dokumen?view=perlu-keputusan`,
   });
   await writeAudit(tx, null, {
     action: "document.reminder", entityType: "EmployeeDocument", entityId: id,
-    summary: `Pengingat kontrak ${doc.employee.fullName} (H-${MILESTONE_TEXT[due.milestone.key]}) dikirim ke pimpinan`, after: { milestone: due.milestone.key, endDate: end },
+    summary: `Pengingat kontrak ${doc.employee.fullName} (${lead}) dikirim ke ${privileged ? "Direktur (kontrak akun HR/Direktur)" : "Direktur dan HR"}`, after: { milestone: due.milestone.key, endDate: end },
   });
   return true;
+}
+
+export interface ContractSummary {
+  documentId: string; title: string; startDate: string | null;
+  /** null = tanpa batas waktu (PKWTT) → tidak ada pengingat. */
+  endDate: string | null; daysLeft: number | null; phase: ContractPhase;
+}
+
+/**
+ * Kontrak kerja yang BERLAKU saat ini untuk satu karyawan (terbaru; yang sudah digantikan perpanjangan atau diarsipkan tidak dihitung) — ditampilkan di data karyawan
+ * agar HR melihat tanggal akhir kontrak di tempat yang sama dengan tanggal mulai bekerja. null = belum ada kontrak tercatat (dan karena itu tidak ada pengingat).
+ */
+export async function currentContractOf(actor: Actor, employeeId: string, nowDate: Date = new Date()): Promise<ContractSummary | null> {
+  assertCan(actor, "document:view_all");
+  const today = todayIso(env().APP_TIMEZONE, nowDate);
+  const doc = await prisma.employeeDocument.findFirst({
+    where: { employeeId, kind: "CONTRACT", archivedAt: null, renewedBy: { none: { archivedAt: null } } },
+    orderBy: [{ startDate: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+  });
+  if (!doc) return null;
+  const end = doc.endDate ? dateToIso(doc.endDate) : null;
+  return { documentId: doc.id, title: doc.title, startDate: doc.startDate ? dateToIso(doc.startDate) : null, endDate: end, daysLeft: end ? daysLeft(end, today) : null, phase: contractPhase(end, today) };
 }
 
 export interface ReminderRunResult { checked: number; sent: number; today: string }
@@ -378,10 +418,13 @@ export async function documentAttentionCount(actor: Actor): Promise<number> {
   const today = todayIso(env().APP_TIMEZONE);
   const rows = await prisma.employeeDocument.findMany({
     where: { kind: "CONTRACT", archivedAt: null, endDate: { not: null }, employee: { isActive: true }, renewedBy: { none: { archivedAt: null } } },
-    select: { endDate: true, renewalDecision: true },
+    select: { employeeId: true, endDate: true, renewalDecision: true },
   });
+  // Kontrak akun HR/Direktur diproses Direktur saja → tidak masuk lencana HR.
+  const roles = actor.role === "SUPER_ADMIN" ? new Map<string, never>() : await accountRolesOf(prisma, rows.map((r) => r.employeeId));
   let n = 0;
   for (const r of rows) {
+    if (isPrivilegedAccountRole(roles.get(r.employeeId))) continue;
     const phase = contractPhase(dateToIso(r.endDate!), today);
     if (decide && r.renewalDecision === "PENDING" && (phase === "EXPIRING" || phase === "EXPIRED")) n++;
     else if (manage && r.renewalDecision === "CONTINUE") n++;
@@ -398,5 +441,6 @@ export async function listRenewableContracts(actor: Actor): Promise<RenewableCon
     where: { kind: "CONTRACT", archivedAt: null, renewedBy: { none: { archivedAt: null } }, employee: { isActive: true } },
     select: { id: true, employeeId: true, title: true, startDate: true, endDate: true }, orderBy: { createdAt: "desc" },
   });
-  return rows.map((r) => ({ id: r.id, employeeId: r.employeeId, title: r.title, startDate: r.startDate ? dateToIso(r.startDate) : null, endDate: r.endDate ? dateToIso(r.endDate) : null }));
+  const roles = actor.role === "SUPER_ADMIN" ? new Map<string, never>() : await accountRolesOf(prisma, rows.map((r) => r.employeeId));
+  return rows.filter((r) => !isPrivilegedAccountRole(roles.get(r.employeeId))).map((r) => ({ id: r.id, employeeId: r.employeeId, title: r.title, startDate: r.startDate ? dateToIso(r.startDate) : null, endDate: r.endDate ? dateToIso(r.endDate) : null }));
 }

@@ -8,7 +8,9 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Run #89: seluruh langkah uji sukses, tetapi job dibatalkan tepat di menit ke-30 (mulai 08:31:40 → selesai 09:01:40) oleh batas ini. Suite makin besar dan runner bervariasi
+    # (unit+integrasi 21 menit, e2e ±6 menit), jadi batas 30 menit membuat CI merah secara acak. 45 menit memberi ruang tanpa menyembunyikan job yang benar-benar macet.
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16
@@ -29,8 +31,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
-      - name: Dependensi sistem (pdftotext/pdfinfo untuk uji PDF)
-        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      # postgresql-client-16 = SAMA dengan image layanan `postgres:16` di atas dan docker-compose.yml. Wajib sama persis: pg_dump yang lebih baru (mis. 17/18) menulis perintah yang tidak
+      # dikenal server 16 sehingga arsip tidak dapat dipulihkan (tes backup→restore di tests/integration/backup-restore.test.ts memakai /usr/lib/postgresql/16/bin).
+      # Runner `ubuntu-latest` kini Ubuntu 26.04 yang TIDAK menyediakan paket postgresql-client-16 (bawaannya 18) → bila paket tidak ditemukan, pakai repositori resmi PGDG.
+      - name: Dependensi sistem (pdftotext/pdfinfo untuk uji PDF; klien PostgreSQL 16 untuk uji backup/restore)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
+          if ! apt-cache show postgresql-client-16 >/dev/null 2>&1; then
+            sudo apt-get install -y postgresql-common
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          fi
+          sudo apt-get install -y postgresql-client-16
+          /usr/lib/postgresql/16/bin/pg_dump --version
       - run: npm ci
       - run: npx prisma migrate deploy
       - run: npm run lint

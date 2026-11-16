@@ -27,6 +27,40 @@ enum Role {
   EMPLOYEE
 }
 
+/// Dalam kapasitas apa seseorang memutuskan pengajuan (untuk jejak audit): atasan langsung, pengganti yang ditunjuk, atasan dari atasan
+/// (eskalasi saat atasan tidak ada), atau HR/Super Admin (memproses bila diperlukan).
+enum ReviewCapacity {
+  SUPERVISOR
+  DELEGATE
+  ESCALATION
+  HR
+}
+
+/// Checklist siklus karyawan: proses MASUK (onboarding) dan BERHENTI (offboarding). Cukup berupa daftar centang untuk tim kecil.
+/// Tingkat jabatan menurut bagan organisasi (SOP). Atribut EKSPLISIT (tidak diturunkan dari pohon atasan); Direktur dikenali dari role Super Admin.
+enum JobLevel {
+  STAFF
+  SUPERVISOR
+  MANAGER
+}
+
+enum ChecklistKind {
+  ONBOARDING
+  OFFBOARDING
+}
+
+enum ChecklistStatus {
+  OPEN
+  COMPLETED
+  CANCELLED
+}
+
+enum ChecklistItemStatus {
+  TODO
+  DONE
+  NOT_APPLICABLE
+}
+
 enum EmploymentStatus {
   PERMANENT
   CONTRACT
@@ -140,6 +174,16 @@ enum FileKind {
   SIGNATURE
   /// PDF dokumen kepegawaian (mis. kontrak kerja bermaterai yang ditandatangani basah, hasil pindai).
   DOCUMENT
+  /// Dokumen proyek Training & Operations (privat; hanya diakses lewat API yang memeriksa lingkup proyek).
+  TRAINING_DOCUMENT
+  /// PDF surat terbit dari modul Persuratan (privat; dibuka lewat API yang memeriksa hak atas dokumen).
+  LETTER_PDF
+  /// Gambar tanda tangan pribadi penandatangan surat (PNG ternormalisasi; hanya pemilik & Direktur yang dapat membukanya).
+  LETTER_SIGNATURE
+  /// Lampiran PDF yang diunggah untuk surat (privat; digabung ke PDF terbit atau disimpan terpisah dengan hash sendiri).
+  LETTER_ATTACHMENT
+  /// Bukti Deal penawaran (PO / persetujuan klien): PDF atau JPG; privat, dibuka pihak yang berhak melihat suratnya.
+  LETTER_EVIDENCE
 }
 
 enum LateDeductionMode {
@@ -222,6 +266,8 @@ enum ReceiptStatus {
 enum DeliveryChannel {
   EMAIL
   WHATSAPP
+  /// Notifikasi push desktop (Web Push) ke peramban yang berlangganan.
+  PUSH
 }
 
 enum DeliveryStatus {
@@ -268,6 +314,273 @@ enum LocationReviewStatus {
 
 // ───────────────────────────── Pengguna & sesi ─────────────────────────────
 
+// ─────────────────────────── Persuratan (surat, penawaran, SK) — docs/PERSURATAN.md ───────────────────────────
+
+enum LetterSeries {
+  EKS
+  INT
+}
+
+enum LetterStatus {
+  DRAFT
+  IN_REVIEW
+  RETURNED
+  ISSUED
+  REJECTED
+  CANCELLED
+}
+
+/// Jenis surat + kebijakannya (siapa boleh menandatangani, apakah Magang boleh membuat) + templat isi awal.
+model LetterType {
+  id                String           @id @default(uuid()) @db.Uuid
+  series            LetterSeries
+  /// Kode tipe 3 digit pada nomor surat (glosarium Excel), mis. 3 → "003".
+  code              Int
+  name              String
+  description       String?
+  /// Layout bingkai renderer: SURAT (kepada/salam/penutup) atau SK (judul + diktum, tanpa penerima).
+  kind              String           @default("SURAT")
+  /// true = hanya Direktur (Super Admin) yang boleh menandatangani; false = Direktur atau tingkat jabatan di signerJobLevels.
+  directorOnly      Boolean          @default(false)
+  signerJobLevels   JobLevel[]
+  /// Pembatasan DIVISI penandatangan tingkat jabatan (Manajer/Supervisor): kosong = semua divisi. Direktur & HR tidak terikat divisi.
+  signerDivisionIds String[]         @db.Uuid
+  internAllowed     Boolean          @default(false)
+  isActive          Boolean          @default(true)
+  /// Surat Rahasia: hanya pembuat, penandatangan, Direktur (dan HR bila hrCanView); perihal tidak tampil di halaman verifikasi/notifikasi; pembukaan oleh pihak lain dicatat di audit.
+  confidential      Boolean          @default(false)
+  /// HR (role Admin/HR) boleh menjadi penandatangan jenis ini.
+  hrCanSign         Boolean          @default(false)
+  /// HR boleh melihat semua surat jenis ini.
+  hrCanView         Boolean          @default(false)
+  /// Mendukung beberapa penandatangan (berita acara): pihak internal + slot tanda tangan basah mitra luar.
+  multiSigner       Boolean          @default(false)
+  /// Jenis yang masuk corong penjualan (penawaran/ajakan kerja sama): dihitung konversi & nilai deal di dasbor.
+  funnel            Boolean          @default(false)
+  /// Hanya pengelola penugasan (HR/Direktur) yang boleh membuat draf jenis ini (mis. Surat Tugas).
+  adminCreateOnly   Boolean          @default(false)
+  /// Isi awal (JSON ProseMirror tervalidasi `validateDoc`).
+  templateBody      Json
+  defaultSalutation String?
+  defaultClosing    String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  documents         LetterDocument[]
+
+  @@unique([series, code])
+  @@map("letter_types")
+}
+
+/// Penghitung nomor urut per SERI (EKS / INT) dan tahun; kembali ke 001 di tahun baru. Dinaikkan dalam transaksi persetujuan dengan advisory lock.
+/// `lastSeq` dapat diatur awal oleh Direktur (offset register yang sudah berjalan).
+model LetterCounter {
+  series  LetterSeries
+  year    Int
+  lastSeq Int          @default(0)
+
+  @@id([series, year])
+  @@map("letter_counters")
+}
+
+/// Pengaturan persuratan (satu baris): kota, baris identitas kop, cap, ambang eskalasi.
+model LetterSettings {
+  id                Int      @id @default(1)
+  place             String   @default("Sleman")
+  idLine            String?
+  /// Kaki halaman = tiga zona teks (kiri = footerText, tengah, kanan) + gaya; token {halaman} {total} {nomor} {tanggal}. Lihat src/lib/documents/footer.ts.
+  footerEnabled     Boolean  @default(true)
+  footerText        String?
+  footerCenter      String?
+  footerRight       String?  @default("Hal. {halaman} dari {total}")
+  footerFont        String   @default("LIBERATION_SERIF")
+  footerSize        Float    @default(8.5)
+  footerBold        Boolean  @default(false)
+  footerItalic      Boolean  @default(true)
+  footerUnderline   Boolean  @default(false)
+  footerColor       String   @default("#444444")
+  /// Garis tipis di atas kaki halaman.
+  footerRule        Boolean  @default(false)
+  footerFirstPage   Boolean  @default(true)
+  footerAttachments Boolean  @default(true)
+  /// Garis di bawah kop surat (halaman pertama): bawaan ada.
+  kopRule           Boolean  @default(true)
+  stampFileId       String?  @db.Uuid
+  /// Hari kerja sejak diajukan sebelum Direktur boleh mengambil alih.
+  escalationDays    Int      @default(2)
+  /// Target revenue tahunan (Rp) untuk capaian di dasbor penjualan.
+  annualTarget      BigInt   @default(10000000000)
+  /// Daftar produk untuk penawaran (dropdown).
+  products          String[] @default(["BNSP Training of Trainers", "BNSP Tenaga Pemasaran", "BNSP Pelayanan Prima / Excellent Service", "BNSP Tata Boga / Food Production", "AI & Pemasaran Digital", "Desa Wisata & UMKM", "Manajemen SDM", "Paket In-House (campuran)", "Lainnya"])
+
+  @@map("letter_settings")
+}
+
+/// Gambar tanda tangan per akun penandatangan (PNG ternormalisasi, diunggah Direktur).
+model LetterSigner {
+  userId          String   @id @db.Uuid
+  signatureFileId String?  @db.Uuid
+  updatedAt       DateTime @updatedAt
+
+  @@map("letter_signers")
+}
+
+enum SignatoryKind {
+  INTERNAL
+  EXTERNAL
+}
+
+/// Penandatangan tambahan selain penandatangan utama (LetterDocument.signerId). INTERNAL = akun portal yang harus menandatangani (signedAt) sebelum surat dapat diterbitkan;
+/// EXTERNAL = slot kosong di PDF untuk tanda tangan basah mitra luar.
+model LetterSignatory {
+  id         String         @id @default(uuid()) @db.Uuid
+  documentId String         @db.Uuid
+  document   LetterDocument @relation(fields: [documentId], references: [id])
+  position   Int
+  kind       SignatoryKind
+  userId     String?        @db.Uuid
+  name       String?
+  title      String?
+  org        String?
+  signedAt   DateTime?
+
+  @@index([documentId, position])
+  @@map("letter_signatories")
+}
+
+/// Status komersial penawaran SETELAH surat terbit (sebelum terbit = Draf; surat batal/ditolak = Batal; keduanya diturunkan dari status surat).
+enum CommercialStatus {
+  SENT
+  FOLLOW_UP
+  NEGOTIATION
+  DEAL
+  REJECTED
+  DONE
+}
+
+enum AttachmentKind {
+  /// Disusun di editor; dirender sebagai halaman lampiran di PDF surat.
+  EDITOR
+  /// PDF buatan luar sistem yang digabung di belakang PDF surat (masuk hash surat).
+  UPLOAD_MERGED
+  /// PDF buatan luar sistem yang disimpan terpisah; hash-nya sendiri dicantumkan di halaman verifikasi.
+  UPLOAD_SEPARATE
+}
+
+/// Lampiran surat. EDITOR memakai `body`; UPLOAD_* memakai `fileId` (+ hash, ukuran, jumlah halaman). Terkunci sejak surat diajukan.
+model LetterAttachment {
+  id         String         @id @default(uuid()) @db.Uuid
+  documentId String         @db.Uuid
+  document   LetterDocument @relation(fields: [documentId], references: [id])
+  position   Int
+  kind       AttachmentKind
+  title      String
+  body       Json?
+  fileId     String?        @db.Uuid
+  fileName   String?
+  sha256     String?
+  size       Int?
+  pages      Int?
+
+  @@index([documentId, position])
+  @@map("letter_attachments")
+}
+
+model LetterDocument {
+  id        String       @id @default(uuid()) @db.Uuid
+  typeId    String       @db.Uuid
+  type      LetterType   @relation(fields: [typeId], references: [id])
+  status    LetterStatus @default(DRAFT)
+  creatorId String       @db.Uuid
+  signerId  String?      @db.Uuid
+
+  subject         String
+  recipientLines  String[]
+  recipientPlace  String?
+  attachmentCount Int?
+  attachmentUnit  String?
+  salutation      String?
+  closing         String?
+  cc              String[]
+  body            Json
+  variables       Json?
+
+  submittedAt        DateTime?
+  returnNote         String?
+  cancelNote         String?
+  rejectNote         String?
+  issueDate          DateTime?         @db.Date
+  issuedAt           DateTime?
+  series             LetterSeries
+  seqYear            Int?
+  seqNo              Int?
+  number             String?           @unique
+  /// Token acak untuk halaman verifikasi publik.
+  verifyToken        String            @unique
+  /// Surat dibuat DI LUAR portal (mis. MoU/PKS tanda tangan basah): mesin hanya memberi nomor; PDF pindaian diunggah sesudah terbit.
+  archiveOnly        Boolean           @default(false)
+  /// Jenis TUGAS (INT-002): data penugasan terstruktur (maksud, tujuan, tanggal, penerima + uang harian). Isi surat dibangkitkan dari data ini; dibekukan sejak terbit.
+  assignment         Json?
+  // ── Data komersial (corong penjualan) ── dapat diubah setelah terbit (tidak termasuk isi yang dibekukan); perubahan status tercatat di letter_events.
+  clientName         String?
+  /// ID/tautan lead di CRM (HaloAI) — hanya rujukan teks; portal tidak menyimpan data CRM.
+  clientRef          String?
+  product            String?
+  picId              String?           @db.Uuid
+  potentialValue     BigInt?
+  dealValue          BigInt?
+  commercialStatus   CommercialStatus?
+  commercialNote     String?
+  sentAt             DateTime?         @db.Date
+  followUpAt         DateTime?         @db.Date
+  lastReminderOn     DateTime?         @db.Date
+  dealEvidenceFileId String?           @db.Uuid
+  dealEvidenceName   String?
+  pdfFileId          String?           @db.Uuid
+  pdfSha256          String?
+  snapshot           Json?
+  issuedById         String?           @db.Uuid
+
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  events       LetterEvent[]
+  signatories  LetterSignatory[]
+  attachments  LetterAttachment[]
+  projectLinks LetterProjectLink[]
+
+  @@unique([series, seqYear, seqNo])
+  @@index([creatorId, status])
+  @@index([signerId, status])
+  @@map("letter_documents")
+}
+
+/// Jejak siklus dokumen (tambah-saja).
+/// Tautan penawaran Deal ↔ proyek Training (hanya rujukan; harga tidak disalin ke proyek).
+model LetterProjectLink {
+  id          String         @id @default(uuid()) @db.Uuid
+  documentId  String         @db.Uuid
+  document    LetterDocument @relation(fields: [documentId], references: [id])
+  projectId   String         @db.Uuid
+  createdById String         @db.Uuid
+  createdAt   DateTime       @default(now())
+
+  @@unique([documentId, projectId])
+  @@index([projectId])
+  @@map("letter_project_links")
+}
+
+model LetterEvent {
+  id         String         @id @default(uuid()) @db.Uuid
+  documentId String         @db.Uuid
+  document   LetterDocument @relation(fields: [documentId], references: [id])
+  actorId    String         @db.Uuid
+  action     String
+  note       String?
+  at         DateTime       @default(now())
+
+  @@index([documentId, at])
+  @@map("letter_events")
+}
+
 model User {
   id                 String    @id @default(uuid()) @db.Uuid
   email              String    @unique
@@ -304,6 +617,10 @@ model User {
   loginChallenges LoginChallenge[]
   passwordResets  PasswordResetToken[]
   deliveries      NotificationDelivery[]
+  /// Level akses modul Training & Operations (opsional; tanpa baris = tanpa level modul).
+  trainingAccess  TrainingAccess?
+
+  pushSubscriptions PushSubscription[]
 
   @@map("users")
 }
@@ -386,6 +703,141 @@ model PasswordResetToken {
 
 // ───────────────────────────── Data karyawan ─────────────────────────────
 
+/// Template checklist yang dapat diedit HR. Butir bawaan (kode) menjadi data awal saat pertama dipakai; perubahan hanya memengaruhi checklist BARU.
+/// Butir tidak dihapus (nonaktifkan). Kunci butir bawaan tetap agar sinyal otomatis tetap menempel.
+model EmployeeChecklistTemplateItem {
+  id                String        @id @default(uuid()) @db.Uuid
+  kind              ChecklistKind
+  key               String
+  groupLabel        String
+  title             String
+  hint              String?
+  required          Boolean       @default(true)
+  sortOrder         Int
+  active            Boolean       @default(true)
+  /// Penanggung jawab bawaan (akun pengguna) untuk butir ini pada checklist baru.
+  defaultAssigneeId String?       @db.Uuid
+  /// Tenggat = tanggal checklist dimulai + selisih hari ini (null = tanpa tenggat).
+  dueOffsetDays     Int?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@unique([kind, key])
+  @@map("employee_checklist_template_items")
+}
+
+/// Kunci dedupe pengingat checklist (idempoten lintas instance/jam).
+model EmployeeChecklistReminderLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  dedupeKey String   @unique
+  itemId    String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@map("employee_checklist_reminder_log")
+}
+
+/// Riwayat divisi/jabatan/status/atasan seorang karyawan. APPEND-ONLY (trigger). Kolom pada `employees` = keadaan SAAT INI;
+/// baris di sini = jejak tiap perubahan beserta tanggal mulai berlakunya. Karyawan lama tanpa riwayat mendapat baris awal saat pertama kali diubah.
+/// Satu proses masuk/berhenti seorang karyawan: daftar centang. Satu yang TERBUKA per (karyawan, jenis) — indeks unik parsial pada migrasi.
+/// Tidak dihapus; yang selesai/dibatalkan terkunci (trigger).
+model EmployeeChecklist {
+  id            String          @id @default(uuid()) @db.Uuid
+  employeeId    String          @db.Uuid
+  kind          ChecklistKind
+  status        ChecklistStatus @default(OPEN)
+  /// Target selesai (opsional); lewat target = "terlambat".
+  targetDate    DateTime?       @db.Date
+  note          String?
+  startedById   String          @db.Uuid
+  startedAt     DateTime        @default(now())
+  completedById String?         @db.Uuid
+  completedAt   DateTime?
+  cancelledById String?         @db.Uuid
+  cancelledAt   DateTime?
+  cancelReason  String?
+
+  employee Employee                @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  items    EmployeeChecklistItem[]
+
+  @@index([employeeId, kind, status])
+  @@index([status, targetDate])
+  @@map("employee_checklists")
+}
+
+model EmployeeChecklistItem {
+  id          String              @id @default(uuid()) @db.Uuid
+  checklistId String              @db.Uuid
+  /// Kunci butir dari template bawaan, atau "custom-…" untuk butir tambahan HR. Unik per checklist.
+  key         String
+  groupLabel  String
+  title       String
+  hint        String?
+  required    Boolean             @default(true)
+  sortOrder   Int
+  status      ChecklistItemStatus @default(TODO)
+  /// Wajib bila "Tidak berlaku" (alasannya); opsional untuk catatan lain.
+  note        String?
+  doneById    String?             @db.Uuid
+  /// Penanggung jawab butir (akun pengguna). Boleh menandai butirnya sendiri; null = HR.
+  assigneeId  String?             @db.Uuid
+  /// Tenggat butir (dari template: tanggal checklist dimulai + selisih hari). Dasar pengingat otomatis.
+  dueDate     DateTime?           @db.Date
+  doneAt      DateTime?
+  createdAt   DateTime            @default(now())
+
+  checklist EmployeeChecklist @relation(fields: [checklistId], references: [id], onDelete: Restrict)
+
+  @@unique([checklistId, key])
+  @@index([assigneeId, status])
+  @@map("employee_checklist_items")
+}
+
+model EmployeeOrgHistory {
+  id               String           @id @default(uuid()) @db.Uuid
+  employeeId       String           @db.Uuid
+  effectiveFrom    DateTime         @db.Date
+  divisionId       String?          @db.Uuid
+  divisionName     String?
+  position         String
+  employmentStatus EmploymentStatus
+  supervisorId     String?          @db.Uuid
+  supervisorName   String?
+  /// Tingkat jabatan pada baris ini.
+  jobLevel         JobLevel         @default(STAFF)
+  /// Apa yang berubah pada baris ini: BASELINE, DIVISION, POSITION, STATUS, SUPERVISOR, JOB_LEVEL.
+  changes          String[]
+  note             String?
+  createdById      String           @db.Uuid
+  createdAt        DateTime         @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, effectiveFrom, createdAt])
+  @@map("employee_org_history")
+}
+
+/// Penunjukan pengganti peninjau: selama rentang tanggal, `delegateId` boleh meninjau pengajuan bawahan langsung `supervisorId`.
+/// Tidak dihapus; dibatalkan dengan mengisi cancelledAt (trigger).
+model SupervisorDelegation {
+  id            String    @id @default(uuid()) @db.Uuid
+  supervisorId  String    @db.Uuid
+  delegateId    String    @db.Uuid
+  startDate     DateTime  @db.Date
+  endDate       DateTime  @db.Date
+  reason        String?
+  createdById   String    @db.Uuid
+  createdAt     DateTime  @default(now())
+  cancelledAt   DateTime?
+  cancelledById String?   @db.Uuid
+
+  supervisor Employee @relation("DelegationSupervisor", fields: [supervisorId], references: [id], onDelete: Restrict)
+  delegate   Employee @relation("DelegationDelegate", fields: [delegateId], references: [id], onDelete: Restrict)
+
+  @@index([supervisorId, startDate, endDate])
+  @@index([delegateId])
+  @@map("supervisor_delegations")
+}
+
 model Division {
   id        String   @id @default(uuid()) @db.Uuid
   name      String
@@ -422,6 +874,22 @@ model Employee {
   isActive          Boolean          @default(true)
   notes             String?
 
+  /// ATASAN LANGSUNG (kepegawaian) — berbeda dari PIC proyek Training. NULL = belum ditetapkan: pengajuan diproses HR/Super Admin seperti semula.
+  supervisorId          String?   @db.Uuid
+  /// Tanggal mulai berlaku divisi/jabatan/status saat ini. NULL = sejak tanggal mulai bekerja.
+  positionEffectiveFrom DateTime? @db.Date
+  /// Tingkat jabatan (Staf / Supervisor / Manajer). Berlaku sejak positionEffectiveFrom bersama jabatan; riwayat di employee_org_history.
+  jobLevel              JobLevel  @default(STAFF)
+
+  /// Tempat & tanggal lahir. Hanya terlihat HR, Direktur, dan karyawan itu sendiri. Tanggal lahir dipakai untuk pengingat ulang tahun H-7 ke HR dan Direktur.
+  birthPlace String?
+  birthDate  DateTime? @db.Date
+
+  /// Kontak darurat (dilengkapi saat karyawan masuk; hanya terlihat HR dan karyawan itu sendiri).
+  emergencyContactName     String?
+  emergencyContactRelation String?
+  emergencyContactPhone    String?
+
   // Atribut statutori (BPJS & PPh 21). Hanya dipakai bila perhitungan otomatis diaktifkan di Pengaturan.
   taxStatus              TaxStatus @default(TK0)
   hasNpwp                Boolean   @default(true)
@@ -442,27 +910,48 @@ model Employee {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user           User?                   @relation(fields: [userId], references: [id], onDelete: Restrict)
-  division       Division?               @relation(fields: [divisionId], references: [id], onDelete: Restrict)
-  photo          StoredFile?             @relation("EmployeePhoto", fields: [photoFileId], references: [id], onDelete: Restrict)
-  attendances    Attendance[]
-  corrections    AttendanceCorrection[]
-  leaves         LeaveRequest[]
-  balance        LeaveBalanceEntry[]
-  components     SalaryComponent[]
-  assignments    ScheduleAssignment[]
-  payrollItems   PayrollItem[]
-  payslips       Payslip[]
-  overtimes      OvertimeRequest[]
-  locationChecks LocationCheck[]
-  photos         AttendancePhoto[]
-  documents      EmployeeDocument[]
-  assignees      AssignmentAssignee[]
-  allowances     DailyAllowanceReceipt[]
+  profileRequests     EmployeeProfileRequest[]
+  user                User?                    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  division            Division?                @relation(fields: [divisionId], references: [id], onDelete: Restrict)
+  supervisor          Employee?                @relation("Supervision", fields: [supervisorId], references: [id], onDelete: SetNull)
+  reports             Employee[]               @relation("Supervision")
+  orgHistory          EmployeeOrgHistory[]
+  checklists          EmployeeChecklist[]
+  assetAssignments    AssetAssignment[]
+  finalSettlements    FinalSettlement[]
+  delegationsGiven    SupervisorDelegation[]   @relation("DelegationSupervisor")
+  delegationsReceived SupervisorDelegation[]   @relation("DelegationDelegate")
+  photo               StoredFile?              @relation("EmployeePhoto", fields: [photoFileId], references: [id], onDelete: Restrict)
+  attendances         Attendance[]
+  corrections         AttendanceCorrection[]
+  leaves              LeaveRequest[]
+  balance             LeaveBalanceEntry[]
+  components          SalaryComponent[]
+  assignments         ScheduleAssignment[]
+  payrollItems        PayrollItem[]
+  payslips            Payslip[]
+  overtimes           OvertimeRequest[]
+  locationChecks      LocationCheck[]
+  photos              AttendancePhoto[]
+  documents           EmployeeDocument[]
+  assignees           AssignmentAssignee[]
+  allowances          DailyAllowanceReceipt[]
+
+  // Training & Operations (relasi balik saja; tidak ada kolom baru pada tabel employees).
+  trainingMemberships      TrainingProjectMember[]
+  trainingTasks            TrainingTask[]
+  trainingChecklistItems   TrainingProjectChecklistItem[]
+  trainingInstructorEntry  TrainingInstructor?
+  trainingScheduleIncharge TrainingSchedule[]
+  trainingMilestones       TrainingMilestone[]
+  trainingReadinessItems   TrainingReadinessItem[]
+  trainingWorkloadTasks    TrainingWorkloadTask[]
+  trainingCapacity         TrainingStaffCapacity?
 
   @@index([divisionId])
   @@index([isActive])
   @@index([fullName])
+  @@index([supervisorId])
   @@map("employees")
 }
 
@@ -578,25 +1067,26 @@ model AttendanceCorrection {
 // ───────────────────────────── Pengajuan izin / sakit / cuti ─────────────────────────────
 
 model LeaveRequest {
-  id               String        @id @default(uuid()) @db.Uuid
-  employeeId       String        @db.Uuid
+  id               String          @id @default(uuid()) @db.Uuid
+  employeeId       String          @db.Uuid
   type             LeaveType
-  startDate        DateTime      @db.Date
-  endDate          DateTime      @db.Date
+  startDate        DateTime        @db.Date
+  endDate          DateTime        @db.Date
   reason           String
-  attachmentFileId String?       @db.Uuid
-  status           RequestStatus @default(PENDING)
+  attachmentFileId String?         @db.Uuid
+  status           RequestStatus   @default(PENDING)
   /// FULL = seluruh hari. MORNING/AFTERNOON = setengah hari (hanya untuk pengajuan satu hari).
-  dayPart          LeaveDayPart  @default(FULL)
+  dayPart          LeaveDayPart    @default(FULL)
   /// Jumlah hari kerja terjadwal yang tercakup (kelipatan 0,5) — dihitung ulang saat disetujui, lalu dibekukan.
   workingDays      Float?
-  reviewedById     String?       @db.Uuid
+  reviewedById     String?         @db.Uuid
+  reviewedAs       ReviewCapacity?
   reviewedAt       DateTime?
   reviewNote       String?
   cancelledAt      DateTime?
   cancelReason     String?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
 
   employee   Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   attachment StoredFile?         @relation("LeaveAttachment", fields: [attachmentFileId], references: [id], onDelete: Restrict)
@@ -724,6 +1214,9 @@ model PayrollItem {
   attendanceSummary Json
   /// Hash rekap harian sumber — dipakai mendeteksi koreksi absensi setelah penghitungan.
   sourceHash        String
+  /// Hash komponen gaji yang berlaku pada periode saat dihitung — dipakai mendeteksi perubahan komponen setelah penghitungan.
+  /// NULL pada item lama (dihitung sebelum kolom ini ada): tidak dinilai, agar periode lama tidak mendadak ditandai berubah.
+  componentsHash    String?
   /// Rincian BPJS (porsi karyawan & perusahaan) dan PPh 21 yang dihitung otomatis (null bila tidak aktif).
   statutory         Json?
   warnings          Json?
@@ -836,7 +1329,8 @@ model CompanySettings {
   attendancePhotoRequireLocation Boolean             @default(true)
   /// Foto absensi yang lebih tua dari ini dihapus otomatis (jejak teks cap tetap). 0 = simpan selamanya (tidak disarankan).
   attendancePhotoRetentionMonths Int                 @default(6)
-  /// Admin & Super Admin wajib mengaktifkan 2FA.
+  /// Super Admin (Direktur) dan HR wajib mengaktifkan 2FA (peran yang diwajibkan: src/lib/two-factor-policy.ts; Karyawan — manajer, staf, magang — tidak pernah diwajibkan).
+  /// Bawaan kolom false agar lingkungan uji/dev tidak terkunci; instalasi baru lewat prisma/seed.ts menyalakannya (true), dan migrasi 20261114140000 menyalakannya pada instalasi yang sudah ada.
   twoFactorRequiredForAdmins     Boolean             @default(false)
 
   // Kebijakan cuti BAWAAN (dipakai karyawan yang tidak punya kebijakan khusus; lihat kolom leave* pada Employee)
@@ -888,10 +1382,11 @@ model StoredFile {
   uploadedById String   @db.Uuid
   createdAt    DateTime @default(now())
 
-  photoOf     Employee[]         @relation("EmployeePhoto")
-  attachments LeaveRequest[]     @relation("LeaveAttachment")
-  punchPhoto  AttendancePhoto?
-  documents   EmployeeDocument[]
+  photoOf          Employee[]               @relation("EmployeePhoto")
+  attachments      LeaveRequest[]           @relation("LeaveAttachment")
+  punchPhoto       AttendancePhoto?
+  documents        EmployeeDocument[]
+  trainingDocument TrainingProjectDocument?
 
   @@index([kind])
   @@map("stored_files")
@@ -925,6 +1420,9 @@ model NotificationDelivery {
   toAddress      String
   subject        String?
   body           String
+  /// Tautan & tag untuk push yang tidak punya baris Notification (obrolan). Kosong = ikuti Notification.
+  href           String?
+  tag            String?
   status         DeliveryStatus  @default(PENDING)
   attempts       Int             @default(0)
   nextAttemptAt  DateTime        @default(now())
@@ -942,25 +1440,26 @@ model NotificationDelivery {
 
 /// Pengajuan lembur: ada alur persetujuan; hanya lembur disetujui yang dapat dibayar (mode "APPROVED").
 model OvertimeRequest {
-  id              String        @id @default(uuid()) @db.Uuid
-  employeeId      String        @db.Uuid
+  id              String          @id @default(uuid()) @db.Uuid
+  employeeId      String          @db.Uuid
   /// Tanggal kerja (tanggal mulai lembur).
-  date            DateTime      @db.Date
+  date            DateTime        @db.Date
   /// Jam mulai lembur "HH:mm" (waktu lokal).
   startTime       String
   /// Durasi yang diajukan (menit); boleh melewati tengah malam.
   minutes         Int
   reason          String
-  status          RequestStatus @default(PENDING)
+  status          RequestStatus   @default(PENDING)
   /// Menit yang disetujui (≤ diajukan; pimpinan/HR boleh menyetujui lebih sedikit).
   approvedMinutes Int?
-  reviewedById    String?       @db.Uuid
+  reviewedById    String?         @db.Uuid
+  reviewedAs      ReviewCapacity?
   reviewedAt      DateTime?
   reviewNote      String?
   cancelledAt     DateTime?
   cancelReason    String?
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
@@ -1074,34 +1573,84 @@ model EmployeeDocument {
   @@map("employee_documents")
 }
 
+// ───────────────────────────── Pengajuan perubahan data diri ─────────────────────────────
+
+/// Karyawan mengajukan perubahan data dirinya (alamat, telepon, kontak darurat, rekening, tempat/tanggal lahir); data BARU berlaku hanya setelah HR atau Direktur menyetujui.
+/// Satu pengajuan menunggu per karyawan (indeks unik parsial di migrasi). Setelah diputuskan baris terkunci oleh trigger. Nomor rekening yang diajukan SELALU terenkripsi.
+model EmployeeProfileRequest {
+  id               String        @id @default(uuid()) @db.Uuid
+  employeeId       String        @db.Uuid
+  /// Akun karyawan itu sendiri (pengajuan hanya lewat layanan mandiri).
+  requestedById    String        @db.Uuid
+  status           RequestStatus @default(PENDING)
+  /// Hanya kolom yang BERBEDA dari data saat diajukan; nilai teks (null = dikosongkan). TIDAK memuat nomor rekening (lihat bankAccountEnc).
+  changes          Json
+  /// Nilai LAMA saat diajukan untuk kolom yang sama (rekening: hanya 4 digit terakhir) — untuk tampilan dan audit.
+  before           Json
+  /// Nomor rekening BARU, dienkripsi AES-256-GCM (kunci DATA_ENCRYPTION_KEY); null = rekening tidak diubah.
+  bankAccountEnc   String?
+  bankAccountLast4 String?
+  /// Catatan/alasan dari karyawan.
+  note             String?
+  /// Yang memutuskan (HR/Direktur) atau yang membatalkan (karyawan sendiri).
+  decidedById      String?       @db.Uuid
+  decidedAt        DateTime?
+  decisionNote     String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, status])
+  @@index([status, createdAt])
+  @@map("employee_profile_requests")
+}
+
+/// Catatan pengingat SDM yang sudah dikirim (ulang tahun, dst.) — mencegah pengiriman ganda walau pekerja berjalan di banyak instance (unik per jenis + subjek + periode).
+model HrReminderLog {
+  id        Int      @id @default(autoincrement())
+  kind      String
+  subjectId String   @db.Uuid
+  /// Mis. tahun ulang tahun yang dituju ("2026").
+  periodKey String
+  createdAt DateTime @default(now())
+
+  @@unique([kind, subjectId, periodKey])
+  @@map("hr_reminder_log")
+}
+
 // ───────────────────────────── Surat Tugas & Bukti Penerimaan Uang Harian ─────────────────────────────
 
 /// Surat Tugas dari HR / Pimpinan kepada karyawan yang ditunjuk — DASAR pemberian Uang Harian. Isi (lembaga, penanda tangan, penerima
 /// tugas) dibekukan di `snapshot` saat terbit. Berdiri sendiri: tidak ada hubungannya dengan penggajian / slip gaji.
 model AssignmentLetter {
-  id            String           @id @default(uuid()) @db.Uuid
-  /// Penomoran per tahun terbit: "001/ST/XI/2026". (seqYear, seqNo) unik.
-  seqYear       Int
-  seqNo         Int
-  number        String           @unique
-  status        AssignmentStatus @default(ISSUED)
-  purpose       String
-  destination   String
-  startDate     DateTime         @db.Date
-  endDate       DateTime         @db.Date
-  details       String?
-  issueDate     DateTime         @db.Date
-  snapshot      Json
-  issuedById    String           @db.Uuid
-  issuedAt      DateTime         @default(now())
-  cancelledAt   DateTime?
-  cancelledById String?          @db.Uuid
-  cancelReason  String?
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
+  id               String           @id @default(uuid()) @db.Uuid
+  /// Surat lama: penomoran per tahun terbit "001/ST/XI/2026", (seqYear, seqNo) unik. Surat yang diterbitkan lewat Persuratan (INT-002): null — nomor dari mesin dokumen.
+  seqYear          Int?
+  seqNo            Int?
+  /// Dokumen Persuratan (INT-002) yang menerbitkan surat tugas ini; PDF resmi = PDF dokumen itu.
+  letterDocumentId String?          @unique @db.Uuid
+  number           String           @unique
+  status           AssignmentStatus @default(ISSUED)
+  purpose          String
+  destination      String
+  startDate        DateTime         @db.Date
+  endDate          DateTime         @db.Date
+  details          String?
+  issueDate        DateTime         @db.Date
+  snapshot         Json
+  issuedById       String           @db.Uuid
+  issuedAt         DateTime         @default(now())
+  cancelledAt      DateTime?
+  cancelledById    String?          @db.Uuid
+  cancelReason     String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 
-  assignees AssignmentAssignee[]
-  receipts  DailyAllowanceReceipt[]
+  assignees     AssignmentAssignee[]
+  receipts      DailyAllowanceReceipt[]
+  /// Tautan referensi ke proyek pelatihan (dimiliki modul Training & Operations; surat tugas tetap beku).
+  trainingLinks TrainingProjectAssignmentLink[]
 
   @@unique([seqYear, seqNo])
   @@index([status, startDate])
@@ -1121,9 +1670,11 @@ model AssignmentAssignee {
   total      BigInt
   createdAt  DateTime @default(now())
 
-  letter   AssignmentLetter        @relation(fields: [letterId], references: [id], onDelete: Restrict)
-  employee Employee                @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  receipts DailyAllowanceReceipt[]
+  letter          AssignmentLetter        @relation(fields: [letterId], references: [id], onDelete: Restrict)
+  employee        Employee                @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  receipts        DailyAllowanceReceipt[]
+  /// Baris penyelesaian akhir yang memuat uang harian penerima ini.
+  settlementLines FinalSettlementLine[]
 
   @@unique([letterId, employeeId])
   @@index([employeeId])
@@ -1189,4 +1740,1149 @@ model AuditLog {
   @@index([actorId])
   @@index([action])
   @@map("audit_logs")
+}
+
+// ═════════════════════════════ Training & Operations ═════════════════════════════
+//
+// Modul operasional pelatihan di dalam Trilogika Internal Portal. Prinsip (lihat docs/TRAINING-OPS.md):
+//  * Hanya tabel `training_*` baru. TIDAK ada kolom baru pada tabel HRIS; pengguna & karyawan memakai `users`/`employees` existing.
+//  * Hak akses = (role global HRIS tidak diubah) + level modul (`training_access`) + peran proyek (`training_project_members`).
+//    Jabatan (`employees.position`) hanya teks informasi dan TIDAK PERNAH dipakai untuk menentukan izin.
+//  * Audit memakai `audit_logs` existing (entityType = "TrainingProject", entityId = id proyek untuk semua kejadian dalam proyek).
+//  * Relasi `Restrict`: riwayat proyek tidak hilang karena cascade. Proyek tidak dihapus; ia diselesaikan atau dibatalkan.
+
+enum TrainingLevel {
+  /// Pemantau: melihat seluruh proyek & laporan, tanpa hak mengubah (mis. Direktur, Manajer Marketing & Relations).
+  VIEWER
+  /// Admin Program: boleh membuat proyek; mengelola proyek yang ia ikuti sesuai peran proyeknya.
+  ADMIN_PROGRAM
+  /// Koordinator Program: mengelola seluruh proyek, tim, tugas, program, template, penutupan. Ditunjuk manual oleh Direktur.
+  COORDINATOR
+}
+
+enum TrainingActivityKind {
+  REGULAR
+  CERTIFICATION
+  IN_HOUSE
+  OTHER
+}
+
+enum TrainingDeliveryMode {
+  ONSITE
+  ONLINE
+  HYBRID
+}
+
+enum TrainingProjectStatus {
+  DRAFT
+  PREPARATION
+  RUNNING
+  COMPLETED
+  CANCELLED
+}
+
+enum TrainingProjectRole {
+  PROJECT_MANAGER
+  ADMIN_PROGRAM
+  PARTICIPANT_OWNER
+  MATERIAL_OWNER
+  DOCUMENTATION_OWNER
+  STAFF
+}
+
+enum TrainingTaskStatus {
+  TODO
+  IN_PROGRESS
+  /// Hanya untuk tugas yang `requiresReview`: menunggu diperiksa orang yang berwenang (bukan penanggung jawabnya).
+  IN_REVIEW
+  DONE
+  CANCELLED
+}
+
+enum TrainingTaskPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum TrainingChecklistPhase {
+  PREPARATION
+  EXECUTION
+  CLOSING
+}
+
+/// Cara item checklist WAJIB dilonggarkan: dijadikan tidak wajib, atau dihapus.
+enum TrainingChecklistRelaxKind {
+  DEMOTED
+  DELETED
+}
+
+enum TrainingScheduleStatus {
+  PLANNED
+  CONFIRMED
+  DONE
+  CANCELLED
+}
+
+enum TrainingParticipantStatus {
+  REGISTERED
+  INCOMPLETE_DOCS
+  READY
+  ATTENDING
+  COMPLETED
+  CANCELLED
+}
+
+enum TrainingInstructorKind {
+  INSTRUCTOR
+  ASSESSOR
+  SPEAKER
+  FACILITATOR
+}
+
+enum TrainingConfirmation {
+  PENDING
+  CONFIRMED
+  DECLINED
+}
+
+enum TrainingDocCategory {
+  PROPOSAL
+  INVITATION
+  MATERIAL
+  ATTENDANCE
+  PARTICIPANT_DOC
+  DOCUMENTATION
+  FINAL_REPORT
+  OTHER
+}
+
+enum TrainingExternalSystem {
+  WEBSITE
+  HALOAI
+  FINANCE
+}
+
+/// Level modul per akun. Tanpa baris = tidak ada level (akun tetap dapat melihat proyek tempat ia menjadi anggota).
+model TrainingAccess {
+  id          String        @id @default(uuid()) @db.Uuid
+  userId      String        @unique @db.Uuid
+  level       TrainingLevel
+  note        String?
+  grantedById String        @db.Uuid
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@map("training_access")
+}
+
+/// Master program: jenis pelatihan yang dapat dilaksanakan berkali-kali (batch).
+model TrainingProgram {
+  id          String               @id @default(uuid()) @db.Uuid
+  name        String
+  kind        TrainingActivityKind @default(REGULAR)
+  description String?
+  isActive    Boolean              @default(true)
+  createdById String               @db.Uuid
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  projects TrainingProject[]
+
+  @@map("training_programs")
+}
+
+/// Satu pelaksanaan/batch pelatihan. Kode "TRN-2026-0001": (seqYear, seqNo) unik, dibuat di bawah advisory lock.
+model TrainingProject {
+  id                    String                @id @default(uuid()) @db.Uuid
+  seqYear               Int
+  seqNo                 Int
+  code                  String                @unique
+  name                  String
+  programId             String?               @db.Uuid
+  kind                  TrainingActivityKind  @default(REGULAR)
+  clientName            String?
+  deliveryMode          TrainingDeliveryMode  @default(ONSITE)
+  /// Alamat/kota (tatap muka) atau nama platform (daring). Bukan kredensial.
+  location              String?
+  startDate             DateTime?             @db.Date
+  endDate               DateTime?             @db.Date
+  status                TrainingProjectStatus @default(DRAFT)
+  description           String?
+  notes                 String?
+  /// Nama template checklist yang dipakai saat dibuat (catatan saja; item checklist disalin menjadi milik proyek).
+  checklistTemplateName String?
+
+  // Pemantauan (indikator Ketepatan Waktu, Kesiapan, Beban Tim). Tanggal H = startDate; hari terakhir = endDate.
+  /// Reguler (B2C) atau Kerjasama (B2B/B2G): menentukan template milestone & bobot kesiapan.
+  track                 TrainingTrack @default(REGULAR)
+  /// Reguler: peserta minimum. Kerjasama: jumlah peserta di kontrak. Dipakai sebagai "peserta acuan".
+  participantsMin       Int?
+  participantsMax       Int?
+  /// Memakai skema BNSP? Bila tidak, milestone/item sertifikasi dianggap Tidak berlaku dan komponen Sertifikasi dikeluarkan dari IKP.
+  bnsp                  Boolean       @default(false)
+  /// Tanggal permintaan klien masuk (T), untuk program kerjasama sebelum tanggal H pasti.
+  requestDate           DateTime?     @db.Date
+  /// Tutup pendaftaran (bawaan H-3 bila kosong), untuk proyeksi peserta program reguler.
+  registrationCloseDate DateTime?     @db.Date
+  /// Saat template pemantauan (milestone, item kesiapan, jam kerja) diterapkan; kosong = belum.
+  indicatorsAppliedAt   DateTime?
+
+  // Penutupan / pembatalan (dikunci oleh CHECK konsistensi status).
+  closedAt              DateTime?
+  closedById            String?   @db.Uuid
+  /// Catatan hasil pelaksanaan.
+  closureSummary        String?
+  /// Permasalahan & tindak lanjut.
+  closureFollowUp       String?
+  /// Terisi bila proyek ditutup padahal ada checklist wajib belum selesai (pengecualian beralasan oleh Koordinator Program).
+  closureOverrideReason String?
+  cancelledAt           DateTime?
+  cancelledById         String?   @db.Uuid
+  cancelReason          String?
+
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  program              TrainingProgram?                @relation(fields: [programId], references: [id], onDelete: Restrict)
+  members              TrainingProjectMember[]
+  tasks                TrainingTask[]
+  checklist            TrainingProjectChecklistItem[]
+  checklistRelaxations TrainingChecklistRelaxation[]
+  schedules            TrainingSchedule[]
+  participants         TrainingParticipant[]
+  instructors          TrainingProjectInstructor[]
+  documents            TrainingProjectDocument[]
+  externalRefs         TrainingExternalRef[]
+  assignmentLinks      TrainingProjectAssignmentLink[]
+  milestones           TrainingMilestone[]
+  readinessItems       TrainingReadinessItem[]
+  workloadTasks        TrainingWorkloadTask[]
+  statusSnapshots      TrainingStatusSnapshot[]
+  recoveryNotes        TrainingRecoveryNote[]
+
+  @@unique([seqYear, seqNo])
+  @@index([status, startDate])
+  @@index([programId])
+  @@index([startDate])
+  @@map("training_projects")
+}
+
+/// Penugasan karyawan pada proyek. Peran proyek TIDAK mengubah role global HRIS. Mengakhiri penugasan = `endedAt`.
+/// Indeks unik parsial (migrasi): satu penugasan AKTIF per (proyek, karyawan) dan satu PROJECT_MANAGER aktif per proyek.
+model TrainingProjectMember {
+  id          String              @id @default(uuid()) @db.Uuid
+  projectId   String              @db.Uuid
+  employeeId  String              @db.Uuid
+  role        TrainingProjectRole
+  note        String?
+  startedAt   DateTime            @default(now())
+  endedAt     DateTime?
+  endedById   String?             @db.Uuid
+  createdById String              @db.Uuid
+  createdAt   DateTime            @default(now())
+
+  project  TrainingProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  employee Employee        @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([projectId])
+  @@index([employeeId, endedAt])
+  @@map("training_project_members")
+}
+
+model TrainingTask {
+  id                 String               @id @default(uuid()) @db.Uuid
+  projectId          String               @db.Uuid
+  title              String
+  description        String?
+  assigneeId         String?              @db.Uuid
+  /// Tanggal jatuh tempo (tanggal kalender WIB). Terlambat = belum selesai dan jatuh tempo < hari ini (WIB).
+  dueDate            DateTime?            @db.Date
+  priority           TrainingTaskPriority @default(NORMAL)
+  status             TrainingTaskStatus   @default(TODO)
+  /// true: penanggung jawab hanya dapat mengirim ke "Menunggu pemeriksaan"; orang berwenang lain yang menyelesaikan.
+  requiresReview     Boolean              @default(false)
+  /// true: tugas terbuka yang SENGAJA dilanjutkan setelah proyek ditutup (diputuskan Koordinator Program saat penutupan; punya penanggung jawab & tenggat).
+  /// Hanya bermakna selama proyek berstatus Selesai: tugas ini tetap dapat dikerjakan dan tetap terhitung di Tugas Saya/dasbor/pengingat, sedangkan
+  /// tugas lain pada proyek final dikunci dan tidak dihitung. Dikosongkan saat proyek dibuka kembali.
+  isFollowUp         Boolean              @default(false)
+  completedAt        DateTime?
+  completedById      String?              @db.Uuid
+  /// Pemisahan peran pada tugas wajib periksa — TIGA identitas disimpan terpisah:
+  ///   pelaksana  = `assigneeAtSubmitId` (penanggung jawab saat hasil dikirim; salinan, tidak ikut berubah bila penanggung jawab dialihkan/dikosongkan),
+  ///   pengirim   = `submittedById` (akun yang menekan "Kirim ke pemeriksaan") + `submittedAt`,
+  ///   pemeriksa  = `reviewedById` (akun yang menyetujui/menyelesaikan) + `reviewedAt`.
+  /// Pemeriksa tidak boleh sama dengan pengirim, pelaksana saat dikirim, maupun penanggung jawab saat ini (service + trigger database).
+  /// Siklus pemeriksaan dikosongkan saat tugas ditarik/dikembalikan/dibuka kembali; riwayatnya ada di audit.
+  submittedById      String?              @db.Uuid
+  submittedAt        DateTime?
+  assigneeAtSubmitId String?              @db.Uuid
+  reviewedById       String?              @db.Uuid
+  reviewedAt         DateTime?
+  createdById        String               @db.Uuid
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  project  TrainingProject       @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  assignee Employee?             @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+  comments TrainingTaskComment[]
+
+  @@index([projectId, status])
+  @@index([assigneeId, status])
+  @@index([dueDate])
+  @@map("training_tasks")
+}
+
+/// Komentar tugas — append-only (trigger).
+model TrainingTaskComment {
+  id        String   @id @default(uuid()) @db.Uuid
+  taskId    String   @db.Uuid
+  authorId  String   @db.Uuid
+  body      String
+  createdAt DateTime @default(now())
+
+  task TrainingTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, createdAt])
+  @@map("training_task_comments")
+}
+
+model TrainingChecklistTemplate {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  items TrainingChecklistTemplateItem[]
+
+  @@map("training_checklist_templates")
+}
+
+model TrainingChecklistTemplateItem {
+  id         String                 @id @default(uuid()) @db.Uuid
+  templateId String                 @db.Uuid
+  phase      TrainingChecklistPhase
+  title      String
+  isRequired Boolean                @default(false)
+  sortOrder  Int                    @default(0)
+
+  template TrainingChecklistTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+
+  @@index([templateId, phase, sortOrder])
+  @@map("training_checklist_template_items")
+}
+
+/// Item checklist MILIK PROYEK (disalin dari template saat diterapkan; perubahan template tidak mengubahnya).
+/// Checklist dan tugas sengaja terpisah: progres kesiapan = item checklist saja, sehingga satu pekerjaan tidak terhitung dua kali.
+model TrainingProjectChecklistItem {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  projectId          String                 @db.Uuid
+  phase              TrainingChecklistPhase
+  title              String
+  isRequired         Boolean                @default(false)
+  sortOrder          Int                    @default(0)
+  assigneeId         String?                @db.Uuid
+  isDone             Boolean                @default(false)
+  doneAt             DateTime?
+  doneById           String?                @db.Uuid
+  note               String?
+  sourceTemplateName String?
+  createdById        String                 @db.Uuid
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  project  TrainingProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  assignee Employee?       @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+
+  @@index([projectId, phase, sortOrder])
+  @@index([assigneeId, isDone])
+  @@map("training_project_checklist_items")
+}
+
+/// Pelonggaran item checklist WAJIB (dijadikan tidak wajib / dihapus), lengkap dengan alasan. Tampil pada ringkasan penutupan dan harus DIAKUI Koordinator
+/// Program saat menutup proyek; satu baris per item (dihapus bila item dijadikan wajib lagi). `itemId` sengaja tanpa FK agar item yang dihapus tetap tercatat.
+model TrainingChecklistRelaxation {
+  id               String                     @id @default(uuid()) @db.Uuid
+  projectId        String                     @db.Uuid
+  itemId           String                     @unique @db.Uuid
+  itemTitle        String
+  phase            TrainingChecklistPhase
+  kind             TrainingChecklistRelaxKind
+  reason           String
+  actorId          String                     @db.Uuid
+  createdAt        DateTime                   @default(now())
+  acknowledgedAt   DateTime?
+  acknowledgedById String?                    @db.Uuid
+
+  project TrainingProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@index([projectId])
+  @@map("training_checklist_relaxations")
+}
+
+/// Direktori instruktur/asesor/narasumber/fasilitator. Karyawan internal ditautkan lewat `employeeId` (tanpa akun baru);
+/// pihak eksternal cukup kontak operasional.
+model TrainingInstructor {
+  id           String                 @id @default(uuid()) @db.Uuid
+  name         String
+  kind         TrainingInstructorKind @default(INSTRUCTOR)
+  employeeId   String?                @unique @db.Uuid
+  organization String?
+  expertise    String?
+  phone        String?
+  email        String?
+  isActive     Boolean                @default(true)
+  createdById  String                 @db.Uuid
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  employee    Employee?                   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  assignments TrainingProjectInstructor[]
+
+  @@index([name])
+  @@map("training_instructors")
+}
+
+model TrainingProjectInstructor {
+  id           String                 @id @default(uuid()) @db.Uuid
+  projectId    String                 @db.Uuid
+  instructorId String                 @db.Uuid
+  kind         TrainingInstructorKind
+  confirmation TrainingConfirmation   @default(PENDING)
+  note         String?
+  createdById  String                 @db.Uuid
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  project    TrainingProject    @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  instructor TrainingInstructor @relation(fields: [instructorId], references: [id], onDelete: Restrict)
+  schedules  TrainingSchedule[]
+
+  @@unique([projectId, instructorId])
+  @@index([instructorId])
+  @@map("training_project_instructors")
+}
+
+/// Jadwal kegiatan. Waktu disimpan sebagai instan (UTC) dan ditampilkan dalam APP_TIMEZONE (Asia/Jakarta).
+model TrainingSchedule {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  projectId           String                 @db.Uuid
+  title               String
+  startAt             DateTime
+  endAt               DateTime
+  location            String?
+  /// Label ruangan (dibandingkan tanpa membedakan huruf besar/kecil untuk peringatan bentrok).
+  room                String?
+  inchargeId          String?                @db.Uuid
+  projectInstructorId String?                @db.Uuid
+  status              TrainingScheduleStatus @default(PLANNED)
+  note                String?
+  createdById         String                 @db.Uuid
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+
+  project           TrainingProject            @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  incharge          Employee?                  @relation(fields: [inchargeId], references: [id], onDelete: Restrict)
+  projectInstructor TrainingProjectInstructor? @relation(fields: [projectInstructorId], references: [id], onDelete: Restrict)
+
+  @@index([projectId, startAt])
+  @@index([startAt])
+  @@map("training_schedules")
+}
+
+/// Peserta (data operasional lokal, input manual). Status peserta ≠ status pembayaran ≠ status kompetensi: sengaja
+/// TIDAK ada kolom pembayaran/kompetensi di sini dan tidak ada perubahan status otomatis dari sistem lain.
+model TrainingParticipant {
+  id           String                    @id @default(uuid()) @db.Uuid
+  projectId    String                    @db.Uuid
+  fullName     String
+  organization String?
+  phone        String?
+  email        String?
+  status       TrainingParticipantStatus @default(REGISTERED)
+  note         String?
+  /// "MANUAL" = dimasukkan manual (referensi lokal). Nilai lain dicadangkan untuk integrasi masa depan yang sudah diuji.
+  source       String                    @default("MANUAL")
+  /// Terkonfirmasi (reguler: pembayaran sudah diverifikasi lewat Form Konfirmasi Pembayaran; kerjasama: nama diterima dari klien).
+  /// Diisi MANUAL oleh pengelola peserta; bukan status pembayaran dari sistem lain dan tidak diubah otomatis.
+  confirmedAt  DateTime?                 @db.Date
+  createdById  String                    @db.Uuid
+  createdAt    DateTime                  @default(now())
+  updatedAt    DateTime                  @updatedAt
+
+  project TrainingProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@index([projectId, status])
+  @@index([fullName])
+  @@map("training_participants")
+}
+
+/// Dokumen proyek. Isi berkas di `stored_files` (privat; tidak ada URL publik). "Hapus" = sembunyikan (`deletedAt`) dan
+/// mencabut akses; baris & berkas tetap tersimpan sebagai jejak.
+model TrainingProjectDocument {
+  id           String              @id @default(uuid()) @db.Uuid
+  projectId    String              @db.Uuid
+  category     TrainingDocCategory
+  title        String
+  note         String?
+  fileId       String              @unique @db.Uuid
+  uploadedById String              @db.Uuid
+  createdAt    DateTime            @default(now())
+  deletedAt    DateTime?
+  deletedById  String?             @db.Uuid
+
+  project TrainingProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  file    StoredFile      @relation(fields: [fileId], references: [id], onDelete: Restrict)
+
+  @@index([projectId, deletedAt])
+  @@map("training_project_documents")
+}
+
+/// Referensi MANUAL ke sistem lain (website, HaloAI, sistem keuangan). BUKAN integrasi: tidak ada sinkronisasi.
+/// Unik per (proyek, sistem, id eksternal) agar integrasi masa depan idempoten.
+model TrainingExternalRef {
+  id          String                 @id @default(uuid()) @db.Uuid
+  projectId   String                 @db.Uuid
+  system      TrainingExternalSystem
+  externalId  String
+  label       String?
+  createdById String                 @db.Uuid
+  createdAt   DateTime               @default(now())
+
+  project TrainingProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@unique([projectId, system, externalId])
+  @@map("training_external_refs")
+}
+
+/// Tautan referensi proyek ↔ surat tugas. Dimiliki modul ini agar tabel surat tugas (beku oleh trigger) tidak disentuh.
+/// Hanya referensi: status/persetujuan surat tugas & uang harian tetap sepenuhnya di HRIS.
+model TrainingProjectAssignmentLink {
+  id         String   @id @default(uuid()) @db.Uuid
+  projectId  String   @db.Uuid
+  letterId   String   @db.Uuid
+  linkedById String   @db.Uuid
+  createdAt  DateTime @default(now())
+
+  project TrainingProject  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  letter  AssignmentLetter @relation(fields: [letterId], references: [id], onDelete: Restrict)
+
+  @@unique([projectId, letterId])
+  @@index([letterId])
+  @@map("training_project_assignment_links")
+}
+
+// ───────────── Indikator pemantauan (Ketepatan Waktu · Kesiapan · Beban Tim) ─────────────
+// Rumus: "Indikator Pemantauan Program Pelatihan" v1.0 (4 Nov 2026). Parameter (ambang, bobot, template, jam standar) TIDAK ditulis di
+// dalam rumus: disimpan sebagai konfigurasi berversi (`training_indicator_config`) dan dapat diubah Direktur tanpa programmer.
+
+enum TrainingTrack {
+  REGULAR
+  PARTNER
+}
+
+enum TrainingAnchor {
+  /// Hari pertama pelaksanaan (H).
+  H
+  /// Hari terakhir pelaksanaan (H+n dihitung dari sini).
+  H_END
+  /// Tanggal permintaan klien masuk (T).
+  T
+  /// Relatif terhadap tenggat milestone lain (refCode).
+  MILESTONE
+  /// Tanggal diisi manual (mis. termin kontrak, jatuh tempo invoice).
+  MANUAL
+}
+
+enum TrainingReadinessComponent {
+  INSTRUCTOR
+  MATERIAL
+  LOGISTICS
+  ADMIN
+  CERTIFICATION
+}
+
+enum TrainingReadinessStatus {
+  OPEN
+  DONE
+  NOT_APPLICABLE
+}
+
+enum TrainingWorkloadStatus {
+  OPEN
+  DONE
+  CANCELLED
+}
+
+/// Milestone program (salinan template saat diterapkan). Tenggat TIDAK disimpan: dihitung dari tanggal H/T + offset, sehingga ikut bergeser
+/// bila tanggal H berubah. Milestone tidak dianggap selesai tanpa bukti (bila diwajibkan konfigurasi).
+model TrainingMilestone {
+  id            String         @id @default(uuid()) @db.Uuid
+  projectId     String         @db.Uuid
+  code          String
+  name          String
+  anchor        TrainingAnchor
+  offsetDays    Int            @default(0)
+  /// true = hari kerja (mis. T + 2 hari kerja); false = hari kalender.
+  offsetWork    Boolean        @default(false)
+  refCode       String?
+  manualDate    DateTime?      @db.Date
+  weight        Int
+  critical      Boolean        @default(false)
+  /// Hanya berlaku bila program memakai skema BNSP; bila tidak, dianggap Tidak berlaku (dihitung saat dibaca).
+  bnspOnly      Boolean        @default(false)
+  assigneeId    String?        @db.Uuid
+  roleKey       String?
+  doneAt        DateTime?      @db.Date
+  doneById      String?        @db.Uuid
+  evidence      String?
+  notApplicable Boolean        @default(false)
+  reference     String?
+  sortOrder     Int            @default(0)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  project  TrainingProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  assignee Employee?       @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+
+  @@unique([projectId, code])
+  @@index([projectId, sortOrder])
+  @@index([assigneeId])
+  @@map("training_milestones")
+}
+
+/// Item kesiapan (komponen IKP). Berbeda dari checklist umum/penutupan: terbobot per komponen, punya tenggat dan penanda kritikal.
+model TrainingReadinessItem {
+  id          String                     @id @default(uuid()) @db.Uuid
+  projectId   String                     @db.Uuid
+  component   TrainingReadinessComponent
+  name        String
+  critical    Boolean                    @default(false)
+  anchor      TrainingAnchor
+  offsetDays  Int                        @default(0)
+  offsetWork  Boolean                    @default(false)
+  refCode     String?
+  manualDate  DateTime?                  @db.Date
+  bnspOnly    Boolean                    @default(false)
+  status      TrainingReadinessStatus    @default(OPEN)
+  assigneeId  String?                    @db.Uuid
+  roleKey     String?
+  updatedById String?                    @db.Uuid
+  sortOrder   Int                        @default(0)
+  createdAt   DateTime                   @default(now())
+  updatedAt   DateTime                   @updatedAt
+
+  project  TrainingProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  assignee Employee?       @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+
+  @@index([projectId, component])
+  @@index([assigneeId])
+  @@map("training_readiness_items")
+}
+
+/// Tugas beban kerja (jam) per staf untuk satu program. Dibuat dari Tabel Jam Standar (source = TEMPLATE) atau ditambah atasan (MANUAL).
+model TrainingWorkloadTask {
+  id               String                 @id @default(uuid()) @db.Uuid
+  projectId        String                 @db.Uuid
+  employeeId       String                 @db.Uuid
+  name             String
+  hours            Float
+  startDate        DateTime               @db.Date
+  endDate          DateTime               @db.Date
+  status           TrainingWorkloadStatus @default(OPEN)
+  /// ASAL baris: "TEMPLATE" (berasal dari Tabel Jam Standar) atau "MANUAL" (dibuat manual dari awal; tidak pernah ditimpa otomatis). Tidak berubah karena diedit —
+  /// "sudah disesuaikan" disimpan terpisah di `adjusted`.
+  source           String                 @default("TEMPLATE")
+  roleKey          String?
+  /// ID TETAP baris Tabel Jam Standar asal (bukan nama/urutan/jam/pemegang jabatan): identitas "pekerjaan template yang sama" saat dihitung ulang.
+  /// Satu baris per (proyek, ID); null = dibuat manual dari awal, atau baris lama yang asalnya belum ditinjau (lihat `originReviewedAt`).
+  templateKey      String?
+  /// Baris template yang SUDAH DISESUAIKAN manual (nama/jam/tanggal diubah): dipertahankan saat dihitung ulang, tidak mengikuti template lagi sampai "Kembalikan ke template".
+  adjusted         Boolean                @default(false)
+  adjustedAt       DateTime?
+  /// Baris LAMA (sebelum ada `templateKey`) yang asalnya sudah ditinjau pengguna (ditautkan ke template atau dinyatakan berdiri sendiri).
+  originReviewedAt DateTime?
+  createdById      String?                @db.Uuid
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  project  TrainingProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  employee Employee        @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@unique([projectId, templateKey])
+  @@index([projectId, status])
+  @@index([employeeId, startDate, endDate])
+  @@map("training_workload_tasks")
+}
+
+/// Kapasitas per staf. Tanpa baris = memakai bawaan konfigurasi (jam efektif 6/hari, Senin–Jumat). Cuti diambil dari cuti disetujui di HRIS (opsional).
+model TrainingStaffCapacity {
+  employeeId  String   @id @db.Uuid
+  hoursPerDay Float?
+  workDays    Int[]    @default([1, 2, 3, 4, 5])
+  note        String?
+  updatedById String   @db.Uuid
+  updatedAt   DateTime @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@map("training_staff_capacity")
+}
+
+/// Konfigurasi indikator AKTIF (singleton id = 1). Hanya Super Admin (Direktur) yang mengubahnya; setiap perubahan = versi baru.
+model TrainingIndicatorConfig {
+  id          Int      @id @default(1)
+  version     Int
+  config      Json
+  note        String?
+  updatedById String   @db.Uuid
+  updatedAt   DateTime @updatedAt
+
+  @@map("training_indicator_config")
+}
+
+/// Riwayat seluruh versi konfigurasi — append-only (trigger): dapat ditelusuri rumus/ambang mana yang berlaku kapan.
+model TrainingIndicatorConfigVersion {
+  id          String   @id @default(uuid()) @db.Uuid
+  version     Int      @unique
+  config      Json
+  note        String?
+  changedById String   @db.Uuid
+  createdAt   DateTime @default(now())
+
+  @@map("training_indicator_config_versions")
+}
+
+// ───────────── Otomasi pemantauan: snapshot harian, pengingat, catatan pemulihan ─────────────
+
+enum TrainingRecoveryKind {
+  YELLOW_STREAK
+  RED
+  OVERDUE
+  OVERLOAD
+  OTHER
+}
+
+/// Status program per hari (satu baris per program per tanggal WIB; pekerja harian menimpa baris hari yang sama). Dasar aturan "Kuning 2 hari berturut-turut".
+model TrainingStatusSnapshot {
+  id         String   @id @default(uuid()) @db.Uuid
+  projectId  String   @db.Uuid
+  date       DateTime @db.Date
+  /// GREEN | YELLOW | RED (dijaga CHECK).
+  overall    String
+  timeliness String?
+  readiness  String?
+  load       String?
+  triggers   String[]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  project TrainingProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@unique([projectId, date])
+  @@index([date])
+  @@map("training_status_snapshots")
+}
+
+/// Catatan pengiriman pengingat/eskalasi agar tidak terkirim dua kali walau pekerja berjalan berulang (kunci unik per penerima + peristiwa).
+model TrainingReminderLog {
+  id        BigInt   @id @default(autoincrement())
+  dedupeKey String   @unique
+  kind      String
+  projectId String?  @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@index([kind, createdAt])
+  @@map("training_reminder_log")
+}
+
+/// Rencana/catatan pemulihan program (Kuning 2 hari berturut-turut, Merah, milestone terlambat, beban berlebih). Append-only.
+model TrainingRecoveryNote {
+  id          String               @id @default(uuid()) @db.Uuid
+  projectId   String               @db.Uuid
+  kind        TrainingRecoveryKind
+  body        String
+  /// Tanggal selesai baru yang dijanjikan (informasi; tenggat milestone tetap dihitung dari rumus).
+  newDate     DateTime?            @db.Date
+  createdById String               @db.Uuid
+  createdAt   DateTime             @default(now())
+
+  project TrainingProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@index([projectId, createdAt])
+  @@map("training_recovery_notes")
+}
+
+// ───────────── Portal: pesan banner beranda (broadcast Direktur) ─────────────
+
+/// Pesan pada banner beranda yang dilihat seluruh karyawan. Hanya Super Admin (Direktur) yang menulis. APPEND-ONLY: pesan terbaru yang aktif dan belum
+/// kedaluwarsa yang tampil; `active = false` = kembali ke banner bawaan. Seluruh riwayat tersimpan.
+model PortalAnnouncement {
+  id            String    @id @default(uuid()) @db.Uuid
+  /// Urutan monoton: "pesan terbaru" = seq terbesar (tidak bergantung pada cap waktu milidetik).
+  seq           BigInt    @unique @default(autoincrement())
+  title         String
+  body          String?
+  active        Boolean   @default(true)
+  /// Tanggal terakhir pesan tampil (WIB, inklusif). Kosong = sampai diganti.
+  expiresAt     DateTime? @db.Date
+  /// Jumlah akun yang juga diberi notifikasi saat pesan dikirim (0 = hanya banner).
+  notifiedCount Int       @default(0)
+  createdById   String    @db.Uuid
+  createdAt     DateTime  @default(now())
+
+  @@index([createdAt])
+  @@map("portal_announcements")
+}
+
+// ───────────── Notifikasi push desktop (Web Push) ─────────────
+
+/// Satu baris = satu peramban/perangkat desktop yang SENGAJA diaktifkan pengguna (izin peramban + klik "Aktifkan"). Alamat `endpoint` adalah
+/// URL rahasia milik push service peramban (hanya host resmi yang diterima — lihat src/lib/webpush.ts). Dihapus saat keluar/dimatikan/kedaluwarsa.
+model PushSubscription {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @db.Uuid
+  endpoint      String    @unique
+  p256dh        String
+  auth          String
+  /// Label perangkat untuk daftar "perangkat saya" (mis. "Chrome · Windows"); bukan pengenal unik.
+  label         String?
+  createdAt     DateTime  @default(now())
+  lastSuccessAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+// ─────────────────────────── Aset perusahaan (serah-terima & pengembalian) ───────────────────────────
+
+enum AssetCategory {
+  LAPTOP
+  PHONE
+  ACCESS_CARD
+  KEY
+  UNIFORM
+  VEHICLE
+  OTHER
+}
+
+enum AssetStatus {
+  AVAILABLE
+  ASSIGNED
+  LOST
+  RETIRED
+}
+
+enum AssetCondition {
+  GOOD
+  DAMAGED
+  LOST
+}
+
+/// Aset perusahaan yang dipinjamkan ke karyawan. Tidak dihapus (trigger); dinonaktifkan lewat status RETIRED (terminal).
+/// Status ASSIGNED ⇔ ada satu penugasan aktif (dijaga service + indeks unik parsial pada migrasi).
+model Asset {
+  id           String        @id @default(uuid()) @db.Uuid
+  /// Kode urut "AST-0001" (dari sequence database; tidak berubah).
+  code         String        @unique
+  name         String
+  category     AssetCategory
+  serialNo     String?
+  note         String?
+  status       AssetStatus   @default(AVAILABLE)
+  createdById  String        @db.Uuid
+  retiredAt    DateTime?
+  retiredById  String?       @db.Uuid
+  retireReason String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  assignments AssetAssignment[]
+
+  @@index([status, category])
+  @@map("assets")
+}
+
+/// Satu serah-terima aset ke karyawan. Terbuka selama returnedOn NULL (satu per aset — indeks unik parsial); setelah dikembalikan terkunci.
+model AssetAssignment {
+  id              String          @id @default(uuid()) @db.Uuid
+  assetId         String          @db.Uuid
+  employeeId      String          @db.Uuid
+  assignedOn      DateTime        @db.Date
+  assignedById    String          @db.Uuid
+  note            String?
+  returnedOn      DateTime?       @db.Date
+  returnedById    String?         @db.Uuid
+  returnCondition AssetCondition?
+  returnNote      String?
+  createdAt       DateTime        @default(now())
+
+  asset    Asset    @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, returnedOn])
+  @@index([assetId, assignedOn])
+  @@map("asset_assignments")
+}
+
+// ─────────────────────────── Penyelesaian akhir (final settlement) ───────────────────────────
+
+enum SettlementStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  PAID
+  CANCELLED
+}
+
+enum SettlementBasis {
+  WORKING_DAYS
+  CALENDAR_DAYS
+}
+
+enum SettlementLineCategory {
+  PRORATED_SALARY
+  LEAVE_PAYOUT
+  UNPAID_ALLOWANCE
+  SEVERANCE
+  SERVICE_AWARD
+  ENTITLEMENT
+  THR
+  OTHER_EARNING
+  TAX
+  BPJS
+  LOAN
+  ASSET
+  OTHER_DEDUCTION
+}
+
+enum SettlementLineSource {
+  SYSTEM
+  MANUAL
+}
+
+/// Penyelesaian hak & kewajiban saat karyawan berhenti. Sistem hanya MENGUSULKAN yang dapat dihitung dari data (gaji prorata, uang harian belum dibayar,
+/// uang cuti bila pembagi diisi); pesangon, UPMK, UPH, THR, dan pajak TIDAK dihitung sistem — HR mengisinya sebagai baris manual.
+/// Satu penyelesaian non-batal per karyawan (indeks unik parsial pada migrasi). Baris hanya berubah saat DRAFT; setelah disetujui terkunci (trigger).
+model FinalSettlement {
+  id              String           @id @default(uuid()) @db.Uuid
+  employeeId      String           @db.Uuid
+  status          SettlementStatus @default(DRAFT)
+  lastWorkDate    DateTime         @db.Date
+  basis           SettlementBasis  @default(WORKING_DAYS)
+  /// Pembagi uang cuti (hari kerja per bulan) yang ditetapkan HR; NULL = tidak ada usulan uang cuti.
+  leaveDivisor    Int?
+  note            String?
+  totalEarnings   BigInt           @default(0)
+  totalDeductions BigInt           @default(0)
+  netPayable      BigInt           @default(0)
+  preparedById    String           @db.Uuid
+  submittedById   String?          @db.Uuid
+  submittedAt     DateTime?
+  returnedNote    String?
+  approvedById    String?          @db.Uuid
+  approvedAt      DateTime?
+  approvalNote    String?
+  paidById        String?          @db.Uuid
+  paidAt          DateTime?
+  paidOn          DateTime?        @db.Date
+  payReference    String?
+  cancelledById   String?          @db.Uuid
+  cancelledAt     DateTime?
+  cancelReason    String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  employee   Employee                   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  lines      FinalSettlementLine[]
+  exclusions FinalSettlementExclusion[]
+
+  @@index([employeeId, status])
+  @@index([status, createdAt])
+  @@map("final_settlements")
+}
+
+/// Usulan sistem yang DIHAPUS HR: dikecualikan permanen dari penyelesaian itu (tidak muncul lagi saat hitung ulang). Tambah-saja.
+model FinalSettlementExclusion {
+  id           String                 @id @default(uuid()) @db.Uuid
+  settlementId String                 @db.Uuid
+  sourceKey    String
+  name         String
+  category     SettlementLineCategory
+  amount       BigInt
+  createdById  String                 @db.Uuid
+  createdAt    DateTime               @default(now())
+
+  settlement FinalSettlement @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+
+  @@unique([settlementId, sourceKey])
+  @@map("final_settlement_exclusions")
+}
+
+model FinalSettlementLine {
+  id           String                 @id @default(uuid()) @db.Uuid
+  settlementId String                 @db.Uuid
+  kind         ComponentKind
+  category     SettlementLineCategory
+  name         String
+  /// Rupiah, selalu positif; jenis (pendapatan/potongan) menentukan tandanya pada total.
+  amount       BigInt
+  /// Rumus/dasar perhitungan yang ditulis agar dapat diperiksa penyetuju.
+  formula      String?
+  source       SettlementLineSource   @default(MANUAL)
+  /// Identitas SUMBER usulan sistem (mis. `PRORATA:<id komponen gaji>`, `LEAVE_PAYOUT`, `ALLOWANCE:<id penerima tugas>`). Tetap menempel saat baris dikoreksi HR (jadi MANUAL)
+  /// agar hitung ulang tahu usulan itu sudah diganti. Indeks unik parsial (settlementId, sourceKey) menjamin SATU sumber hanya SATU baris.
+  sourceKey    String?
+  /// Penerima surat tugas yang uang hariannya dimuat baris ini (hanya baris uang harian). Dasar rekonsiliasi dengan Bukti Penerimaan Uang Harian: uang yang sudah masuk
+  /// penyelesaian akhir yang masih berlaku TIDAK boleh dibuatkan bukti terpisah (trigger + service), dan sebaliknya.
+  assigneeId   String?                @db.Uuid
+  note         String?
+  sortOrder    Int
+  createdAt    DateTime               @default(now())
+
+  settlement FinalSettlement     @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+  assignee   AssignmentAssignee? @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+
+  @@index([settlementId, sortOrder])
+  @@index([assigneeId])
+  @@map("final_settlement_lines")
+}
+
+// ─────────────────────────── Obrolan internal (live chat) ───────────────────────────
+// Rancangan: docs/OBROLAN.md. Izin TIDAK pernah bersandar pada tabel anggota: japri = dua anggota, kanal = akun aktif, utas penugasan = gerbang
+// modul asal (Surat Tugas / proyek Training) yang dihitung saat diminta. Tabel anggota hanya menyimpan belum-dibaca & preferensi.
+
+enum ChatRoomKind {
+  /// Japri 1:1 (satu per pasangan, kunci `directKey`).
+  DIRECT
+  /// Kanal publik: semua akun aktif dapat membaca & menulis.
+  CHANNEL
+  /// Utas yang terikat pada satu penugasan (Surat Tugas / proyek / tugas Training).
+  SUBJECT
+}
+
+enum ChatSubjectType {
+  ASSIGNMENT_LETTER
+  TRAINING_PROJECT
+  TRAINING_TASK
+}
+
+enum ChatNotifyMode {
+  ALL
+  MENTIONS
+  NONE
+}
+
+enum ChatMessageKind {
+  TEXT
+  SYSTEM
+}
+
+model ChatRoom {
+  id            String           @id @default(uuid()) @db.Uuid
+  kind          ChatRoomKind
+  /// Kanal saja.
+  name          String?
+  slug          String?          @unique
+  /// "uidKecil:uidBesar" → satu japri per pasangan.
+  directKey     String?          @unique
+  subjectType   ChatSubjectType?
+  subjectId     String?          @db.Uuid
+  archivedAt    DateTime?
+  /// Menahan retensi (mis. sedang ditinjau).
+  legalHold     Boolean          @default(false)
+  /// Nomor urut pesan terakhir; baris ini juga mengunci pengirim bersamaan sehingga nomor urut tanpa celah dan berurutan saat commit.
+  lastSeq       BigInt           @default(0)
+  /// Naik pada setiap perubahan ruang (pesan baru, sunting, hapus, moderasi) → bel SSE tahu kapan klien perlu menyegarkan.
+  rev           BigInt           @default(0)
+  lastMessageAt DateTime?
+  createdById   String           @db.Uuid
+  createdAt     DateTime         @default(now())
+
+  members  ChatMember[]
+  messages ChatMessage[]
+
+  @@unique([subjectType, subjectId])
+  @@index([kind])
+  @@map("chat_rooms")
+}
+
+/// Hanya untuk belum-dibaca & preferensi — BUKAN sumber izin.
+model ChatMember {
+  roomId       String         @db.Uuid
+  userId       String         @db.Uuid
+  joinedAt     DateTime       @default(now())
+  lastReadSeq  BigInt         @default(0)
+  /// Terakhir melihat ruang ini (menekan push saat sedang dibuka).
+  lastActiveAt DateTime?
+  /// Debounce push.
+  lastPushAt   DateTime?
+  notifyMode   ChatNotifyMode @default(ALL)
+  mutedUntil   DateTime?
+
+  room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
+  @@id([roomId, userId])
+  @@index([userId])
+  @@map("chat_members")
+}
+
+model ChatMessage {
+  id           String          @id @default(uuid()) @db.Uuid
+  roomId       String          @db.Uuid
+  seq          BigInt
+  senderId     String          @db.Uuid
+  kind         ChatMessageKind @default(TEXT)
+  /// ≤ 4000 karakter; NULL setelah retensi (purgedAt terisi).
+  body         String?
+  /// Idempotensi kirim ulang.
+  clientMsgId  String          @db.Uuid
+  replyToId    String?         @db.Uuid
+  /// Rujukan penugasan [{type,id}] (≤ 3); diselesaikan per pembaca.
+  refs         Json?
+  editedAt     DateTime?
+  deletedAt    DateTime?
+  deletedById  String?         @db.Uuid
+  deleteReason String?
+  purgedAt     DateTime?
+  createdAt    DateTime        @default(now())
+
+  room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
+  @@unique([roomId, seq])
+  @@unique([roomId, senderId, clientMsgId])
+  @@index([roomId, seq(sort: Desc)])
+  @@index([createdAt])
+  @@map("chat_messages")
+}
+
+model ChatMention {
+  messageId String @db.Uuid
+  userId    String @db.Uuid
+  roomId    String @db.Uuid
+  seq       BigInt
+
+  @@id([messageId, userId])
+  @@index([userId, roomId, seq])
+  @@map("chat_mentions")
+}
+
+/// Isi lama sebelum disunting — tambah-saja (trigger).
+model ChatMessageRevision {
+  id        String   @id @default(uuid()) @db.Uuid
+  messageId String   @db.Uuid
+  body      String
+  editedAt  DateTime @default(now())
+
+  @@index([messageId])
+  @@map("chat_message_revisions")
 }

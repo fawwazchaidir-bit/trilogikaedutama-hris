@@ -63,6 +63,30 @@ describe("impor karyawan (CSV/Excel)", () => {
     expect(e.phone).toBe("0811-0000-0000"); // kolom kosong tidak menimpa
   });
 
+  it("tempat & tanggal lahir: dibaca (YYYY-MM-DD dan DD/MM/YYYY); kosong tidak menimpa; tanggal salah/di masa depan = baris bermasalah", async () => {
+    const H = `${HEAD},Tempat Lahir,Tanggal Lahir`;
+    const ok = [H, "IMP-9,Rani Sembilan,,Staf,Tetap,2026-03-02,,,,Sleman,17/08/1995"].join("\n");
+    await commitEmployeeImport(fx.hr, enc(ok), "b.csv", "skip");
+    const rani = await prisma.employee.findFirstOrThrow({ where: { employeeNo: "IMP-9" } });
+    expect(rani.birthPlace).toBe("Sleman");
+    expect(rani.birthDate?.toISOString().slice(0, 10)).toBe("1995-08-17");
+    // pembaruan dengan sel kosong tidak menghapus data lahir yang sudah ada
+    const blank = [H, "IMP-9,Rani Sembilan,,Staf Senior,Tetap,2026-03-02,,,,,"].join("\n");
+    await commitEmployeeImport(fx.hr, enc(blank), "b2.csv", "update");
+    const after = await prisma.employee.findFirstOrThrow({ where: { employeeNo: "IMP-9" } });
+    expect(after.position).toBe("Staf Senior");
+    expect(after.birthPlace).toBe("Sleman");
+    expect(after.birthDate?.toISOString().slice(0, 10)).toBe("1995-08-17");
+    // file lama TANPA kolom lahir juga tidak menghapusnya
+    await commitEmployeeImport(fx.hr, enc([HEAD, "IMP-9,Rani Sembilan,,Staf Madya,Tetap,2026-03-02,,,"].join("\n")), "b3.csv", "update");
+    expect((await prisma.employee.findFirstOrThrow({ where: { employeeNo: "IMP-9" } })).birthDate?.toISOString().slice(0, 10)).toBe("1995-08-17");
+    // tanggal salah / di masa depan
+    const bad = await previewEmployeeImport(fx.hr, enc([H, "IMP-10,A,,Staf,Tetap,2026-03-02,,,,,31/02/1990", "IMP-11,B,,Staf,Tetap,2026-03-02,,,,,2999-01-01"].join("\n")), "c.csv", "skip");
+    expect(bad.counts.error).toBe(2);
+    expect(bad.rows[0]!.errors.join(" ")).toMatch(/Tanggal lahir.*tidak valid/);
+    expect(bad.rows[1]!.errors.join(" ")).toMatch(/masa depan/);
+  });
+
   it("membaca file Excel (.xlsx) termasuk sel tanggal", async () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet("Karyawan");

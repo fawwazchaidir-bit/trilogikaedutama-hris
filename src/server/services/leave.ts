@@ -6,12 +6,15 @@ import { env } from "../env";
 import { Errors } from "../errors";
 import { parseInput } from "../validate";
 import { actorCan, assertCan, requireSelf, type Actor } from "../actor";
+import { assertMayManageEmployeeData } from "../employee-guard";
 import { writeAudit } from "../audit";
 import { dateToIso, isoToDate } from "../json";
 import { countScheduledDays, type DayPart } from "@/lib/attendance";
 import { employeeLite, loadRangeContext } from "./context";
 import { getSettings } from "./settings";
-import { notifyUsers, reviewerUserIds } from "./notifications";
+import { notifyUsers } from "./notifications";
+import { assertMayReview, authorizeReview, reviewableMap, submitReviewers } from "./org";
+import { assertMayDecideRequestOf, excludeHrAccountRequests } from "../employee-guard";
 import { diffDays, rangesOverlap, todayIso } from "@/lib/time";
 import { effectiveLeavePolicy, isEntitledOn, quotaForYear, type EffectiveLeavePolicy, type LeaveDefaults } from "@/lib/leave-policy";
 import { isoDate, optionalText, requiredText, uuid } from "@/lib/validation/common";
@@ -60,6 +63,8 @@ export interface LeaveDto {
   workingDays: number | null;
   attachmentUrl: string | null;
   reviewedBy: string | null;
+  /** Dalam kapasitas apa diputuskan: SUPERVISOR | DELEGATE | ESCALATION | HR (null = belum diputuskan / data lama). */
+  reviewedAs: "SUPERVISOR" | "DELEGATE" | "ESCALATION" | "HR" | null;
   reviewedAt: string | null;
   reviewNote: string | null;
   cancelledAt: string | null;
@@ -80,7 +85,7 @@ async function toDtos(rows: Row[]): Promise<LeaveDto[]> {
     id: r.id, employeeId: r.employeeId, employeeName: r.employee.fullName, employeeNo: r.employee.employeeNo, division: r.employee.division?.name ?? null,
     type: r.type, startDate: dateToIso(r.startDate), endDate: dateToIso(r.endDate), reason: r.reason, status: r.status, dayPart: r.dayPart, workingDays: r.workingDays,
     attachmentUrl: r.attachmentFileId ? `/api/files/${r.attachmentFileId}` : null,
-    reviewedBy: r.reviewedById ? name.get(r.reviewedById) ?? null : null, reviewedAt: r.reviewedAt?.toISOString() ?? null, reviewNote: r.reviewNote,
+    reviewedBy: r.reviewedById ? name.get(r.reviewedById) ?? null : null, reviewedAs: r.reviewedAs, reviewedAt: r.reviewedAt?.toISOString() ?? null, reviewNote: r.reviewNote,
     cancelledAt: r.cancelledAt?.toISOString() ?? null, cancelReason: r.cancelReason, createdAt: r.createdAt.toISOString(),
   }));
 }
@@ -170,7 +175,7 @@ export const leavePolicySchema = z.object({
 export async function setLeavePolicy(actor: Actor, employeeId: string, raw: unknown): Promise<LeavePolicyDto> {
   assertCan(actor, "leave_policy:manage");
   const input = parseInput(leavePolicySchema, raw);
-  if (employeeId === actor.employeeId && actor.role !== "SUPER_ADMIN") throw Errors.forbidden("Anda tidak dapat mengubah kebijakan cuti Anda sendiri. Minta Super Admin untuk mengubahnya.");
+  await assertMayManageEmployeeData(prisma, actor, employeeId, "kebijakan cuti");
   const settings = await getSettings();
   const defaults = leaveDefaultsOf(settings);
   await transaction(async (tx) => {
@@ -221,9 +226,16 @@ export async function balanceOf(db: Prisma.TransactionClient | typeof prisma, em
   const sum = (k: string) => rows.find((r) => r.kind === k)?._sum.days ?? 0;
   const granted = sum("GRANT"), adjustments = sum("ADJUSTMENT"), used = sum("USAGE"), restored = sum("RESTORE");
   const balance = granted + adjustments + used + restored;
-  const pending = await db.leaveRequest.findMany({ where: { employeeId, type: "CUTI", status: "PENDING" }, select: { startDate: true, endDate: true, workingDays: true } });
-  // Cuti yang menunggu dicadangkan pada tahun tanggal mulainya (sama dengan aturan pemotongan saat disetujui, disederhanakan per pengajuan).
-  const reserved = pending.filter((p) => p.startDate.getUTCFullYear() === year).reduce((a, p) => a + (p.workingDays ?? 0), 0);
+  const pending = await db.leaveRequest.findMany({ where: { employeeId, type: "CUTI", status: "PENDING" }, select: { startDate: true, endDate: true, workingDays: true, dayPart: true } });
+  // Cuti yang menunggu dicadangkan PER TAHUN dengan pembagian hari kerja yang sama seperti saat disetujui (`workingDaysOf().byYear`), sehingga
+  // pengajuan lintas tahun tidak menumpuk seluruhnya di tahun mulai. Pengajuan dalam satu tahun tidak butuh perhitungan ulang.
+  let reserved = 0;
+  for (const p of pending) {
+    const first = p.startDate.getUTCFullYear(), last = p.endDate.getUTCFullYear();
+    if (year < first || year > last) continue;
+    if (first === last) reserved += p.workingDays ?? 0;
+    else reserved += (await workingDaysOf(employeeId, dateToIso(p.startDate), dateToIso(p.endDate), p.dayPart)).byYear.get(year) ?? 0;
+  }
   return { year, granted, adjustments, used, restored, balance, reserved, available: balance - reserved };
 }
 
@@ -257,6 +269,7 @@ const setBalanceSchema = z.object({
 export async function setBalance(actor: Actor, raw: unknown): Promise<BalanceDto> {
   assertCan(actor, "leave_balance:manage");
   const input = parseInput(setBalanceSchema, raw);
+  await assertMayManageEmployeeData(prisma, actor, input.employeeId, "saldo cuti");
   return transaction(async (tx) => {
     const emp = await tx.employee.findUnique({ where: { id: input.employeeId }, select: { fullName: true } });
     if (!emp) throw Errors.notFound("Karyawan");
@@ -300,6 +313,8 @@ export interface GrantQuotaResult {
 export async function grantAnnualQuota(actor: Actor, raw: unknown): Promise<GrantQuotaResult> {
   assertCan(actor, "leave_balance:manage");
   const { year, employeeId } = parseInput(grantSchema, raw);
+  // Pemberian MASSAL (tanpa employeeId) hanya menerapkan kebijakan tiap karyawan — tanpa nilai pilihan pelaku — sehingga tetap diizinkan; yang menyasar satu orang (diri sendiri) ditolak.
+  if (employeeId) await assertMayManageEmployeeData(prisma, actor, employeeId, "saldo cuti");
   const settings = await getSettings();
   const defaults = leaveDefaultsOf(settings);
   return transaction(async (tx) => {
@@ -389,9 +404,10 @@ export async function submitLeave(actor: Actor, raw: unknown): Promise<LeaveDto>
       action: "leave.submit", entityType: "LeaveRequest", entityId: created.id,
       summary: `${LEAVE_TYPE_LABEL[input.type]} ${formatDateRange(input.startDate, input.endDate)}${input.dayPart === "FULL" ? "" : input.dayPart === "MORNING" ? " (setengah hari pagi)" : " (setengah hari siang)"} (${formatDays(wd.total)} hari kerja) diajukan`, after: { type: input.type, startDate: input.startDate, endDate: input.endDate, dayPart: input.dayPart, workingDays: wd.total },
     });
-    await notifyUsers(tx, await reviewerUserIds(tx, actor.userId), {
+    const routing = await submitReviewers(tx, employeeId, actor.userId);
+    await notifyUsers(tx, routing.userIds, {
       type: "leave.submitted", title: `Pengajuan ${LEAVE_TYPE_LABEL[input.type].toLowerCase()} baru`,
-      body: `${emp.fullName} · ${formatDateRange(input.startDate, input.endDate)}`, href: "/pengajuan?status=PENDING",
+      body: `${emp.fullName} · ${formatDateRange(input.startDate, input.endDate)}`, href: routing.routed ? "/persetujuan-tim" : "/pengajuan?status=PENDING",
     });
     return (await toDtos([created]))[0]!;
   });
@@ -422,6 +438,17 @@ export async function listLeaves(actor: Actor, raw: unknown = {}): Promise<Paged
   return { items: await toDtos(rows), total, page, pageSize, pageCount: Math.max(Math.ceil(total / pageSize), 1) };
 }
 
+/** Pengajuan cuti/izin/sakit tim yang boleh ditinjau pelaku (atasan langsung, pengganti, eskalasi). Bukan pengganti `listLeaves` milik HR. */
+export async function listTeamLeaves(actor: Actor, raw: unknown = {}): Promise<{ items: LeaveDto[]; capacity: Record<string, string> }> {
+  const map = await reviewableMap(actor);
+  if (map.size === 0) throw Errors.forbidden();
+  const f = parseInput(leaveListSchema, raw);
+  const rows = await prisma.leaveRequest.findMany({
+    where: { employeeId: { in: [...map.keys()] }, ...(f.status ? { status: f.status } : { status: "PENDING" }) }, include, orderBy: { createdAt: "asc" }, take: 100,
+  });
+  return { items: await toDtos(rows), capacity: Object.fromEntries(map) };
+}
+
 const reviewSchema = z.object({
   decision: z.enum(["APPROVE", "REJECT"]),
   note: optionalText(300, "Catatan"),
@@ -434,13 +461,12 @@ const reviewSchema = z.object({
  * penyetujuan cuti memotong saldo per tahun (USAGE) dalam transaksi yang sama.
  */
 export async function reviewLeave(actor: Actor, id: string, raw: unknown): Promise<LeaveDto> {
-  assertCan(actor, "leave:review");
+  await assertMayReview(actor, "leave:review");
   const input = parseInput(reviewSchema, raw);
   const req0 = await prisma.leaveRequest.findUnique({ where: { id } });
   if (!req0) throw Errors.notFound("Pengajuan");
-  if (req0.employeeId === actor.employeeId && actor.role !== "SUPER_ADMIN") {
-    throw Errors.forbidden("Anda tidak dapat memproses pengajuan Anda sendiri. Minta Super Admin untuk memprosesnya.");
-  }
+  // Atasan langsung / pengganti / eskalasi, atau HR & Super Admin (izin peran). Tidak ada yang boleh memproses pengajuannya sendiri.
+  const capacity = await authorizeReview(prisma, actor, req0.employeeId, "leave:review", "leave");
   const start = dateToIso(req0.startDate), end = dateToIso(req0.endDate);
   const wd = input.decision === "APPROVE" ? await workingDaysOf(req0.employeeId, start, end, req0.dayPart) : null;
   if (wd && wd.total === 0) throw Errors.validation("Rentang pengajuan tidak lagi mencakup hari kerja terjadwal (jadwal/kalender berubah). Tolak atau minta pengajuan ulang.");
@@ -479,7 +505,7 @@ export async function reviewLeave(actor: Actor, id: string, raw: unknown): Promi
     const r = await tx.leaveRequest.updateMany({
       where: { id, status: "PENDING" },
       data: {
-        status: input.decision === "APPROVE" ? "APPROVED" : "REJECTED", reviewedById: actor.userId, reviewedAt: now, reviewNote: input.note,
+        status: input.decision === "APPROVE" ? "APPROVED" : "REJECTED", reviewedById: actor.userId, reviewedAs: capacity, reviewedAt: now, reviewNote: input.note,
         ...(wd ? { workingDays: wd.total } : {}),
       },
     });
@@ -515,6 +541,7 @@ export async function cancelLeave(actor: Actor, id: string, raw: unknown): Promi
   const isReviewer = actorCan(actor, "leave:review");
   if (!isOwner && !isReviewer) throw Errors.forbidden();
   if (isOwner && !isReviewer && req0.status !== "PENDING") throw Errors.forbidden("Pengajuan yang sudah diproses hanya dapat dibatalkan oleh HR.");
+  if (!isOwner) await assertMayDecideRequestOf(prisma, actor, req0.employeeId);   // pengajuan akun HR: hanya Direktur yang membatalkan milik orang lain
   if (req0.status === "APPROVED" && !input.reason) throw Errors.validation("Alasan pembatalan wajib diisi untuk pengajuan yang sudah disetujui.", { reason: "Wajib diisi" });
 
   return transaction(async (tx) => {
@@ -549,6 +576,6 @@ export async function cancelLeave(actor: Actor, id: string, raw: unknown): Promi
 }
 
 /** Jumlah pengajuan menunggu (badge menu / dashboard). */
-export async function pendingLeaveCount(): Promise<number> {
-  return prisma.leaveRequest.count({ where: { status: "PENDING" } });
+export async function pendingLeaveCount(actor: Actor): Promise<number> {
+  return prisma.leaveRequest.count({ where: { status: "PENDING", ...excludeHrAccountRequests(actor) } });
 }

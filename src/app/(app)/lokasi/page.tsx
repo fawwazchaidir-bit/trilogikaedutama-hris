@@ -1,3 +1,5 @@
+import { prisma } from "@/server/db";
+import { requestLockedEmployeeIds } from "@/server/employee-guard";
 import type { Metadata } from "next";
 import { requirePagePermission } from "@/server/auth/current";
 import { listLocationChecks } from "@/server/services/location";
@@ -23,7 +25,7 @@ export default async function LocationReviewPage({ searchParams }: { searchParam
         <FilterField label="Status tinjauan"><select name="status" defaultValue={sp.status ?? "OPEN"} className={filterInput}><option value="OPEN">Perlu ditinjau</option><option value="CLEARED">Dinyatakan wajar</option><option value="CONFIRMED">Indikasi manipulasi</option><option value="ALL">Semua yang pernah ditinjau</option></select></FilterField>
       </FilterBar>
       <Card>
-        <LocationReviewTable items={res.items} canReview />
+        <LocationReviewTable items={res.items} canReview lockedEmployeeIds={[...await requestLockedEmployeeIds(prisma, user, res.items.map((i) => i.employeeId))]} />
         <Pagination page={res.page} pageCount={res.pageCount} total={res.total} hrefFor={(p) => `/lokasi${buildQuery({ ...filters, page: p })}`} />
       </Card>
     </div>

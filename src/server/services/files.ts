@@ -1,12 +1,14 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { prisma } from "../db";
-import { env } from "../env";
+import { env, lettersEnabled, trainingEnabled } from "../env";
+import { canReadLetterPdf } from "./letters/access";
+import { canReadTrainingFile } from "./training/document-access";
 import { Errors } from "../errors";
 import { writeAudit } from "../audit";
 import { actorCan, type Actor } from "../actor";
 
-export type FileKind = "LOGO" | "EMPLOYEE_PHOTO" | "LEAVE_ATTACHMENT" | "ATTENDANCE_PHOTO" | "SIGNATURE" | "DOCUMENT";
+export type FileKind = "LOGO" | "EMPLOYEE_PHOTO" | "LEAVE_ATTACHMENT" | "ATTENDANCE_PHOTO" | "SIGNATURE" | "DOCUMENT" | "TRAINING_DOCUMENT" | "LETTER_PDF" | "LETTER_SIGNATURE" | "LETTER_ATTACHMENT" | "LETTER_EVIDENCE";
 
 /** Tipe yang diizinkan, diverifikasi dari MAGIC BYTES (bukan dari ekstensi / Content-Type kiriman klien). SVG sengaja ditolak (risiko XSS). */
 const SIGNATURES: { mime: string; ext: string; test: (b: Uint8Array) => boolean }[] = [
@@ -25,6 +27,16 @@ const ALLOWED: Record<FileKind, string[]> = {
   SIGNATURE: ["image/png"],
   // Kontrak kerja bermaterai yang ditandatangani basah (hasil pindai) — hanya PDF.
   DOCUMENT: ["application/pdf"],
+  // Dokumen proyek Training & Operations: PDF/PNG/JPEG saja (tipe diverifikasi dari magic bytes). Otorisasi per proyek dilakukan service training sebelum memanggil storeFile.
+  TRAINING_DOCUMENT: ["application/pdf", "image/png", "image/jpeg"],
+  // Hanya dibuat server saat surat terbit (lihat services/letters/issue.ts); tidak pernah dari unggahan klien.
+  LETTER_PDF: ["application/pdf"],
+  // Tanda tangan pribadi penandatangan surat (PNG ternormalisasi); izin diperiksa service persuratan (pemilik akun atau Direktur).
+  LETTER_SIGNATURE: ["image/png"],
+  // Lampiran PDF surat (diunggah pembuat; izin diperiksa service persuratan).
+  LETTER_ATTACHMENT: ["application/pdf"],
+  // Bukti Deal penawaran (PO / persetujuan klien): PDF atau JPG.
+  LETTER_EVIDENCE: ["application/pdf", "image/jpeg"],
 };
 
 export function sniffMime(bytes: Uint8Array): { mime: string; ext: string } | null {
@@ -49,7 +61,9 @@ export async function storeFile(
   if (kind === "LEAVE_ATTACHMENT" && !actor.employeeId && !actorCan(actor, "leave:review")) throw Errors.forbidden();
   if (kind === "ATTENDANCE_PHOTO" && !actor.employeeId) throw Errors.forbidden();
   if (kind === "DOCUMENT" && !actorCan(actor, "document:manage")) throw Errors.forbidden();
-  const maxMb = kind === "DOCUMENT" ? env().MAX_DOCUMENT_UPLOAD_MB : env().MAX_UPLOAD_MB;
+  if ((kind === "LETTER_PDF" || kind === "LETTER_SIGNATURE" || kind === "LETTER_ATTACHMENT" || kind === "LETTER_EVIDENCE") && !lettersEnabled()) throw Errors.notFound("Halaman");
+  if (kind === "TRAINING_DOCUMENT" && !trainingEnabled()) throw Errors.notFound("Halaman");
+  const maxMb = kind === "DOCUMENT" || kind === "TRAINING_DOCUMENT" || kind === "LETTER_ATTACHMENT" || kind === "LETTER_EVIDENCE" || kind === "LETTER_PDF" ? env().MAX_DOCUMENT_UPLOAD_MB : env().MAX_UPLOAD_MB;
   const maxBytes = maxMb * 1024 * 1024;
   if (input.bytes.byteLength === 0) throw Errors.validation("File kosong.");
   if (input.bytes.byteLength > maxBytes) throw Errors.validation(`Ukuran file maksimal ${maxMb} MB.`);
@@ -79,6 +93,7 @@ export async function storeFile(
  *  - EMPLOYEE_PHOTO: admin (employee:view) atau karyawan pemilik foto itu sendiri.
  *  - LEAVE_ATTACHMENT: peninjau pengajuan (leave:view_all) atau pengunggahnya.
  *  - ATTENDANCE_PHOTO: peninjau absensi (attendance:view_all) atau karyawan pemilik foto itu; pembukaan oleh peninjau dicatat di audit.
+ *  - TRAINING_DOCUMENT: anggota/pemantau proyek yang berwenang (lihat assertCanReadTrainingFile); dokumen yang disembunyikan tidak dapat dibuka siapa pun.
  *  - DOCUMENT: pengelola dokumen (document:view_all) atau karyawan pemilik dokumen (yang belum diarsipkan); pembukaan oleh pengelola dicatat di audit.
  * Karyawan TIDAK dapat membuka berkas milik karyawan lain.
  */
@@ -103,6 +118,11 @@ export async function readFileForActor(actor: Actor, id: string) {
     ok = own || actorCan(actor, "attendance:view_all");
     if (ok && !own) await writeAudit(prisma, actor, { action: "file.view", entityType: "StoredFile", entityId: id, summary: "Foto absensi dibuka" });
   }
+  if (file.kind === "TRAINING_DOCUMENT") {
+    ok = await canReadTrainingFile(actor, id);
+  }
+  if (file.kind === "LETTER_PDF" || file.kind === "LETTER_ATTACHMENT" || file.kind === "LETTER_EVIDENCE") ok = await canReadLetterPdf(actor, id);
+  if (file.kind === "LETTER_SIGNATURE") ok = actor.role === "SUPER_ADMIN" || (await prisma.letterSigner.count({ where: { userId: actor.userId, signatureFileId: id } })) > 0;
   if (file.kind === "DOCUMENT") {
     const own = actor.employeeId ? (await prisma.employeeDocument.count({ where: { fileId: id, employeeId: actor.employeeId, archivedAt: null } })) > 0 : false;
     ok = own || actorCan(actor, "document:view_all");

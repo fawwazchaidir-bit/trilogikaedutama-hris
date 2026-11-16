@@ -17,7 +17,7 @@ const DECISION_TONE = { ACCEPTED: "green", FLAGGED: "amber", BLOCKED: "red" } as
 const DECISION_LABEL = { ACCEPTED: "Diterima", FLAGGED: "Ditandai (diterima)", BLOCKED: "Ditolak" } as const;
 const REVIEW_LABEL = { OPEN: "Perlu ditinjau", CLEARED: "Dinyatakan wajar", CONFIRMED: "Indikasi manipulasi" } as const;
 
-export function LocationReviewTable({ items, canReview }: { items: LocationCheckDto[]; canReview: boolean }) {
+export function LocationReviewTable({ items, canReview, lockedEmployeeIds = [] }: { items: LocationCheckDto[]; canReview: boolean; lockedEmployeeIds?: string[] }) {
   const router = useRouter();
   const toast = useToast();
   const [action, setAction] = useState<{ kind: "CLEARED" | "CONFIRMED"; item: LocationCheckDto } | null>(null);
@@ -55,7 +55,8 @@ export function LocationReviewTable({ items, canReview }: { items: LocationCheck
               <Td><Badge tone={DECISION_TONE[c.decision]}>{DECISION_LABEL[c.decision]}</Badge></Td>
               <Td>{c.reviewStatus ? <Badge tone={c.reviewStatus === "OPEN" ? "amber" : c.reviewStatus === "CONFIRMED" ? "red" : "green"}>{REVIEW_LABEL[c.reviewStatus]}</Badge> : "—"}
                 {c.reviewedBy && <span className="mt-1 block text-xs text-muted">{c.reviewedBy}, {formatDateTime(c.reviewedAt)}{c.reviewNote ? ` · ${c.reviewNote}` : ""}</span>}</Td>
-              {canReview && <Td align="right">{c.reviewStatus === "OPEN" && <div className="flex justify-end gap-2">
+              {canReview && <Td align="right">{c.reviewStatus === "OPEN" && lockedEmployeeIds.includes(c.employeeId) && <span className="text-xs text-muted">Hanya Direktur</span>}
+                {c.reviewStatus === "OPEN" && !lockedEmployeeIds.includes(c.employeeId) && <div className="flex justify-end gap-2">
                 <Button size="sm" onClick={() => setAction({ kind: "CLEARED", item: c })} aria-label={`Nyatakan wajar ${c.employeeName}`}>Wajar</Button>
                 <Button size="sm" variant="danger" onClick={() => setAction({ kind: "CONFIRMED", item: c })} aria-label={`Tandai manipulasi ${c.employeeName}`}>Indikasi manipulasi</Button></div>}</Td>}
             </tr>

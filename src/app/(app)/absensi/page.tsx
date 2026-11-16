@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { requirePagePermission } from "@/server/auth/current";
 import { actorCan } from "@/server/actor";
+import { employeeDataBlock } from "@/lib/permissions";
+import { accountRolesOf } from "@/server/employee-guard";
+import { prisma } from "@/server/db";
 import { getRecap } from "@/server/services/recap";
 import { listCorrections } from "@/server/services/attendance";
 import { listDivisions } from "@/server/services/employees";
@@ -35,6 +38,8 @@ export default async function AttendanceMonitorPage({ searchParams }: { searchPa
     listCorrections(user, { date, limit: 20 }),
   ]);
   const canCorrect = actorCan(user, "attendance:correct");
+  // Kustodi data akun HR/Direktur: koreksi untuk diri sendiri atau karyawan ber-akun HR/Direktur hanya oleh Direktur.
+  const roleByEmployee = canCorrect && user.role !== "SUPER_ADMIN" ? await accountRolesOf(prisma, recap.page.items.map((r) => r.employeeId)) : new Map<string, never>();
   const s = recap.summary;
   return (
     <div>
@@ -65,7 +70,9 @@ export default async function AttendanceMonitorPage({ searchParams }: { searchPa
                   <Td className="tabular">{d.checkInTime ? dotTime(d.checkInTime) : "—"}</Td><Td className="tabular">{d.checkOutTime ? dotTime(d.checkOutTime) : "—"}</Td>
                   <Td align="right">{d.lateMinutes ? `${d.lateMinutes} mnt` : "—"}</Td><Td>{d.workedMinutes ? formatDuration(d.workedMinutes) : "—"}</Td>
                   <Td><DayStatusBadge status={d.status} missingCheckout={d.missingCheckout} />{d.offReason && !d.scheduled && <span className="ml-1 text-xs text-muted">{d.offReason}</span>}</Td>
-                  {canCorrect && <Td align="right">{d.status !== "DI_LUAR_MASA_KERJA" && <CorrectionButton target={{ employeeId: r.employeeId, name: r.name, employeeNo: r.employeeNo, date, checkIn: d.checkInTime, checkOut: d.checkOutTime, hasRecord: !!d.checkInAt }} />}</Td>}
+                  {canCorrect && <Td align="right">{d.status !== "DI_LUAR_MASA_KERJA" && (employeeDataBlock(user.role, user.employeeId, { employeeId: r.employeeId, accountRole: roleByEmployee.get(r.employeeId) ?? null })
+                    ? <span data-testid="correction-self-blocked" className="text-xs text-muted" title="Data absensi Anda sendiri, serta karyawan ber-akun Admin/HR atau Direktur, hanya dapat dikoreksi oleh Direktur (Super Admin).">Hanya Direktur</span>
+                    : <CorrectionButton target={{ employeeId: r.employeeId, name: r.name, employeeNo: r.employeeNo, date, checkIn: d.checkInTime, checkOut: d.checkOutTime, hasRecord: !!d.checkInAt }} />)}</Td>}
                 </tr>
               );
             })}</tbody>

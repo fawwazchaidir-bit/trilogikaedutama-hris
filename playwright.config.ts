@@ -1,5 +1,7 @@
 import "dotenv/config";
 import { defineConfig } from "@playwright/test";
+import { generateVapidKeys } from "./src/lib/webpush";
+const VAPID = generateVapidKeys();
 
 const PORT = Number(process.env.E2E_PORT ?? 3101);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -39,6 +41,14 @@ export default defineConfig({
     env: {
       DATABASE_URL: TEST_DB, APP_URL: BASE, NODE_ENV: "production", APP_TIMEZONE: "Asia/Jakarta", TRUST_PROXY: "false",
       DATA_ENCRYPTION_KEY: process.env.DATA_ENCRYPTION_KEY ?? "",
+      // Modul Training & Operations default MATI di aplikasi; E2E menyalakannya secara eksplisit (tidak bergantung pada .env lokal).
+      TRAINING_MODULE_ENABLED: "true",
+      // Obrolan internal juga default MATI; E2E menyalakannya (pekerja dimatikan agar deterministik).
+      CHAT_MODULE_ENABLED: "true", CHAT_WORKER: "false", LETTERS_MODULE_ENABLED: "true", LETTERS_WORKER: "false",
+      // Pekerja harian dimatikan agar tes deterministik. CRON_SECRET sengaja TIDAK diset: sweep API memastikan pemicu internal menjawab 404 tanpa rahasia.
+      TRAINING_WORKER: "false", CHECKLIST_REMINDER_WORKER: "false",
+      // Kunci VAPID SEMENTARA untuk server uji (dibuat ulang tiap menjalankan Playwright; tidak disimpan di mana pun).
+      WEB_PUSH_PUBLIC_KEY: VAPID.publicKey, WEB_PUSH_PRIVATE_KEY: VAPID.privateKey, WEB_PUSH_SUBJECT: "mailto:e2e@trilogika.test",
     },
   },
 });

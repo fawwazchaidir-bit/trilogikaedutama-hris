@@ -7,9 +7,15 @@ import type { Role } from "@/lib/permissions";
 import { invalidateSecurityPolicyCache } from "@/server/auth/session";
 
 const TABLES = [
+  "letter_events", "letter_documents", "letter_types", "letter_counters", "letter_signers", "letter_settings",
+  "chat_message_revisions", "chat_mentions", "chat_messages", "chat_members", "chat_rooms",
+  // Training & Operations (tabel baru; CASCADE tetap menjangkau sisanya, tetapi program/template berdiri sendiri sehingga disebut eksplisit).
+  "final_settlement_exclusions", "final_settlement_lines", "final_settlements", "asset_assignments", "assets", "employee_checklist_reminder_log", "employee_checklist_template_items", "employee_checklist_items", "employee_checklists", "supervisor_delegations", "employee_org_history", "push_subscriptions", "portal_announcements", "training_indicator_config_versions", "training_indicator_config", "training_staff_capacity", "training_workload_tasks", "training_readiness_items", "training_milestones",
+  "training_project_assignment_links", "training_external_refs", "training_project_documents", "training_participants", "training_schedules", "training_project_instructors", "training_instructors",
+  "training_project_checklist_items", "training_checklist_template_items", "training_checklist_templates", "training_task_comments", "training_tasks", "training_project_members", "training_projects", "training_programs", "training_access",
   "audit_logs", "daily_allowance_receipts", "assignment_assignees", "assignment_letters", "employee_documents", "notification_deliveries", "notifications", "overtime_requests", "location_checks", "two_factor_recovery_codes", "login_challenges", "password_reset_tokens", "payslips", "payroll_item_lines", "payroll_items", "payroll_runs", "salary_components",
   "leave_balance_entries", "leave_requests", "attendance_corrections", "attendances", "calendar_days", "schedule_assignments", "work_schedules",
-  "employees", "divisions", "stored_files", "sessions", "rate_limit_buckets", "company_settings", "users",
+  "employee_profile_requests", "hr_reminder_log", "employees", "divisions", "stored_files", "sessions", "rate_limit_buckets", "company_settings", "users",
 ];
 
 /** TRUNCATE tidak memicu trigger baris (append-only), sehingga aman untuk reset test. */
@@ -20,7 +26,7 @@ export async function resetDb(): Promise<void> {
 
 export const TEST_PASSWORD = "Test-Password-123!";
 
-async function makeUser(email: string, name: string, role: Role, employeeId: string | null = null): Promise<Actor> {
+export async function makeUser(email: string, name: string, role: Role, employeeId: string | null = null): Promise<Actor> {
   const u = await prisma.user.create({ data: { email, name, role, passwordHash: await hashPassword(TEST_PASSWORD) } });
   if (employeeId) await prisma.employee.update({ where: { id: employeeId }, data: { userId: u.id } });
   return { userId: u.id, email: u.email, name: u.name, role: u.role, employeeId, ip: "127.0.0.1", userAgent: "vitest" };

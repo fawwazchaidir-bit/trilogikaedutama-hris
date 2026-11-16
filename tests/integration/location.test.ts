@@ -6,6 +6,7 @@ import { listLocationChecks, openLocationReviewCount, reviewLocationCheck, locat
 import { listNotifications } from "@/server/services/notifications";
 import { updateAttendancePolicy } from "@/server/services/settings";
 import { getAdminDashboard } from "@/server/services/dashboard";
+import { todayIso } from "@/lib/time";
 import { resetDb, seedFixtures, type Fixtures } from "../helpers/db";
 
 let fx: Fixtures;
@@ -41,7 +42,7 @@ describe("penilaian risiko lokasi — mode TANDAI (default)", () => {
     expect(att.checkInDistance).toBeGreaterThan(0);
     expect(rows[0]!.deviceHash).toHaveLength(64);
     expect(rows[0]!.deviceHash).not.toContain("dev-A"); // token mentah tidak tersimpan
-    expect(await openLocationReviewCount()).toBe(0);
+    expect(await openLocationReviewCount(fx.superAdmin)).toBe(0);
   });
 
   it("pola aplikasi lokasi palsu (persis di pusat, 4 desimal, akurasi 0) → tetap diterima tetapi DITANDAI & masuk antrean; HR & Super Admin diberi tahu", async () => {
@@ -55,7 +56,7 @@ describe("penilaian risiko lokasi — mode TANDAI (default)", () => {
     expect(await prisma.attendance.count({ where: { employeeId: E1() } })).toBe(1); // absensi tercatat
     expect((await listNotifications(fx.hr)).items.some((n) => n.type === "location.flagged" && n.href === "/lokasi")).toBe(true);
     expect((await listNotifications(fx.superAdmin)).items.some((n) => n.type === "location.flagged")).toBe(true);
-    expect(await openLocationReviewCount()).toBe(1);
+    expect(await openLocationReviewCount(fx.superAdmin)).toBe(1);
     expect((await getAdminDashboard(fx.hr)).openLocationReviews).toBe(1);
     expect((await prisma.auditLog.findFirstOrThrow({ where: { action: "attendance.check_in" } })).summary).toContain("lokasi ditandai");
   });
@@ -184,7 +185,7 @@ describe("penolakan geofence dicatat & antrean tinjauan", () => {
     expect((await fail(checkIn(fx.emp1, { location: loc({ accuracy: 900 }) }, new Date(), ctxOf())))?.message).toContain("Akurasi");
     expect((await fail(checkIn(fx.emp1, {}, new Date(), ctxOf())))?.message).toContain("mewajibkan lokasi");
     expect((await checks(E1())).map((r) => [r.decision, r.flags[0]])).toEqual([["BLOCKED", "OUTSIDE_RADIUS"], ["BLOCKED", "LOW_ACCURACY"], ["BLOCKED", "NO_LOCATION"]]);
-    expect(await openLocationReviewCount()).toBe(0);
+    expect(await openLocationReviewCount(fx.superAdmin)).toBe(0);
     expect(await prisma.attendance.count()).toBe(0);
   });
 
@@ -204,13 +205,13 @@ describe("penolakan geofence dicatat & antrean tinjauan", () => {
     const done = await listLocationChecks(fx.hr, { status: "CONFIRMED" });
     expect(done.items[0]).toMatchObject({ reviewStatus: "CONFIRMED", reviewedBy: "HR Uji" });
     expect((await prisma.auditLog.findFirstOrThrow({ where: { action: "location.confirm" } })).reason).toContain("Atasan");
-    expect(await openLocationReviewCount()).toBe(0);
+    expect(await openLocationReviewCount(fx.superAdmin)).toBe(0);
   });
 
   it("ringkasan untuk laporan: jumlah ditandai/ditolak/terkonfirmasi dan sinyal teratas", async () => {
     await checkIn(fx.emp1, { location: loc({ mocked: true }) }, new Date(), ctxOf());
     await checkIn(fx.emp2, { location: loc({ lat: -7.7 }) }, new Date(), ctxOf()).catch(() => undefined);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayIso("Asia/Jakarta"); // tanggal zona waktu aplikasi (bukan UTC) — kalau tidak, tes gagal antara 17.00–24.00 UTC
     const s = await locationSummary(today, today);
     expect(s).toMatchObject({ total: 2, flagged: 1, blocked: 1 });
     expect(s.topFlags.map((f) => f.code)).toEqual(expect.arrayContaining(["MOCK_REPORTED", "OUTSIDE_RADIUS"]));

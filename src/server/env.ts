@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { vapidKeysValid } from "@/lib/webpush";
 
 const bool = z.enum(["true", "false"]).transform((v) => v === "true");
 const int = (def: number, min = 1, max = 1_000_000) =>
@@ -51,8 +52,36 @@ const schema = z.object({
   RETENTION_WORKER: bool.default(true),
   /** Jalankan pengingat kontrak kerja (notifikasi ke pimpinan H-3 bulan, dst.) di dalam proses aplikasi (default true). Matikan bila memakai pemicu eksternal /api/internal/contract-reminders. */
   CONTRACT_REMINDER_WORKER: bool.default(true),
+  /** Jalankan pekerja harian Training & Operations (snapshot status, eskalasi, pengingat tenggat H-1/hari-H) di dalam proses aplikasi (default true; hanya bila modul menyala). Matikan bila memakai pemicu eksternal /api/internal/training-daily. */
+  TRAINING_WORKER: bool.default(true),
+  CHECKLIST_REMINDER_WORKER: bool.default(true),
+  /**
+   * Notifikasi push desktop (Web Push). Kunci VAPID dibuat sekali dengan `npm run push:keys` lalu disimpan di .env (kunci privat RAHASIA).
+   * Kosong = fitur nonaktif. `WEB_PUSH_SUBJECT`: `mailto:` admin atau URL https situs (dikirim ke push service sebagai kontak).
+   */
+  WEB_PUSH_PUBLIC_KEY: opt(z.string()),
+  WEB_PUSH_PRIVATE_KEY: opt(z.string()),
+  WEB_PUSH_SUBJECT: opt(z.string().regex(/^(mailto:[^\s@]+@[^\s@]+|https:\/\/\S+)$/, 'WEB_PUSH_SUBJECT harus "mailto:alamat@email" atau URL https')),
   /** Masa berlaku tautan "lupa password" (menit). */
   PASSWORD_RESET_MINUTES: int(30, 5, 1440),
+  /**
+   * Modul Training & Operations. DEFAULT MATI: modul baru hanya aktif bila diset "true" secara eksplisit.
+   * Mati = menu tidak tampil, halaman /training menjawab 404, API /api/training menjawab 404. Data tidak dihapus.
+   */
+  TRAINING_MODULE_ENABLED: bool.default(false),
+  /**
+   * Obrolan internal (live chat: japri, kanal publik, utas penugasan). DEFAULT MATI. Mati = menu tidak tampil, halaman /obrolan dan API /api/chat menjawab 404.
+   * Data tidak dihapus. Lihat docs/OBROLAN.md.
+   */
+  CHAT_MODULE_ENABLED: bool.default(false),
+  /** Persuratan (surat, penawaran, SK: editor, nomor otomatis, PDF ber-QR, verifikasi publik). DEFAULT MATI. Mati = menu tidak tampil, /persuratan dan /api/letters menjawab 404; halaman verifikasi publik tetap berfungsi untuk surat yang sudah terbit. Lihat docs/PERSURATAN.md. */
+  LETTERS_MODULE_ENABLED: bool.default(false),
+  /** Pekerja pengingat follow-up penawaran di dalam proses aplikasi (sekali per hari per surat; idempoten). Hanya aktif bila Persuratan menyala. */
+  LETTERS_WORKER: bool.default(true),
+  /** Pekerja obrolan di dalam proses aplikasi (retensi pesan + pemulih keanggotaan kanal; idempoten, aman di banyak instance). Hanya aktif bila modul menyala. */
+  CHAT_WORKER: bool.default(true),
+  /** Masa simpan isi pesan (bulan). Lewat batas, isi dihapus (baris tetap) kecuali ruang ditahan (legalHold). */
+  CHAT_RETENTION_MONTHS: int(6, 1, 60),
   /** Kunci AES-256 (32 byte, base64) untuk enkripsi nomor rekening. Buat: `openssl rand -base64 32`. */
   DATA_ENCRYPTION_KEY: z.string().refine((v) => {
     try { return Buffer.from(v, "base64").length === 32; } catch { return false; }
@@ -78,12 +107,27 @@ export function env(): Env {
 
 export const emailConfigured = (): boolean => !!env().SMTP_HOST && !!env().MAIL_FROM;
 
+/** Apakah modul Training & Operations diaktifkan (feature flag TRAINING_MODULE_ENABLED). */
+export const trainingEnabled = (): boolean => env().TRAINING_MODULE_ENABLED;
+
+/** Apakah Obrolan internal diaktifkan (feature flag CHAT_MODULE_ENABLED). */
+export const chatEnabled = (): boolean => env().CHAT_MODULE_ENABLED;
+
+/** Apakah Persuratan diaktifkan (feature flag LETTERS_MODULE_ENABLED). */
+export const lettersEnabled = (): boolean => env().LETTERS_MODULE_ENABLED;
+
 export function whatsappConfigured(): boolean {
   const e = env();
   if (!e.WHATSAPP_PROVIDER) return false;
   if (e.WHATSAPP_PROVIDER === "webhook") return !!e.WHATSAPP_API_URL;
   if (e.WHATSAPP_PROVIDER === "cloud_api") return !!e.WHATSAPP_TOKEN && !!e.WHATSAPP_PHONE_NUMBER_ID;
   return !!e.WHATSAPP_TOKEN; // fonnte
+}
+
+/** Web Push siap bila ketiganya terisi DAN kunci VAPID sah & sepasang. */
+export function pushConfigured(): boolean {
+  const e = env();
+  return !!e.WEB_PUSH_PUBLIC_KEY && !!e.WEB_PUSH_PRIVATE_KEY && !!e.WEB_PUSH_SUBJECT && vapidKeysValid({ publicKey: e.WEB_PUSH_PUBLIC_KEY, privateKey: e.WEB_PUSH_PRIVATE_KEY });
 }
 
 export function isSecureDeployment(): boolean {

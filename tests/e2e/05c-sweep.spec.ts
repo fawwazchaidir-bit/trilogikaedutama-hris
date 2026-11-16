@@ -33,8 +33,15 @@ function discover(): Ep[] {
 }
 const ENDPOINTS = discover();
 
+/**
+ * Rute aliran (SSE) tidak pernah selesai bila diminta oleh sesi sah, sehingga tidak ikut disapu sebagai GET biasa (permintaan akan menggantung).
+ * Penjagaannya diuji khusus: anonim → 401 (sapuan otentikasi di atas tetap memuatnya), sedangkan header streaming, isi "hello", dan batas aliran
+ * diuji di tests/e2e/05r-obrolan.spec.ts dan tests/integration/chat-stream.test.ts.
+ */
+const STREAMING = new Set(["/api/chat/stream"]);
+
 /** Rute yang sengaja terbuka tanpa sesi (login/pemulihan/health/pemicu mesin). */
-const PUBLIC = new Set(["/api/health", "/api/auth/login", "/api/auth/2fa", "/api/auth/forgot", "/api/auth/reset", "/api/internal/deliveries", "/api/internal/retention", "/api/internal/contract-reminders"]);
+const PUBLIC = new Set(["/api/health", "/api/auth/login", "/api/auth/2fa", "/api/auth/forgot", "/api/auth/reset", "/api/internal/deliveries", "/api/internal/retention", "/api/internal/contract-reminders", "/api/internal/training-daily", "/api/internal/checklist-reminders"]);
 /** Tidak disapu dengan `{}` karena `{}` SAH dan mengubah data / menutup sesi / mengirim pesan. */
 const NO_EMPTY_BODY = new Set([
   "/api/attendance/check-in", "/api/attendance/check-out", "/api/auth/logout", "/api/auth/password", "/api/leave-balance/grant-quota",
@@ -93,7 +100,7 @@ test("rute publik: health 200; login/forgot/reset/2fa menolak masukan kosong den
     expect(r.status(), u).toBeGreaterThanOrEqual(400);
     expect(r.status(), u).toBeLessThan(500);
   }
-  for (const u of ["/api/internal/deliveries", "/api/internal/retention", "/api/internal/contract-reminders"]) {
+  for (const u of ["/api/internal/deliveries", "/api/internal/retention", "/api/internal/contract-reminders", "/api/internal/training-daily", "/api/internal/checklist-reminders"]) {
     expect((await send(ctxs.anon, "POST", u, { body: {}, origin: null })).status(), u).toBe(404);
   }
 });
@@ -108,7 +115,7 @@ for (const role of ["employee", "hr", "admin"] as const) {
       if (r.status() >= 500) fail.push(`${label} → ${r.status()} ${body.slice(0, 120)}`);
       else if (r.status() >= 400 && SECRET_LEAK.test(body)) fail.push(`${label} → bocoran detail internal: ${body.slice(0, 160)}`);
     };
-    for (const e of ENDPOINTS.filter((x) => x.route !== "/api/auth/logout")) {
+    for (const e of ENDPOINTS.filter((x) => x.route !== "/api/auth/logout" && !STREAMING.has(x.route))) {
       const tag = `${role} ${e.method} ${e.route}`;
       if (e.method === "GET") {
         await check(`${tag} (uuid)`, send(c, "GET", withQuery(e)));
@@ -145,8 +152,9 @@ test("batas hak akses: Karyawan ditolak di rute admin; HR ditolak di rute khusus
     ["POST", "/api/payroll"], ["POST", "/api/employees"], ["PUT", "/api/settings/attendance"], ["PUT", "/api/settings/security"], ["PUT", "/api/settings/statutory"],
     ["POST", `/api/payroll/${UUID}/approve`], ["POST", `/api/users/${UUID}/reset-2fa`], ["POST", `/api/location/${UUID}/review`], ["POST", `/api/overtime/${UUID}/review`], ["POST", `/api/leaves/${UUID}/review`],
     ["POST", "/api/attendance/correct"],
-    ["GET", "/api/documents"], ["GET", "/api/assignments"], ["POST", "/api/assignments"], ["POST", "/api/allowance-receipts"], ["POST", `/api/documents/${UUID}/decision`],
+    ["GET", "/api/documents"], ["GET", "/api/assignments"], ["POST", "/api/allowance-receipts"], ["POST", `/api/documents/${UUID}/decision`],
     ["POST", `/api/documents/${UUID}/archive`], ["POST", "/api/documents"], ["PUT", `/api/employees/${UUID}/leave-policy`], ["GET", `/api/employees/${UUID}/leave-policy`],
+    ["GET", "/api/profile-requests"], ["POST", `/api/profile-requests/${UUID}/decision`],   // pengajuan perubahan data diri: daftar & keputusan hanya HR/Direktur
   ];
   const HR_DENIED: [Method, string][] = [
     ["GET", "/api/audit-logs"], ["PUT", "/api/settings/attendance"], ["PUT", "/api/settings/payroll-rules"], ["PUT", "/api/settings/statutory"], ["PUT", "/api/settings/security"],
@@ -275,7 +283,7 @@ test("eskalasi hak dengan badan YANG VALID: Karyawan/HR tidak dapat membuat/meng
 test("Cache-Control: SEMUA respons JSON API (sukses & galat) tidak boleh disimpan cache", async () => {
   const bad: string[] = [];
   const seen = { json: 0 };
-  for (const e of ENDPOINTS.filter((x) => x.method === "GET" && x.route !== "/api/files/[id]" && !x.route.includes("/pdf") && !x.route.includes("/export") && !x.route.includes("/slips") && !x.route.endsWith("/template"))) {
+  for (const e of ENDPOINTS.filter((x) => x.method === "GET" && !STREAMING.has(x.route) && x.route !== "/api/files/[id]" && !x.route.includes("/pdf") && !x.route.includes("/export") && !x.route.includes("/slips") && !x.route.endsWith("/template"))) {
     for (const [role, c] of [["admin", ctxs.admin], ["anon", ctxs.anon]] as const) {
       const r = await send(c, "GET", withQuery(e));
       if (!(r.headers()["content-type"] ?? "").includes("application/json")) continue;

@@ -7,7 +7,8 @@
 #     CONFIRM_RESTORE=yes TARGET_URL=… npm run db:restore -- backups/hris_X.dump
 set -euo pipefail
 
-FILE="${1:?Gunakan: npm run db:restore -- <arsip.dump>}"
+# Arsip terenkripsi (hris_*.dump.enc): set BACKUP_PASSPHRASE_FILE ke berkas frasa sandi yang dipakai saat backup.
+FILE="${1:?Gunakan: npm run db:restore -- <arsip.dump | arsip.dump.enc>}"
 : "${TARGET_URL:?TARGET_URL (database tujuan) wajib diisi}"
 URL="${TARGET_URL%%\?*}"
 [ -f "$FILE" ] || { echo "Arsip tidak ditemukan: $FILE" >&2; exit 1; }
@@ -22,6 +23,18 @@ if [ "$EXISTING" -gt 0 ] && [ "${CONFIRM_RESTORE:-}" != "yes" ]; then
   exit 1
 fi
 
+SRC="$FILE"
+case "$FILE" in
+  *.enc)
+    : "${BACKUP_PASSPHRASE_FILE:?arsip terenkripsi: BACKUP_PASSPHRASE_FILE wajib diisi}"
+    [ -s "$BACKUP_PASSPHRASE_FILE" ] || { echo "BACKUP_PASSPHRASE_FILE tidak ada/kosong." >&2; exit 1; }
+    umask 077
+    SRC="$(mktemp --suffix=.dump)"
+    trap 'rm -f "$SRC"' EXIT
+    openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass "file:$BACKUP_PASSPHRASE_FILE" -in "$FILE" -out "$SRC" || { echo "Dekripsi gagal (frasa sandi salah atau arsip rusak)." >&2; exit 1; }
+    ;;
+esac
+
 echo "[restore] memulihkan $FILE → ${URL##*/}"
-pg_restore --clean --if-exists --no-owner --no-privileges --exit-on-error --single-transaction -d "$URL" "$FILE"
+pg_restore --clean --if-exists --no-owner --no-privileges --exit-on-error --single-transaction -d "$URL" "$SRC"
 echo "[restore] selesai. Verifikasi: DATABASE_URL='$TARGET_URL' npm run db:verify (jumlah baris + integritas)."

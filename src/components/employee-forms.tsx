@@ -12,23 +12,30 @@ import { uploadFile } from "@/components/upload";
 import { EMPLOYMENT_LABEL, type EmploymentStatus } from "@/lib/labels";
 import { TAX_STATUSES, TAX_STATUS_LABEL, type TaxStatus } from "@/lib/statutory";
 import type { EmployeeDto } from "@/server/services/employees";
+import type { HandoverDto } from "@/server/services/training/handover";
+import { HandoverList } from "@/components/training/handover-list";
 
 interface Div { id: string; name: string }
 type Form = {
   employeeNo: string; fullName: string; divisionId: string; position: string; employmentStatus: EmploymentStatus; joinDate: string;
   phone: string; email: string; address: string; bankName: string; bankAccountNo: string; clearBank: boolean; bankAccountHolder: string; notes: string;
+  emergencyContactName: string; emergencyContactRelation: string; emergencyContactPhone: string;
+  birthPlace: string; birthDate: string;
   taxStatus: TaxStatus; hasNpwp: boolean; bpjsHealthEnrolled: boolean; bpjsEmploymentEnrolled: boolean;
 };
 
 const blank = (today: string): Form => ({
   employeeNo: "", fullName: "", divisionId: "", position: "", employmentStatus: "PERMANENT", joinDate: today, phone: "", email: "", address: "",
   bankName: "", bankAccountNo: "", clearBank: false, bankAccountHolder: "", notes: "",
+  emergencyContactName: "", emergencyContactRelation: "", emergencyContactPhone: "", birthPlace: "", birthDate: "",
   taxStatus: "TK0", hasNpwp: true, bpjsHealthEnrolled: true, bpjsEmploymentEnrolled: true,
 });
 const fromDto = (e: EmployeeDto): Form => ({
   employeeNo: e.employeeNo, fullName: e.fullName, divisionId: e.divisionId ?? "", position: e.position, employmentStatus: e.employmentStatus, joinDate: e.joinDate,
   phone: e.phone ?? "", email: e.email ?? "", address: e.address ?? "", bankName: e.bankName ?? "", bankAccountNo: "", clearBank: false,
   bankAccountHolder: e.bankAccountHolder ?? "", notes: e.notes ?? "",
+  emergencyContactName: e.emergencyContactName ?? "", emergencyContactRelation: e.emergencyContactRelation ?? "", emergencyContactPhone: e.emergencyContactPhone ?? "",
+  birthPlace: e.birthPlace ?? "", birthDate: e.birthDate ?? "",
   taxStatus: e.taxStatus, hasNpwp: e.hasNpwp, bpjsHealthEnrolled: e.bpjsHealthEnrolled, bpjsEmploymentEnrolled: e.bpjsEmploymentEnrolled,
 });
 
@@ -46,6 +53,8 @@ export function EmployeeFormDialog({ open, onClose, employee, divisions, today }
     const body = {
       employeeNo: form.employeeNo, fullName: form.fullName, divisionId: form.divisionId || null, position: form.position, employmentStatus: form.employmentStatus,
       joinDate: form.joinDate, phone: form.phone, email: form.email, address: form.address, bankName: form.bankName, bankAccountHolder: form.bankAccountHolder, notes: form.notes,
+      emergencyContactName: form.emergencyContactName, emergencyContactRelation: form.emergencyContactRelation, emergencyContactPhone: form.emergencyContactPhone,
+      birthPlace: form.birthPlace, birthDate: form.birthDate,
       taxStatus: form.taxStatus, hasNpwp: form.hasNpwp, bpjsHealthEnrolled: form.bpjsHealthEnrolled, bpjsEmploymentEnrolled: form.bpjsEmploymentEnrolled,
       ...(form.clearBank ? { bankAccountNo: null } : form.bankAccountNo.trim() ? { bankAccountNo: form.bankAccountNo.trim() } : {}),
     };
@@ -78,6 +87,14 @@ export function EmployeeFormDialog({ open, onClose, employee, divisions, today }
         <TextField label="Tanggal mulai bekerja" type="date" required value={form.joinDate} onChange={(e) => set("joinDate", e.target.value)} error={fe.joinDate} />
         <TextField label="Telepon" inputMode="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} error={fe.phone} />
         <TextField label="Email" type="email" value={form.email} onChange={(e) => set("email", e.target.value)} error={fe.email} />
+        <TextField label="Tempat lahir" value={form.birthPlace} onChange={(e) => set("birthPlace", e.target.value)} error={fe.birthPlace} />
+        <TextField label="Tanggal lahir" type="date" max={today} value={form.birthDate} onChange={(e) => set("birthDate", e.target.value)} error={fe.birthDate} hint="Dipakai untuk pengingat ulang tahun H-7 ke HR dan Direktur." />
+        <fieldset className="grid gap-4 rounded-md border border-line p-4 sm:col-span-2 sm:grid-cols-3">
+          <legend className="px-1 text-sm font-medium text-ink-soft">Kontak darurat (dilengkapi saat karyawan masuk)</legend>
+          <TextField label="Nama kontak darurat" value={form.emergencyContactName} onChange={(e) => set("emergencyContactName", e.target.value)} error={fe.emergencyContactName} />
+          <TextField label="Hubungan kontak darurat" placeholder="Mis. istri, orang tua" value={form.emergencyContactRelation} onChange={(e) => set("emergencyContactRelation", e.target.value)} error={fe.emergencyContactRelation} />
+          <TextField label="No. HP kontak darurat" inputMode="tel" value={form.emergencyContactPhone} onChange={(e) => set("emergencyContactPhone", e.target.value)} error={fe.emergencyContactPhone} />
+        </fieldset>
         <div className="sm:col-span-2"><TextAreaField label="Alamat" rows={2} value={form.address} onChange={(e) => set("address", e.target.value)} error={fe.address} /></div>
         <fieldset className="grid gap-4 rounded-md border border-line p-4 sm:col-span-2 sm:grid-cols-3">
           <legend className="px-1 text-sm font-medium text-ink-soft">Rekening pembayaran gaji (opsional)</legend>
@@ -119,12 +136,13 @@ export function EmployeeActions({ employee, divisions, today, canManage, canCrea
   const [fe, setFe] = useState<Record<string, string>>({});
   const [deact, setDeact] = useState({ endDate: today, reason: "" });
   const [acct, setAcct] = useState({ email: employee.email ?? "", password: "" });
+  const [handover, setHandover] = useState<HandoverDto | null>(null);
   const [bank, setBank] = useState<{ bankName: string | null; accountNo: string | null; holder: string | null } | null>(null);
   const close = () => { setDlg(null); setError(null); setFe({}); setBank(null); };
 
-  async function run(fn: () => Promise<unknown>, ok: string) {
+  async function run(fn: () => Promise<unknown>, ok: string | ((result: unknown) => string)) {
     setBusy(true); setError(null); setFe({});
-    try { await fn(); toast.success(ok); close(); router.refresh(); }
+    try { const r = await fn(); toast.success(typeof ok === "function" ? ok(r) : ok); close(); router.refresh(); }
     catch (e) { setError(errorMessage(e)); if (e instanceof ApiClientError) setFe(e.fieldErrors); }
     finally { setBusy(false); }
   }
@@ -143,12 +161,12 @@ export function EmployeeActions({ employee, divisions, today, canManage, canCrea
       {canCreateAccount && !employee.userId && employee.isActive && <Button onClick={() => setDlg("account")}><KeyRound className="size-4" />Buat akun login</Button>}
       {employee.isActive
         ? <Button variant="danger" onClick={() => setDlg("deactivate")}><UserX className="size-4" />Nonaktifkan</Button>
-        : <Button onClick={() => void run(() => api(`/api/employees/${employee.id}/reactivate`, { body: {} }), "Karyawan diaktifkan kembali.")}><UserCheck className="size-4" />Aktifkan kembali</Button>}
+        : <Button onClick={() => void run(() => api(`/api/employees/${employee.id}/reactivate`, { body: {} }), (r) => (r as { account?: string } | null)?.account === "ADMIN_KEPT_INACTIVE" ? "Karyawan diaktifkan kembali. Akun admin tetap NONAKTIF — Super Admin mengaktifkannya terpisah di menu Akun Pengguna." : "Karyawan diaktifkan kembali.")}><UserCheck className="size-4" />Aktifkan kembali</Button>}
 
       {dlg === "edit" && <EmployeeFormDialog open onClose={close} employee={employee} divisions={divisions} today={today} />}
 
-      <Dialog open={dlg === "deactivate"} onClose={() => !busy && close()} size="sm" title={`Nonaktifkan ${employee.fullName}?`} description="Data tidak dihapus. Akun login dinonaktifkan dan sesi diakhiri. Hari setelah tanggal berhenti tidak dihitung dalam rekap & gaji."
-        footer={<><Button onClick={close} disabled={busy}>Batal</Button><Button variant="danger" loading={busy} onClick={() => void run(() => api(`/api/employees/${employee.id}/deactivate`, { body: deact }), "Karyawan dinonaktifkan.")}>Nonaktifkan</Button></>}>
+      <Dialog open={dlg === "deactivate"} onClose={() => !busy && close()} size="sm" title={`Nonaktifkan ${employee.fullName}?`} description="Data tidak dihapus. Akun login Karyawan dinonaktifkan dan sesi diakhiri; akun Super Admin harus dinonaktifkan lebih dulu di Akun Pengguna. Hari setelah tanggal berhenti tidak dihitung dalam rekap & gaji."
+        footer={<><Button onClick={close} disabled={busy}>Batal</Button><Button variant="danger" loading={busy} onClick={() => void run(async () => { const r = await api<{ handover?: HandoverDto }>(`/api/employees/${employee.id}/deactivate`, { body: deact }); if (r.handover && r.handover.total > 0) setHandover(r.handover); return r; }, "Karyawan dinonaktifkan.")}>Nonaktifkan</Button></>}>
         <div className="space-y-4">{error && <Notice tone="danger">{error}</Notice>}
           <TextField label="Tanggal berhenti" type="date" required value={deact.endDate} onChange={(e) => setDeact({ ...deact, endDate: e.target.value })} error={fe.endDate} hint="Hari terakhir masih dihitung." />
           <TextAreaField label="Alasan (opsional)" rows={2} value={deact.reason} onChange={(e) => setDeact({ ...deact, reason: e.target.value })} /></div>
@@ -159,6 +177,12 @@ export function EmployeeActions({ employee, divisions, today, canManage, canCrea
         <div className="space-y-4">{error && <Notice tone="danger">{error}</Notice>}
           <TextField label="Email login" type="email" required value={acct.email} onChange={(e) => setAcct({ ...acct, email: e.target.value })} error={fe.email} />
           <PasswordField label="Password sementara" autoComplete="new-password" required value={acct.password} onChange={(e) => setAcct({ ...acct, password: e.target.value })} error={fe.password} hint="Minimal 12 karakter. Sampaikan lewat kanal aman." /></div>
+      </Dialog>
+
+      <Dialog open={handover !== null} onClose={() => setHandover(null)} size="md" title={`Serah terima Training — ${handover?.employeeName ?? employee.fullName}`}
+        description="Pekerjaan berikut masih tercatat atas nama karyawan ini dan perlu dialihkan. PIC proyek (atau Koordinator Program bila PIC-nya yang berhenti) sudah diberi tahu; tidak ada yang dialihkan otomatis."
+        footer={<Button variant="primary" onClick={() => setHandover(null)}>Mengerti</Button>}>
+        {handover && <HandoverList handover={handover} />}
       </Dialog>
 
       <Dialog open={dlg === "bank" && !!bank} onClose={close} size="sm" title="Rekening pembayaran gaji" description="Pembukaan nomor lengkap dicatat di audit log. Jangan dibagikan."

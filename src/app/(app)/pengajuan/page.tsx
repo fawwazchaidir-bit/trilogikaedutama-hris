@@ -1,3 +1,5 @@
+import { prisma } from "@/server/db";
+import { requestLockedEmployeeIds } from "@/server/employee-guard";
 import type { Metadata } from "next";
 import { requirePagePermission } from "@/server/auth/current";
 import { actorCan } from "@/server/actor";
@@ -22,7 +24,7 @@ export default async function LeavesAdminPage({ searchParams }: { searchParams: 
   const [res, settings] = await Promise.all([listLeaves(user, { ...filters, page: sp.page }), getSettings()]);
   return (
     <div>
-      <PageHeader title="Pengajuan & Cuti" description="Proses izin, sakit, dan cuti. Yang disetujui otomatis masuk rekap absensi; cuti memotong saldo. Anda tidak dapat memproses pengajuan sendiri (kecuali Super Admin)." />
+      <PageHeader title="Pengajuan & Cuti" description="Proses izin, sakit, dan cuti. Yang disetujui otomatis masuk rekap absensi; cuti memotong saldo. Anda tidak dapat memproses pengajuan sendiri; pengajuan akun Admin/HR hanya diputuskan Direktur." />
       {actorCan(user, "leave_balance:manage") && <GrantQuota year={Number(todayIso(env().APP_TIMEZONE).slice(0, 4))} quota={settings.annualLeaveQuota} />}
       <FilterBar action="/pengajuan" resetHref="/pengajuan">
         <FilterField label="Status"><select name="status" defaultValue={sp.status ?? ""} className={filterInput}><option value="">Semua</option>{Object.entries(REQUEST_STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></FilterField>
@@ -30,7 +32,7 @@ export default async function LeavesAdminPage({ searchParams }: { searchParams: 
         <FilterField label="Karyawan"><input type="search" name="q" defaultValue={sp.q} placeholder="Nama / no. induk" className={`${filterInput} w-48`} /></FilterField>
       </FilterBar>
       <Card>
-        <LeaveReviewTable items={res.items} canReview={actorCan(user, "leave:review")} selfEmployeeId={user.employeeId} isSuper={user.role === "SUPER_ADMIN"} />
+        <LeaveReviewTable items={res.items} canReview={actorCan(user, "leave:review")} selfEmployeeId={user.employeeId} isSuper={user.role === "SUPER_ADMIN"} lockedEmployeeIds={[...await requestLockedEmployeeIds(prisma, user, res.items.map((i) => i.employeeId))]} />
         <Pagination page={res.page} pageCount={res.pageCount} total={res.total} hrefFor={(p) => `/pengajuan${buildQuery({ ...filters, page: p })}`} />
       </Card>
     </div>
