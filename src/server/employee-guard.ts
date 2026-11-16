@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import type { Actor } from "./actor";
 import { prisma } from "./db";
 import { Errors, type AppError } from "./errors";
-import { employeeDataBlock, type DataBlockReason, type Role } from "@/lib/permissions";
+import { employeeDataBlock, HR_REQUEST_DIRECTOR_ONLY, requestDecisionBlocked, type DataBlockReason, type Role } from "@/lib/permissions";
 
 /** Klien basis data (global atau transaksi) — cukup yang memiliki delegasi karyawan & pengguna. */
 type Db = Pick<Prisma.TransactionClient, "employee" | "user">;
@@ -65,3 +65,24 @@ export async function lockedEmployeeIds(actor: Actor, employeeIds: readonly stri
   const roles = await accountRolesOf(prisma, employeeIds);
   return new Set([...new Set(employeeIds)].filter((id) => employeeDataBlock(actor.role, actor.employeeId, { employeeId: id, accountRole: roles.get(id) ?? null }) !== null));
 }
+
+// ─────────────────────────── Pengajuan akun HR: hanya Direktur yang memutuskan ───────────────────────────
+
+/**
+ * Himpunan karyawan (dari `employeeIds`) yang pengajuannya TIDAK boleh diputuskan pelaku: ber-akun Admin/HR sedangkan pelaku bukan Direktur.
+ * Direktur: selalu kosong, tanpa kueri. Dipakai halaman (tombol disembunyikan) dan penghitung (lencana).
+ */
+export async function requestLockedEmployeeIds(db: Db, actor: Actor, employeeIds: readonly string[]): Promise<Set<string>> {
+  if (actor.role === "SUPER_ADMIN") return new Set();
+  const roles = await accountRolesOf(db, employeeIds);
+  return new Set([...new Set(employeeIds)].filter((id) => requestDecisionBlocked(actor.role, roles.get(id) ?? null)));
+}
+
+/** Tolak bila pelaku (bukan Direktur) memutuskan pengajuan karyawan ber-akun HR. Panggil sebelum menulis apa pun. */
+export async function assertMayDecideRequestOf(db: Db, actor: Actor, employeeId: string): Promise<void> {
+  if ((await requestLockedEmployeeIds(db, actor, [employeeId])).size) throw Errors.forbidden(HR_REQUEST_DIRECTOR_ONLY);
+}
+
+/** Fragmen `where` untuk penghitung/daftar: pelaku non-Direktur tidak menghitung pengajuan akun HR (hanya Direktur yang dapat memutuskannya). */
+export const excludeHrAccountRequests = (actor: Actor): { NOT?: { employee: { user: { role: "HR_ADMIN" } } } } =>
+  actor.role === "SUPER_ADMIN" ? {} : { NOT: { employee: { user: { role: "HR_ADMIN" as const } } } };

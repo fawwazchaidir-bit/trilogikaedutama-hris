@@ -21,7 +21,8 @@ Setiap karyawan kini punya **divisi, jabatan, status, atasan langsung, tanggal m
 2. **Pengganti** yang berlaku hari ini untuk atasan X → `DELEGATE`.
 3. **Atasan dari atasan** hanya bila tingkat di bawahnya tidak tercakup (tidak ada dan tanpa pengganti) → `ESCALATION`.
 4. **HR / Super Admin** lewat izin peran (`leave:review`, `overtime:review`): memantau semua dan **memproses bila diperlukan** → `HR`. Bila HR itu juga atasan sah, kapasitas atasan yang dicatat.
-5. **Tidak seorang pun** meninjau pengajuannya sendiri. Satu-satunya pengecualian (perilaku lama): **Super Admin yang belum punya atasan langsung** (puncak organisasi), karena tanpa itu pengajuan pimpinan tidak bisa diproses.
+5. **Pengecualian — pengajuan karyawan ber-akun Admin/HR:** hanya **Direktur (Super Admin)** yang dapat memutuskannya (cuti/izin/sakit, lembur, dan tinjauan lokasi), termasuk membatalkan yang sudah disetujui. Atasan langsung, pengganti, eskalasi, dan HR lain **tidak** (403); pemberitahuan pengajuan hanya ke Direktur; bawahan ber-akun HR tidak tampil di *Persetujuan Tim*. Lihat `requestDecisionBlocked` di `src/lib/permissions.ts`.
+6. **Tidak seorang pun** meninjau pengajuannya sendiri. Satu-satunya pengecualian (perilaku lama): **Super Admin yang belum punya atasan langsung** (puncak organisasi), karena tanpa itu pengajuan pimpinan tidak bisa diproses.
 
 Aturan ada di satu fungsi murni (`src/lib/org-review.ts`) yang diuji tersendiri, dan dipakai untuk otorisasi, notifikasi, serta daftar tim.
 

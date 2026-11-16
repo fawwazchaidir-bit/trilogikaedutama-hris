@@ -9,13 +9,14 @@ import { assertMayManageEmployeeData } from "../employee-guard";
 import { writeAudit } from "../audit";
 import { dateToIso, isoToDate } from "../json";
 import { env } from "../env";
-import { can, type Permission } from "@/lib/permissions";
+import { can, HR_REQUEST_DIRECTOR_ONLY, requestDecisionBlocked, type Permission } from "@/lib/permissions";
 import { isoDate, optionalText, requiredText, uuid } from "@/lib/validation/common";
 import { addDays, todayIso } from "@/lib/time";
 import { formatDateLong } from "@/lib/format";
 import { reviewCapacity, reviewableTargets, reviewersOf, wouldCreateCycle, type OrgGraph, type OrgNode, type SupervisorCapacity } from "@/lib/org-review";
 import type { EmploymentStatus } from "@/lib/labels";
-import { notifyUsers, reviewerUserIds } from "./notifications";
+import { notifyUsers, reviewerUserIds, superAdminUserIds } from "./notifications";
+import { accountRolesOf, requestLockedEmployeeIds } from "../employee-guard";
 import { JOB_LEVELS, JOB_LEVEL_LABEL, hierarchyHints, type JobLevelValue } from "@/lib/org-level";
 import { assertMayBecomeIntern, assertNotIntern } from "./function-guard";
 
@@ -66,19 +67,24 @@ export type ReviewAs = SupervisorCapacity | "HR";
  *    organisasi (belum punya atasan langsung) — tanpa itu pengajuan pimpinan tidak akan pernah bisa diproses.
  *  - Atasan langsung, pengganti, atau atasan eskalasi: sesuai graf (kapasitas SUPERVISOR / DELEGATE / ESCALATION).
  *  - HR / Super Admin (izin peran): memproses bila diperlukan (kapasitas HR). Bila pelaku juga atasan sah, kapasitas atasan yang dicatat.
+ *  - Pengajuan karyawan ber-akun Admin/HR: HANYA Direktur. HR lain, atasan, pengganti, dan eskalasi non-Direktur ditolak (403; yang tak terkait 404).
  *  - Selain itu: 404 (keberadaan pengajuan orang lain tidak bocor).
  */
 export async function authorizeReview(db: Db, actor: Actor, targetEmployeeId: string, permission: Permission, kind: keyof typeof SELF_MESSAGE): Promise<ReviewAs> {
   const hasRolePermission = can(actor.role, permission);
+  const hrLocked = requestDecisionBlocked(actor.role, (await accountRolesOf(db, [targetEmployeeId])).get(targetEmployeeId) ?? null);
   if (actor.employeeId === targetEmployeeId) {
+    if (hrLocked) throw Errors.forbidden(`${SELF_MESSAGE[kind]} ${HR_REQUEST_DIRECTOR_ONLY}`);
     const own = await db.employee.findUnique({ where: { id: targetEmployeeId }, select: { supervisorId: true } });
     if (actor.role === "SUPER_ADMIN" && hasRolePermission && !own?.supervisorId) return "HR";
     throw Errors.forbidden(`${SELF_MESSAGE[kind]} ${own?.supervisorId ? "Atasan langsung atau penggantinya yang memprosesnya." : "Minta Super Admin untuk memprosesnya."}`);
   }
-  if (actor.employeeId) {
-    const cap = reviewCapacity(await loadOrgGraph(db), actor.employeeId, targetEmployeeId);
-    if (cap) return cap;
+  const cap = actor.employeeId ? reviewCapacity(await loadOrgGraph(db), actor.employeeId, targetEmployeeId) : null;
+  if (hrLocked) {
+    if (cap || hasRolePermission) throw Errors.forbidden(HR_REQUEST_DIRECTOR_ONLY);
+    throw Errors.notFound("Pengajuan");
   }
+  if (cap) return cap;
   if (hasRolePermission) return "HR";
   throw Errors.notFound("Pengajuan");
 }
@@ -88,6 +94,8 @@ export async function authorizeReview(db: Db, actor: Actor, targetEmployeeId: st
  * yang punya akun aktif → HR & Super Admin seperti semula. `routed` = true bila yang diberi tahu adalah peninjau tim (bukan HR).
  */
 export async function submitReviewers(db: Db, employeeId: string, exceptUserId: string): Promise<{ userIds: string[]; routed: boolean }> {
+  // Pengajuan akun HR: hanya Direktur yang dapat memutuskan → hanya Direktur yang diberi tahu (bukan HR lain maupun atasan).
+  if ((await accountRolesOf(db, [employeeId])).get(employeeId) === "HR_ADMIN") return { userIds: await superAdminUserIds(db, exceptUserId), routed: false };
   const rs = reviewersOf(await loadOrgGraph(db), employeeId);
   if (rs.length) {
     const rows = await db.employee.findMany({ where: { id: { in: rs.map((r) => r.employeeId) } }, select: { user: { select: { id: true, isActive: true } } } });
@@ -118,7 +126,12 @@ export async function teamPendingCount(actor: Actor, knownIds?: string[]): Promi
 /** Pengajuan siapa saja yang boleh ditinjau pelaku saat ini (selain lewat izin HR) beserta kapasitasnya. Kosong bila pelaku bukan atasan/pengganti. */
 export async function reviewableMap(actor: Actor, db: Db = prisma): Promise<Map<string, SupervisorCapacity>> {
   if (!actor.employeeId) return new Map();
-  return reviewableTargets(await loadOrgGraph(db), actor.employeeId);
+  const map = reviewableTargets(await loadOrgGraph(db), actor.employeeId);
+  if (actor.role === "SUPER_ADMIN" || map.size === 0) return map;
+  // Bawahan ber-akun HR tidak termasuk: pengajuannya hanya diputuskan Direktur.
+  const locked = await requestLockedEmployeeIds(db, actor, [...map.keys()]);
+  for (const id of locked) map.delete(id);
+  return map;
 }
 
 // ─────────────────────────── Profil & riwayat ───────────────────────────

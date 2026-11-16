@@ -122,6 +122,16 @@ export function employeeDataBlock(actorRole: Role | null | undefined, actorEmplo
   return null;
 }
 
+/**
+ * PENGAJUAN (cuti/izin/sakit, lembur, tinjauan lokasi) milik karyawan ber-akun Admin/HR hanya dapat DIPUTUSKAN Direktur — sejalan dengan data akun HR yang disetel
+ * Direktur: HR lain, atasan langsung, pengganti, maupun eskalasi non-Direktur tidak boleh menyetujui/menolak/membatalkannya. true = pelaku DILARANG memutuskan.
+ * Pengajuan Direktur sendiri tidak berubah (aturan puncak organisasi di `authorizeReview`).
+ */
+export const HR_REQUEST_DIRECTOR_ONLY = "Pengajuan karyawan yang memiliki akun Admin/HR hanya dapat diputuskan oleh Direktur (Super Admin).";
+export function requestDecisionBlocked(actorRole: Role | null | undefined, targetAccountRole: Role | null | undefined): boolean {
+  return actorRole !== "SUPER_ADMIN" && targetAccountRole === "HR_ADMIN";
+}
+
 /** Peran akun yang boleh dikelola oleh `role` (HR hanya akun Karyawan). */
 export function manageableRoles(role: Role): Role[] {
   if (can(role, "user:manage")) return ["SUPER_ADMIN", "HR_ADMIN", "EMPLOYEE"];

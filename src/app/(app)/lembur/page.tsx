@@ -1,3 +1,5 @@
+import { prisma } from "@/server/db";
+import { requestLockedEmployeeIds } from "@/server/employee-guard";
 import type { Metadata } from "next";
 import { requirePagePermission } from "@/server/auth/current";
 import { actorCan } from "@/server/actor";
@@ -19,13 +21,13 @@ export default async function OvertimeAdminPage({ searchParams }: { searchParams
   const res = await listOvertime(user, { ...filters, page: sp.page });
   return (
     <div>
-      <PageHeader title="Pengajuan Lembur" description="Setujui, kurangi, atau tolak pengajuan lembur. Lembur dibayar hanya bila disetujui dan terbukti pada absensi (mode lembur &quot;disetujui&quot; di Pengaturan). Anda tidak dapat memproses pengajuan sendiri (kecuali Super Admin)." />
+      <PageHeader title="Pengajuan Lembur" description="Setujui, kurangi, atau tolak pengajuan lembur. Lembur dibayar hanya bila disetujui dan terbukti pada absensi (mode lembur &quot;disetujui&quot; di Pengaturan). Anda tidak dapat memproses pengajuan sendiri; pengajuan akun Admin/HR hanya diputuskan Direktur." />
       <FilterBar action="/lembur" resetHref="/lembur">
         <FilterField label="Status"><select name="status" defaultValue={sp.status ?? ""} className={filterInput}><option value="">Semua</option>{Object.entries(REQUEST_STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></FilterField>
         <FilterField label="Karyawan"><input type="search" name="q" defaultValue={sp.q} placeholder="Nama / no. induk" className={`${filterInput} w-48`} /></FilterField>
       </FilterBar>
       <Card>
-        <OvertimeReviewTable items={res.items} canReview={actorCan(user, "overtime:review")} selfEmployeeId={user.employeeId} isSuper={user.role === "SUPER_ADMIN"} />
+        <OvertimeReviewTable items={res.items} canReview={actorCan(user, "overtime:review")} selfEmployeeId={user.employeeId} isSuper={user.role === "SUPER_ADMIN"} lockedEmployeeIds={[...await requestLockedEmployeeIds(prisma, user, res.items.map((i) => i.employeeId))]} />
         <Pagination page={res.page} pageCount={res.pageCount} total={res.total} hrefFor={(p) => `/lembur${buildQuery({ ...filters, page: p })}`} />
       </Card>
     </div>

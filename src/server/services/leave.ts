@@ -14,6 +14,7 @@ import { employeeLite, loadRangeContext } from "./context";
 import { getSettings } from "./settings";
 import { notifyUsers } from "./notifications";
 import { assertMayReview, authorizeReview, reviewableMap, submitReviewers } from "./org";
+import { assertMayDecideRequestOf, excludeHrAccountRequests } from "../employee-guard";
 import { diffDays, rangesOverlap, todayIso } from "@/lib/time";
 import { effectiveLeavePolicy, isEntitledOn, quotaForYear, type EffectiveLeavePolicy, type LeaveDefaults } from "@/lib/leave-policy";
 import { isoDate, optionalText, requiredText, uuid } from "@/lib/validation/common";
@@ -540,6 +541,7 @@ export async function cancelLeave(actor: Actor, id: string, raw: unknown): Promi
   const isReviewer = actorCan(actor, "leave:review");
   if (!isOwner && !isReviewer) throw Errors.forbidden();
   if (isOwner && !isReviewer && req0.status !== "PENDING") throw Errors.forbidden("Pengajuan yang sudah diproses hanya dapat dibatalkan oleh HR.");
+  if (!isOwner) await assertMayDecideRequestOf(prisma, actor, req0.employeeId);   // pengajuan akun HR: hanya Direktur yang membatalkan milik orang lain
   if (req0.status === "APPROVED" && !input.reason) throw Errors.validation("Alasan pembatalan wajib diisi untuk pengajuan yang sudah disetujui.", { reason: "Wajib diisi" });
 
   return transaction(async (tx) => {
@@ -574,6 +576,6 @@ export async function cancelLeave(actor: Actor, id: string, raw: unknown): Promi
 }
 
 /** Jumlah pengajuan menunggu (badge menu / dashboard). */
-export async function pendingLeaveCount(): Promise<number> {
-  return prisma.leaveRequest.count({ where: { status: "PENDING" } });
+export async function pendingLeaveCount(actor: Actor): Promise<number> {
+  return prisma.leaveRequest.count({ where: { status: "PENDING", ...excludeHrAccountRequests(actor) } });
 }

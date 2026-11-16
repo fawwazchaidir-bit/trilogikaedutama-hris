@@ -30,9 +30,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Training & Operations: hanya bila modul diaktifkan DAN pengguna punya akses (level / Super Admin / anggota proyek).
   const overdueTasks = trainingVisible ? await countMyOverdueTasks(user) : 0;
   const [pending, pendingOt, openLoc, docAttention, pendingAllowance, pendingProfile] = await Promise.all([
-    can(user.role, "leave:review") ? pendingLeaveCount() : Promise.resolve(0),
-    can(user.role, "overtime:review") ? pendingOvertimeCount() : Promise.resolve(0),
-    can(user.role, "location:review") ? openLocationReviewCount() : Promise.resolve(0),
+    can(user.role, "leave:review") ? pendingLeaveCount(user) : Promise.resolve(0),
+    can(user.role, "overtime:review") ? pendingOvertimeCount(user) : Promise.resolve(0),
+    can(user.role, "location:review") ? openLocationReviewCount(user) : Promise.resolve(0),
     can(user.role, "document:view_all") ? documentAttentionCount(user) : Promise.resolve(0),
     can(user.role, "assignment:manage") ? pendingAllowanceCount() : Promise.resolve(0),
     can(user.role, "profile_request:review") ? pendingProfileRequestCount(user) : Promise.resolve(0),

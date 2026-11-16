@@ -1,3 +1,4 @@
+import { requestLockedEmployeeIds } from "../employee-guard";
 import "server-only";
 import { prisma } from "../db";
 import { env } from "../env";
@@ -70,16 +71,18 @@ export async function getAdminDashboard(actor: Actor, now: Date = new Date()): P
   incompleteList.sort((a, b) => b.date.localeCompare(a.date));
 
   const [pendingRequests, openLocationReviews, pendingRows, payroll, settings, def] = await Promise.all([
-    pendingLeaveCount(),
-    actorCan(actor, "location:review") ? openLocationReviewCount() : Promise.resolve(null),
+    pendingLeaveCount(actor),
+    actorCan(actor, "location:review") ? openLocationReviewCount(actor) : Promise.resolve(null),
     actorCan(actor, "leave:view_all") ? listLeaves(actor, { status: "PENDING", pageSize: 5 }) : Promise.resolve(null),
     actorCan(actor, "payroll:view") ? currentPayrollSummary() : Promise.resolve(null),
     prisma.companySettings.findUnique({ where: { id: 1 } }),
     prisma.workSchedule.count({ where: { isDefault: true } }),
   ]);
+  // Pengajuan akun HR hanya diputuskan Direktur: tidak ditampilkan sebagai antrean HR (konsisten dengan lencana).
+  const lockedIds = await requestLockedEmployeeIds(prisma, actor, (pendingRows?.items ?? []).map((l) => l.employeeId));
   return {
     today, activeEmployees: employees.length, present, late, notYet, absent, onLeave, noSchedule, openCheckouts, pendingRequests, openLocationReviews,
-    incomplete, incompleteList, pendingList: pendingRows?.items ?? [], payroll, missingDefaultSchedule: def === 0,
+    incomplete, incompleteList, pendingList: pendingRows ? pendingRows.items.filter((l) => !lockedIds.has(l.employeeId)) : [], payroll, missingDefaultSchedule: def === 0,
     setup: { attendanceConfirmed: !!settings?.attendancePolicyConfirmedAt, payrollRulesConfirmed: !!settings?.payrollRulesConfirmedAt },
   };
 }

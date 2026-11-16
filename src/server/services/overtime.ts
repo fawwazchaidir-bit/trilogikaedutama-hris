@@ -11,6 +11,7 @@ import { dateToIso, isoToDate } from "../json";
 import { getSettings } from "./settings";
 import { notifyUsers } from "./notifications";
 import { assertMayReview, authorizeReview, reviewableMap, submitReviewers } from "./org";
+import { assertMayDecideRequestOf, excludeHrAccountRequests } from "../employee-guard";
 import type { OvertimeApproval } from "@/lib/payroll";
 import { addDays, timeToMinutes, todayIso, minutesToTime } from "@/lib/time";
 import { formatDateShort, formatDuration } from "@/lib/format";
@@ -168,8 +169,8 @@ export async function listOvertime(actor: Actor, raw: unknown = {}): Promise<Pag
   return { items: await toDtos(rows), total, page, pageSize, pageCount: Math.max(Math.ceil(total / pageSize), 1) };
 }
 
-export async function pendingOvertimeCount(): Promise<number> {
-  return prisma.overtimeRequest.count({ where: { status: "PENDING" } });
+export async function pendingOvertimeCount(actor: Actor): Promise<number> {
+  return prisma.overtimeRequest.count({ where: { status: "PENDING", ...excludeHrAccountRequests(actor) } });
 }
 
 // ─────────────────────────── Persetujuan ───────────────────────────
@@ -246,6 +247,7 @@ export async function cancelOvertime(actor: Actor, id: string, raw: unknown): Pr
   const isReviewer = actorCan(actor, "overtime:review");
   if (!isOwner && !isReviewer) throw Errors.forbidden();
   if (isOwner && !isReviewer && req0.status !== "PENDING") throw Errors.forbidden("Pengajuan yang sudah diproses hanya dapat dibatalkan oleh HR.");
+  if (!isOwner) await assertMayDecideRequestOf(prisma, actor, req0.employeeId);   // pengajuan akun HR: hanya Direktur yang membatalkan milik orang lain
   if (req0.status === "APPROVED" && !input.reason) throw Errors.validation("Alasan pembatalan wajib diisi untuk pengajuan yang sudah disetujui.", { reason: "Wajib diisi" });
 
   return transaction(async (tx) => {

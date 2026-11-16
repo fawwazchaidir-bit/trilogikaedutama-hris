@@ -15,7 +15,7 @@ import type { OvertimeDto, OvertimeReviewResult } from "@/server/services/overti
 
 type Action = { kind: "APPROVE" | "REJECT" | "CANCEL"; item: OvertimeDto };
 
-export function OvertimeReviewTable({ items, canReview, selfEmployeeId, isSuper }: { items: OvertimeDto[]; canReview: boolean; selfEmployeeId: string | null; isSuper: boolean }) {
+export function OvertimeReviewTable({ items, canReview, selfEmployeeId, isSuper, lockedEmployeeIds = [] }: { items: OvertimeDto[]; canReview: boolean; selfEmployeeId: string | null; isSuper: boolean; lockedEmployeeIds?: string[] }) {
   const router = useRouter();
   const toast = useToast();
   const [action, setAction] = useState<Action | null>(null);
@@ -47,6 +47,7 @@ export function OvertimeReviewTable({ items, canReview, selfEmployeeId, isSuper 
           <thead><tr><Th>Karyawan</Th><Th>Tanggal & jam</Th><Th align="right">Diajukan</Th><Th align="right">Disetujui</Th><Th>Pekerjaan</Th><Th>Status</Th>{canReview && <Th align="right">Aksi</Th>}</tr></thead>
           <tbody>{items.map((o) => {
             const own = selfEmployeeId === o.employeeId && !isSuper;
+            const directorOnly = lockedEmployeeIds.includes(o.employeeId);   // pengajuan akun HR: hanya Direktur yang memutuskan
             return (
               <tr key={o.id}>
                 <Td className="font-medium">{o.employeeName}<span className="block text-xs font-normal text-muted">{o.employeeNo}{o.division ? ` · ${o.division}` : ""}</span></Td>
@@ -58,10 +59,11 @@ export function OvertimeReviewTable({ items, canReview, selfEmployeeId, isSuper 
                   {o.status === "CANCELLED" && <span className="mt-1 block text-xs text-muted">Dibatalkan: {o.cancelReason}</span>}</Td>
                 <Td><RequestStatusBadge status={o.status} /></Td>
                 {canReview && <Td align="right"><div className="flex justify-end gap-2">
+                  {directorOnly && (o.status === "PENDING" || o.status === "APPROVED") ? <span className="text-xs text-muted">Hanya Direktur</span> : <>
                   {o.status === "PENDING" && (own ? <span className="text-xs text-muted">Diproses Super Admin</span> : <>
                     <Button size="sm" variant="primary" onClick={() => open({ kind: "APPROVE", item: o })} aria-label={`Setujui lembur ${o.employeeName}`}><Check className="size-3.5" />Setujui</Button>
                     <Button size="sm" variant="danger" onClick={() => open({ kind: "REJECT", item: o })} aria-label={`Tolak lembur ${o.employeeName}`}><X className="size-3.5" />Tolak</Button></>)}
-                  {o.status === "APPROVED" && <Button size="sm" onClick={() => open({ kind: "CANCEL", item: o })}>Batalkan</Button>}
+                  {o.status === "APPROVED" && <Button size="sm" onClick={() => open({ kind: "CANCEL", item: o })}>Batalkan</Button>}</>}
                 </div></Td>}
               </tr>
             );
