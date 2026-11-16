@@ -20,6 +20,8 @@ const fail = async (p: Promise<unknown>) => { try { await p; return null; } catc
 const A = 0, B = 1;
 const employeeOf = (i: number) => fx.empIds[i]!;
 /** JSON.stringify yang tahan BigInt (ID audit/notifikasi bertipe BigInt). */
+/** Token tinjauan yang dilihat pemutus (seperti halaman yang baru dimuat). Pengajuan yang sudah tidak menunggu tidak punya token → token palsu (harus ditolak karena sudah diputuskan). */
+const tokenOf = async (id: string) => (await listProfileRequests(fx.superAdmin, { status: "all" })).items.find((i) => i.id === id)?.reviewToken ?? "tidak-ada-token-aktif";
 const dump = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
 
 /** HR yang JUGA karyawan (akunnya tertaut ke data karyawannya sendiri). */
@@ -55,7 +57,7 @@ describe("mengajukan", () => {
     const r = await submitProfileRequest(fx.emp1, { phone: "0899-0000-0000", position: "Direktur", employmentStatus: "PERMANENT", employeeId: employeeOf(B), salary: 99_000_000 });
     expect(r.items.map((i) => i.key)).toEqual(["phone"]);
     expect(r.employeeId).toBe(employeeOf(A));     // selalu dari sesi, bukan dari isian
-    await decideProfileRequest(fx.hr, r.id, { decision: "APPROVE" });
+    await decideProfileRequest(fx.hr, r.id, { decision: "APPROVE", seen: await tokenOf(r.id) });
     const e = await prisma.employee.findUniqueOrThrow({ where: { id: employeeOf(A) } });
     expect(e.position).toBe("Staf");
     expect(e.phone).toBe("0899-0000-0000");
@@ -109,7 +111,7 @@ describe("rekening gaji", () => {
 
   it("disetujui → rekening karyawan berganti (terenkripsi) dan nomor lama tidak tersisa", async () => {
     const r = await submitProfileRequest(fx.emp1, { bankAccountNo: "9876543210" });
-    await decideProfileRequest(fx.hr, r.id, { decision: "APPROVE" });
+    await decideProfileRequest(fx.hr, r.id, { decision: "APPROVE", seen: await tokenOf(r.id) });
     const e = await prisma.employee.findUniqueOrThrow({ where: { id: employeeOf(A) } });
     expect(decryptField(e.bankAccountEnc!)).toBe("9876543210");
     expect(e.bankAccountLast4).toBe("3210");
@@ -120,7 +122,7 @@ describe("rekening gaji", () => {
 describe("memutuskan", () => {
   it("HR menyetujui → data berlaku, karyawan diberi tahu, tercatat di audit", async () => {
     const r = await submitProfileRequest(fx.emp1, { phone: "0813-1111-2222", birthPlace: "Sleman", birthDate: "1995-03-04" });
-    const d = await decideProfileRequest(fx.hr, r.id, { decision: "APPROVE", note: "OK" });
+    const d = await decideProfileRequest(fx.hr, r.id, { decision: "APPROVE", seen: await tokenOf(r.id), note: "OK" });
     expect(d.status).toBe("APPROVED");
     const dto = await getEmployee(fx.hr, employeeOf(A));
     expect(dto).toMatchObject({ phone: "0813-1111-2222", birthPlace: "Sleman", birthDate: "1995-03-04" });
@@ -141,14 +143,14 @@ describe("memutuskan", () => {
 
   it("Direktur dapat mengambil alih memutuskan pengajuan karyawan biasa", async () => {
     const r = await submitProfileRequest(fx.emp1, { address: "Jl. Baru 2" });
-    expect((await decideProfileRequest(fx.superAdmin, r.id, { decision: "APPROVE" })).status).toBe("APPROVED");
+    expect((await decideProfileRequest(fx.superAdmin, r.id, { decision: "APPROVE", seen: await tokenOf(r.id) })).status).toBe("APPROVED");
   });
 
   it("karyawan biasa tidak dapat melihat daftar maupun memutuskan", async () => {
     const r = await submitProfileRequest(fx.emp1, { address: "Jl. Baru 2" });
     expect((await fail(listProfileRequests(fx.emp2)))?.code).toBe("FORBIDDEN");
-    expect((await fail(decideProfileRequest(fx.emp2, r.id, { decision: "APPROVE" })))?.code).toBe("FORBIDDEN");
-    expect((await fail(decideProfileRequest(fx.emp1, r.id, { decision: "APPROVE" })))?.code).toBe("FORBIDDEN");   // bukan juga oleh dirinya sendiri
+    expect((await fail(decideProfileRequest(fx.emp2, r.id, { decision: "APPROVE", seen: await tokenOf(r.id) })))?.code).toBe("FORBIDDEN");
+    expect((await fail(decideProfileRequest(fx.emp1, r.id, { decision: "APPROVE", seen: await tokenOf(r.id) })))?.code).toBe("FORBIDDEN");   // bukan juga oleh dirinya sendiri
     expect((await prisma.employeeProfileRequest.findUniqueOrThrow({ where: { id: r.id } })).status).toBe("PENDING");
   });
 
@@ -160,8 +162,8 @@ describe("memutuskan", () => {
   it("dua keputusan serentak: tepat satu yang menang, data diterapkan sekali", async () => {
     const r = await submitProfileRequest(fx.emp1, { phone: "0813-1111-2222" });
     const res = await Promise.allSettled([
-      decideProfileRequest(fx.hr, r.id, { decision: "APPROVE" }),
-      decideProfileRequest(fx.superAdmin, r.id, { decision: "APPROVE" }),
+      decideProfileRequest(fx.hr, r.id, { decision: "APPROVE", seen: await tokenOf(r.id) }),
+      decideProfileRequest(fx.superAdmin, r.id, { decision: "APPROVE", seen: await tokenOf(r.id) }),
       decideProfileRequest(fx.hr, r.id, { decision: "REJECT", note: "Ditolak serentak" }),
     ]);
     expect(res.filter((x) => x.status === "fulfilled")).toHaveLength(1);
@@ -172,7 +174,7 @@ describe("memutuskan", () => {
   it("menyetujui karyawan yang sudah nonaktif ditolak", async () => {
     const r = await submitProfileRequest(fx.emp1, { phone: "0813-1111-2222" });
     await prisma.employee.update({ where: { id: employeeOf(A) }, data: { isActive: false } });
-    expect((await fail(decideProfileRequest(fx.hr, r.id, { decision: "APPROVE" })))?.code).toBe("VALIDATION");
+    expect((await fail(decideProfileRequest(fx.hr, r.id, { decision: "APPROVE", seen: await tokenOf(r.id) })))?.code).toBe("VALIDATION");
   });
 
   it("data diubah pihak lain sejak diajukan → ditandai 'stale' (tetap dapat diputuskan)", async () => {
@@ -187,11 +189,11 @@ describe("pemisahan tugas: HR dan data dirinya sendiri", () => {
   it("HR tidak dapat memutuskan pengajuannya SENDIRI; Direktur dapat", async () => {
     const { actor, employeeId } = await hrWhoIsEmployee();
     const r = await submitProfileRequest(actor, { bankAccountNo: "5555666677" });
-    expect((await fail(decideProfileRequest(actor, r.id, { decision: "APPROVE" })))?.code).toBe("FORBIDDEN");
+    expect((await fail(decideProfileRequest(actor, r.id, { decision: "APPROVE", seen: await tokenOf(r.id) })))?.code).toBe("FORBIDDEN");
     expect((await prisma.employeeProfileRequest.findUniqueOrThrow({ where: { id: r.id } })).status).toBe("PENDING");
     expect((await listProfileRequests(actor)).items.find((i) => i.id === r.id)).toMatchObject({ own: true, canDecide: false });
     expect((await listProfileRequests(fx.superAdmin)).items.find((i) => i.id === r.id)).toMatchObject({ own: false, canDecide: true });
-    await decideProfileRequest(fx.superAdmin, r.id, { decision: "APPROVE" });
+    await decideProfileRequest(fx.superAdmin, r.id, { decision: "APPROVE", seen: await tokenOf(r.id) });
     expect((await prisma.employee.findUniqueOrThrow({ where: { id: employeeId } })).bankAccountLast4).toBe("6677");
   });
 
@@ -199,7 +201,7 @@ describe("pemisahan tugas: HR dan data dirinya sendiri", () => {
     const { actor } = await hrWhoIsEmployee();
     const hr2 = await makeUser("hr2@uji.test", "HR Dua", "HR_ADMIN");
     const r = await submitProfileRequest(actor, { bankAccountNo: "5555666677" });
-    const e = await fail(decideProfileRequest(hr2, r.id, { decision: "APPROVE" }));
+    const e = await fail(decideProfileRequest(hr2, r.id, { decision: "APPROVE", seen: await tokenOf(r.id) }));
     expect(e?.code).toBe("FORBIDDEN");
     expect(e?.message).toMatch(/akun HR hanya dapat diputuskan oleh Direktur/);
     expect((await fail(decideProfileRequest(hr2, r.id, { decision: "REJECT", note: "Tidak sah" })))?.code).toBe("FORBIDDEN");
@@ -249,7 +251,7 @@ describe("membatalkan & riwayat", () => {
     expect((await fail(cancelProfileRequest(fx.emp2, r.id)))?.code).toBe("NOT_FOUND");
     expect((await cancelProfileRequest(fx.emp1, r.id)).status).toBe("CANCELLED");
     expect((await fail(cancelProfileRequest(fx.emp1, r.id)))?.code).toBe("CONFLICT");
-    expect((await fail(decideProfileRequest(fx.hr, r.id, { decision: "APPROVE" })))?.code).toBe("CONFLICT");
+    expect((await fail(decideProfileRequest(fx.hr, r.id, { decision: "APPROVE", seen: await tokenOf(r.id) })))?.code).toBe("CONFLICT");
   });
 
   it("riwayat saya hanya memuat pengajuan sendiri", async () => {
@@ -262,7 +264,7 @@ describe("membatalkan & riwayat", () => {
 
   it("yang sudah diputuskan terkunci di basis data: tidak dapat diubah atau dihapus", async () => {
     const r = await submitProfileRequest(fx.emp1, { phone: "0813-1111-2222" });
-    await decideProfileRequest(fx.hr, r.id, { decision: "APPROVE" });
+    await decideProfileRequest(fx.hr, r.id, { decision: "APPROVE", seen: await tokenOf(r.id) });
     await expect(prisma.$executeRaw`UPDATE employee_profile_requests SET "decisionNote"='diubah' WHERE id=${r.id}::uuid`).rejects.toThrow(/terkunci/);
     await expect(prisma.$executeRaw`DELETE FROM employee_profile_requests WHERE id=${r.id}::uuid`).rejects.toThrow(/tidak boleh dihapus/);
   });
@@ -293,4 +295,126 @@ describe("tempat & tanggal lahir pada formulir HR", () => {
     expect((await fail(createEmployee(fx.hr, { ...base, birthDate: "2999-01-01" })))?.code).toBe("VALIDATION");
     await expect(prisma.employee.update({ where: { id: employeeOf(A) }, data: { birthDate: isoToDate("1800-01-01") } })).rejects.toThrow();
   });
+});
+
+describe("persetujuan atas data yang berubah / karyawan dinonaktifkan SESUDAH ditinjau", () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const decideLog = (id: string) => prisma.auditLog.findFirst({ where: { action: "profile_request.approve", entityId: id } });
+  const stillPending = async (id: string) => expect((await prisma.employeeProfileRequest.findUniqueOrThrow({ where: { id } })).status).toBe("PENDING");
+
+  it("persetujuan tanpa token tinjauan ditolak (422) dan tidak ada yang berubah", async () => {
+    const r = await submitProfileRequest(fx.emp1, { phone: "0813-1111-2222" });
+    for (const body of [{ decision: "APPROVE" }, { decision: "APPROVE", seen: "" }]) {
+      expect(await fail(decideProfileRequest(fx.hr, r.id, body))).toMatchObject({ code: "VALIDATION" });
+    }
+    expect((await prisma.employee.findUniqueOrThrow({ where: { id: employeeOf(A) } })).phone).toBe("0812-0000-1001");
+    await stillPending(r.id);
+    // menolak tidak memerlukan token
+    expect((await decideProfileRequest(fx.hr, r.id, { decision: "REJECT", note: "Tidak sesuai data" })).status).toBe("REJECTED");
+  });
+
+  it("skenario Anda: HR membuka daftar → Direktur mengubah data yang sama → HR menyetujui = DITOLAK; nilai terbaru tidak tertimpa; setelah membuka ulang bisa disetujui dan audit memuat nilai SEBENARNYA", async () => {
+    const r = await submitProfileRequest(fx.emp1, { phone: "0813-1111-2222" });
+    const opened = await tokenOf(r.id);                                                        // HR membuka daftar (layar memegang token ini)
+    await updateEmployee(fx.superAdmin, employeeOf(A), { employeeNo: "TE-001", fullName: "Ayu Lestari", position: "Staf", divisionId: fx.divisionA, employmentStatus: "PERMANENT", joinDate: "2025-01-01", phone: "0811-9999-0000" });
+
+    const e = await fail(decideProfileRequest(fx.hr, r.id, { decision: "APPROVE", seen: opened }));
+    expect(e).toMatchObject({ code: "CONFLICT", extra: { reason: "CHANGED_SINCE_REVIEW" } });
+    expect(e!.message).toMatch(/Telepon/);
+    expect((await prisma.employee.findUniqueOrThrow({ where: { id: employeeOf(A) } })).phone).toBe("0811-9999-0000");   // perubahan terbaru TIDAK tertimpa
+    await stillPending(r.id);
+    expect(await decideLog(r.id)).toBeNull();
+
+    // HR membuka ulang: nilai terbaru terlihat, ditandai berubah sejak diajukan
+    const reopened = (await listProfileRequests(fx.hr)).items.find((i) => i.id === r.id)!;
+    expect(reopened.stale).toEqual(["Telepon"]);
+    expect(reopened.items.find((i) => i.key === "phone")).toMatchObject({ before: "0812-0000-1001", current: "0811-9999-0000", after: "0813-1111-2222" });
+    expect(reopened.reviewToken).not.toBe(opened);
+    expect((await decideProfileRequest(fx.hr, r.id, { decision: "APPROVE", seen: reopened.reviewToken! })).status).toBe("APPROVED");
+    expect((await prisma.employee.findUniqueOrThrow({ where: { id: employeeOf(A) } })).phone).toBe("0813-1111-2222");
+
+    // audit: "sebelum" = nilai yang BENAR-BENAR ada tepat sebelum diterapkan (0811…), bukan nilai saat diajukan (0812…); selisih dari pengajuan dicatat terpisah
+    const a = (await decideLog(r.id))!;
+    expect(a.before).toMatchObject({ phone: "0811-9999-0000" });
+    expect(a.after).toMatchObject({ phone: "0813-1111-2222", staleSinceSubmission: ["Telepon"], submittedBefore: { phone: "0812-0000-1001" } });
+    expect(a.summary).toMatch(/sudah berubah sejak diajukan: Telepon/);
+  });
+
+  it("perubahan pada kolom LAIN yang tidak diajukan tidak membatalkan persetujuan", async () => {
+    const r = await submitProfileRequest(fx.emp1, { phone: "0813-1111-2222" });
+    const opened = await tokenOf(r.id);
+    await prisma.employee.update({ where: { id: employeeOf(A) }, data: { position: "Staf Senior", address: "Jl. Lain 7" } });
+    expect((await decideProfileRequest(fx.hr, r.id, { decision: "APPROVE", seen: opened })).status).toBe("APPROVED");
+  });
+
+  it("rekening: dua nomor BERBEDA berakhiran sama terdeteksi (bukan hanya 4 digit terakhir); nomor lengkap tidak pernah muncul di audit/DTO", async () => {
+    const r = await submitProfileRequest(fx.emp1, { bankAccountNo: "9876543210" });            // rekening lama berakhir 7890 (1234567890)
+    expect((await listProfileRequests(fx.hr)).items[0]!.stale).toEqual([]);
+    const opened = await tokenOf(r.id);
+    // rekening diganti pihak lain ke nomor LAIN yang berakhiran sama (…7890): pemeriksaan 4 digit akan menganggapnya tidak berubah
+    await prisma.employee.update({ where: { id: employeeOf(A) }, data: { bankAccountEnc: encryptField("5550007890"), bankAccountLast4: "7890" } });
+    const reopened = (await listProfileRequests(fx.hr)).items[0]!;
+    expect(reopened.stale).toEqual(["Nomor rekening"]);
+    expect(reopened.items.find((i) => i.key === "bankAccountNo")!.current).not.toMatch(/\d{5,}/);   // tetap disamarkan
+
+    const e = await fail(decideProfileRequest(fx.hr, r.id, { decision: "APPROVE", seen: opened }));
+    expect(e).toMatchObject({ code: "CONFLICT", extra: { reason: "CHANGED_SINCE_REVIEW" } });
+    expect(decryptField((await prisma.employee.findUniqueOrThrow({ where: { id: employeeOf(A) } })).bankAccountEnc!)).toBe("5550007890");   // tidak tertimpa
+
+    expect((await decideProfileRequest(fx.hr, r.id, { decision: "APPROVE", seen: reopened.reviewToken! })).status).toBe("APPROVED");
+    const a = (await decideLog(r.id))!;
+    expect(a.before).toMatchObject({ bankAccountNo: expect.stringMatching(/7890/) });
+    const all = dump([a, reopened, await listNotifications(fx.emp1, 20)]);
+    for (const full of ["1234567890", "5550007890", "9876543210"]) expect(all).not.toContain(full);
+  });
+
+  /**
+   * Dua aksi berdekatan, deterministik: transaksi lain MEMEGANG kunci baris karyawan (seperti penonaktifan/pengubahan data yang sedang berjalan); persetujuan yang sudah dimulai
+   * harus MENUNGGU kunci itu, lalu dinilai atas keadaan SEGAR — bukan atas data yang dibaca sebelum kunci.
+   */
+  async function whileEmployeeLocked(id: string, token: string, mutate: (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) => Promise<unknown>) {
+    let pending!: Promise<AppError | null>;
+    let settledEarly = false;
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT 1 FROM employees WHERE id = ${employeeOf(A)}::uuid FOR UPDATE`;
+      pending = fail(decideProfileRequest(fx.hr, id, { decision: "APPROVE", seen: token }));
+      void pending.then(() => { settledEarly = true; });
+      await sleep(700);
+      expect(settledEarly, "persetujuan tidak boleh selesai selagi kunci baris karyawan dipegang transaksi lain").toBe(false);
+      await mutate(tx);
+    });
+    return pending;
+  }
+
+  it("karyawan dinonaktifkan SELAGI persetujuan berjalan → persetujuan gagal seluruhnya; rekening dari pengajuan tidak tersimpan", async () => {
+    const r = await submitProfileRequest(fx.emp1, { bankAccountNo: "9876543210", phone: "0813-1111-2222" });
+    const token = await tokenOf(r.id);
+    const e = await whileEmployeeLocked(r.id, token, (tx) => tx.employee.update({ where: { id: employeeOf(A) }, data: { isActive: false, endDate: isoToDate("2026-11-10") } }));
+    expect(e).toMatchObject({ code: "VALIDATION" });
+    expect(e!.message).toMatch(/tidak aktif/);
+    const emp = await prisma.employee.findUniqueOrThrow({ where: { id: employeeOf(A) } });
+    expect(emp.isActive).toBe(false);
+    expect(emp.phone).toBe("0812-0000-1001");
+    expect(decryptField(emp.bankAccountEnc!)).toBe("1234567890");                              // rekening TIDAK berubah pada karyawan nonaktif
+    await stillPending(r.id);
+    expect(await decideLog(r.id)).toBeNull();
+    expect((await prisma.notification.findMany({ where: { type: "profile.decision" } }))).toHaveLength(0);
+  }, 30_000);
+
+  it("data diubah SELAGI persetujuan berjalan → persetujuan ditolak (CHANGED_SINCE_REVIEW); perubahan yang masuk lebih dulu tidak tertimpa", async () => {
+    const r = await submitProfileRequest(fx.emp1, { phone: "0813-1111-2222" });
+    const token = await tokenOf(r.id);
+    const e = await whileEmployeeLocked(r.id, token, (tx) => tx.employee.update({ where: { id: employeeOf(A) }, data: { phone: "0811-5555-6666" } }));
+    expect(e).toMatchObject({ code: "CONFLICT", extra: { reason: "CHANGED_SINCE_REVIEW" } });
+    expect((await prisma.employee.findUniqueOrThrow({ where: { id: employeeOf(A) } })).phone).toBe("0811-5555-6666");
+    await stillPending(r.id);
+  }, 30_000);
+
+  it("kontrol: tanpa perubahan apa pun persetujuan yang menunggu kunci tetap berhasil", async () => {
+    const r = await submitProfileRequest(fx.emp1, { phone: "0813-1111-2222" });
+    const token = await tokenOf(r.id);
+    const e = await whileEmployeeLocked(r.id, token, async () => undefined);
+    expect(e).toBeNull();
+    expect((await prisma.employee.findUniqueOrThrow({ where: { id: employeeOf(A) } })).phone).toBe("0813-1111-2222");
+  }, 30_000);
 });

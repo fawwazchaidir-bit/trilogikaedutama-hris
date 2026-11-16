@@ -9,7 +9,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { RequestStatusBadge } from "@/components/ui/badge";
 import { TextAreaField } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { api, errorMessage } from "@/lib/api-client";
+import { api, ApiClientError, errorMessage } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/format";
 import { ProfileChanges } from "@/components/profile-changes";
 import type { ProfileRequestDto } from "@/server/services/profile-requests";
@@ -29,10 +29,16 @@ export function ProfileRequestInbox({ items, pendingTab }: { items: ProfileReque
     if (!target) return;
     setBusy(true); setError(null);
     try {
-      await api(`/api/profile-requests/${target.req.id}/decision`, { body: { decision: target.decision, note } });
+      // `seen` = keadaan data yang DILIHAT saat daftar dimuat; server menolak bila data berubah sesudahnya (tidak menimpa perubahan terbaru).
+      await api(`/api/profile-requests/${target.req.id}/decision`, { body: { decision: target.decision, note, ...(target.decision === "APPROVE" ? { seen: target.req.reviewToken } : {}) } });
       toast.success(target.decision === "APPROVE" ? "Perubahan disetujui dan sudah berlaku." : "Pengajuan ditolak.");
       setTarget(null); router.refresh();
-    } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+    } catch (e) {
+      if (e instanceof ApiClientError && e.code === "CONFLICT" && e.details.reason === "CHANGED_SINCE_REVIEW") {
+        // Data karyawan berubah sejak layar dibuka: muat ulang agar nilai terbaru tampil, lalu pemutus memeriksa dan menyetujui kembali dengan sadar.
+        setTarget(null); toast.error(errorMessage(e)); router.refresh();
+      } else setError(errorMessage(e));
+    } finally { setBusy(false); }
   }
 
   if (items.length === 0) {
@@ -52,13 +58,13 @@ export function ProfileRequestInbox({ items, pendingTab }: { items: ProfileReque
               </div>
               <RequestStatusBadge status={r.status} />
             </div>
-            <ProfileChanges items={r.items} />
+            <ProfileChanges items={r.items} stale={r.stale} showCurrent={r.status === "PENDING"} />
             {r.note && <p className="text-sm"><span className="text-muted">Catatan karyawan:</span> {r.note}</p>}
             {r.status === "PENDING" && r.hasBankChange && (
               <Notice tone="warn">Pengajuan ini mengubah <strong>rekening gaji</strong>. Verifikasi ke karyawan (mis. telepon atau tatap muka) sebelum menyetujui — nomor lengkap hanya terbaca 4 digit terakhir di sini.</Notice>
             )}
             {r.status === "PENDING" && r.stale.length > 0 && (
-              <Notice tone="info">Data berikut sudah berubah sejak pengajuan dikirim: <strong>{r.stale.join(", ")}</strong>. Menyetujui akan menimpanya dengan nilai di atas.</Notice>
+              <Notice tone="warn">Data berikut sudah berubah sejak pengajuan dikirim: <strong>{r.stale.join(", ")}</strong>. Periksa nilai <em>Saat ini</em> di atas — menyetujui akan menimpanya dengan nilai pengajuan.</Notice>
             )}
             {r.status !== "PENDING" && (
               <p className="text-sm text-muted">

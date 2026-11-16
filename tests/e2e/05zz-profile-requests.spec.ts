@@ -171,3 +171,41 @@ test("karyawan biasa tidak melihat menu Perubahan Data dan halamannya tidak dite
   await expect(ayu.page.getByText("Halaman tidak ditemukan")).toBeVisible();
   await ayu.close();
 });
+
+test("data diubah pihak lain SETELAH HR membuka daftar: Setujui ditolak, daftar dimuat ulang dengan nilai terbaru, lalu disetujui dengan sadar", async ({ browser }) => {
+  const citra = await as(browser, USERS.citra);
+  await openProfile(citra.page);
+  await citra.page.getByRole("button", { name: "Ajukan perubahan", exact: true }).click();
+  await citra.page.getByRole("dialog").getByLabel("Telepon").fill("0813-4444-0001");
+  await citra.page.getByRole("dialog").getByRole("button", { name: "Kirim pengajuan" }).click();
+  await expect(citra.page.getByTestId("profile-request-pending")).toBeVisible();
+  await citra.close();
+
+  const hr = await as(browser, USERS.hr);
+  await openInbox(hr.page);                                                                    // HR membuka daftar (layar memegang token tinjauan)
+  const card = hr.page.getByTestId("profile-request").filter({ hasText: "Citra Dewi" });
+  await expect(card).toContainText("0813-4444-0001");
+  const href = (await card.getByRole("link", { name: /Citra Dewi/ }).getAttribute("href"))!;
+
+  // Direktur mengubah data yang sama (telepon) SEBELUM HR menekan Setujui
+  const dir = await as(browser, USERS.pimpinan);
+  const origin = new URL(dir.page.url()).origin;
+  const cur = (await (await dir.page.request.get(`/api/employees/${href.split("/").pop()}`)).json()).data as Record<string, unknown>;
+  const put = await dir.page.request.put(`/api/employees/${href.split("/").pop()}`, { data: { ...cur, phone: "0811-7777-8888" }, headers: { origin } });
+  expect(put.status(), await put.text()).toBe(200);
+  await dir.close();
+
+  await card.getByRole("button", { name: "Setujui" }).click();
+  await hr.page.getByRole("dialog").getByRole("button", { name: "Ya, setujui" }).click();
+  await expect(hr.page.getByText(/Data karyawan berubah sejak layar ini dibuka/).first()).toBeVisible();
+  // dimuat ulang: nilai terbaru tampil dan ditandai berubah; pengajuan masih menunggu
+  const reloaded = hr.page.getByTestId("profile-request").filter({ hasText: "Citra Dewi" });
+  await expect(reloaded.getByTestId("profile-current")).toContainText("0811-7777-8888");
+  await expect(reloaded).toHaveAttribute("data-status", "PENDING");
+
+  // setelah memeriksa nilai terbaru, HR menyetujui dengan sadar → berlaku
+  await reloaded.getByRole("button", { name: "Setujui" }).click();
+  await hr.page.getByRole("dialog").getByRole("button", { name: "Ya, setujui" }).click();
+  await expect(hr.page.getByText("Perubahan disetujui dan sudah berlaku.")).toBeVisible();
+  await hr.close();
+});
