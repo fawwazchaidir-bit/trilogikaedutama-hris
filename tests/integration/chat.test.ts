@@ -57,7 +57,7 @@ describe("direktori ringkas", () => {
   it("hanya nama, jabatan, divisi; tanpa diri sendiri dan akun nonaktif; dapat dicari", async () => {
     const all = await listDirectory(fx.emp1);
     expect(all.find((e) => e.userId === fx.emp1.userId)).toBeUndefined();
-    expect(Object.keys(all[0]!).sort()).toEqual(["division", "name", "position", "userId"]);
+    expect(Object.keys(all[0]!).sort()).toEqual(["division", "name", "photoUrl", "position", "userId"]);   // photoUrl = alamat foto profil (avatar); tetap tanpa email/telepon/NIK
     expect(JSON.stringify(all)).not.toContain("@uji.test");
     await prisma.user.update({ where: { id: fx.loner.userId }, data: { isActive: false } });
     expect((await listDirectory(fx.emp1)).some((e) => e.userId === fx.loner.userId)).toBe(false);

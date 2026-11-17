@@ -2,6 +2,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Hash, MessageSquarePlus, Plus, Search, UserRound, Link2 } from "lucide-react";
+import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { TextField } from "@/components/ui/field";
@@ -13,7 +14,7 @@ import type { ChatDirectoryEntry, ChatRoomDto } from "@/lib/chat/types";
 import { ChatThread } from "./chat-thread";
 import { useChat } from "./chat-provider";
 
-interface Me { userId: string; name: string; canModerate: boolean; canAudit: boolean }
+interface Me { userId: string; name: string; photoUrl?: string | null; canModerate: boolean; canAudit: boolean }
 
 const SECTIONS: { kind: ChatRoomDto["kind"]; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { kind: "CHANNEL", label: "Kanal", icon: Hash }, { kind: "SUBJECT", label: "Penugasan", icon: Link2 }, { kind: "DIRECT", label: "Japri", icon: UserRound },
@@ -120,7 +121,7 @@ function NewDirectDialog({ open, onClose, onPicked }: { open: boolean; onClose: 
         <TextField label="Cari nama" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
         <ul className="max-h-72 divide-y divide-line overflow-auto rounded-md border border-line" aria-label="Hasil pencarian">
           {list.length === 0 ? <li className="px-3 py-3 text-sm text-muted">Tidak ada hasil.</li> : list.map((p) => (
-            <li key={p.userId}><button type="button" disabled={busy !== null} onClick={() => void pick(p)} className="block w-full px-3 py-2 text-left hover:bg-canvas disabled:opacity-60"><span className="text-sm font-medium text-ink">{p.name}</span><span className="block text-xs text-muted">{[p.position, p.division].filter(Boolean).join(" · ") || "—"}</span></button></li>
+            <li key={p.userId}><button type="button" disabled={busy !== null} onClick={() => void pick(p)} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-canvas disabled:opacity-60"><Avatar name={p.name} photoUrl={p.photoUrl} size="sm" /><span className="min-w-0"><span className="block truncate text-sm font-medium text-ink">{p.name}</span><span className="block truncate text-xs text-muted">{[p.position, p.division].filter(Boolean).join(" · ") || "—"}</span></span></button></li>
           ))}
         </ul>
       </div>

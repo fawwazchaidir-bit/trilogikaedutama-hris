@@ -47,7 +47,7 @@ export interface ChatRefCardDto {
 }
 
 export interface ChatMessageDto {
-  id: string; seq: number; senderId: string; senderName: string; kind: "TEXT" | "SYSTEM";
+  id: string; seq: number; senderId: string; senderName: string; /** Foto profil pengirim (avatar); null = inisial. */ senderPhotoUrl: string | null; kind: "TEXT" | "SYSTEM";
   /** null = dihapus / dibersihkan retensi (lihat `deleted` / `purged`). */
   body: string | null; deleted: boolean; purged: boolean; hiddenByModerator: boolean;
   mine: boolean; edited: boolean; createdAt: string;
@@ -68,5 +68,5 @@ export interface ChatRoomDto {
   auditView: boolean;
 }
 
-export interface ChatDirectoryEntry { userId: string; name: string; position: string | null; division: string | null }
+export interface ChatDirectoryEntry { userId: string; name: string; position: string | null; division: string | null; photoUrl: string | null }
 export interface ChatSyncDto { rooms: { id: string; lastSeq: number; rev: number; unread: number }[]; totalUnread: number }

@@ -57,7 +57,8 @@ export async function storeFile(
   tx: Pick<typeof prisma, "storedFile"> = prisma,
 ): Promise<{ id: string; mimeType: string; size: number }> {
   if ((kind === "LOGO" || kind === "SIGNATURE") && !actorCan(actor, "settings:manage")) throw Errors.forbidden();
-  if (kind === "EMPLOYEE_PHOTO" && !actorCan(actor, "employee:manage")) throw Errors.forbidden();
+  // Foto profil: admin kepegawaian (untuk siapa pun) atau karyawan untuk dirinya sendiri (layanan profile-photo memastikan hanya fotonya sendiri yang ditautkan).
+  if (kind === "EMPLOYEE_PHOTO" && !actorCan(actor, "employee:manage") && !actor.employeeId) throw Errors.forbidden();
   if (kind === "LEAVE_ATTACHMENT" && !actor.employeeId && !actorCan(actor, "leave:review")) throw Errors.forbidden();
   if (kind === "ATTENDANCE_PHOTO" && !actor.employeeId) throw Errors.forbidden();
   if (kind === "DOCUMENT" && !actorCan(actor, "document:manage")) throw Errors.forbidden();
@@ -90,7 +91,8 @@ export async function storeFile(
 /**
  * Baca file untuk ditampilkan. Aturan akses:
  *  - LOGO & SIGNATURE: semua pengguna login (tampil di header/slip; tanda tangan tampil pada slip setiap karyawan).
- *  - EMPLOYEE_PHOTO: admin (employee:view) atau karyawan pemilik foto itu sendiri.
+ *  - EMPLOYEE_PHOTO: foto profil yang SEDANG DIPAKAI seorang karyawan terlihat oleh semua pengguna login (tampil sebagai avatar di header dan obrolan);
+ *    foto yang sudah diganti/dihapus hanya dapat dibuka admin (employee:view) atau pengunggahnya.
  *  - LEAVE_ATTACHMENT: peninjau pengajuan (leave:view_all) atau pengunggahnya.
  *  - ATTENDANCE_PHOTO: peninjau absensi (attendance:view_all) atau karyawan pemilik foto itu; pembukaan oleh peninjau dicatat di audit.
  *  - TRAINING_DOCUMENT: anggota/pemantau proyek yang berwenang (lihat assertCanReadTrainingFile); dokumen yang disembunyikan tidak dapat dibuka siapa pun.
@@ -102,10 +104,7 @@ export async function readFileForActor(actor: Actor, id: string) {
   if (!file) throw Errors.notFound("File");
   let ok = file.kind === "LOGO" || file.kind === "SIGNATURE";
   if (file.kind === "EMPLOYEE_PHOTO") {
-    ok = actorCan(actor, "employee:view");
-    if (!ok && actor.employeeId) {
-      ok = (await prisma.employee.count({ where: { id: actor.employeeId, photoFileId: id } })) > 0;
-    }
+    ok = actorCan(actor, "employee:view") || file.uploadedById === actor.userId || (await prisma.employee.count({ where: { photoFileId: id } })) > 0;
   }
   if (file.kind === "LEAVE_ATTACHMENT") {
     ok = actorCan(actor, "leave:view_all") || file.uploadedById === actor.userId;

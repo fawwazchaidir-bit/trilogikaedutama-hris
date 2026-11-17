@@ -11,6 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api-client";
 import { cn } from "@/lib/cn";
 import { canEditMessage } from "@/lib/chat/logic";
+import { Avatar } from "@/components/ui/avatar";
 import { CHAT_LIMITS, type ChatDirectoryEntry, type ChatMessageDto, type ChatRefCardDto, type ChatRoomDto } from "@/lib/chat/types";
 import { MessageText } from "./message-text";
 import { useChat } from "./chat-provider";
@@ -19,10 +20,9 @@ const TZ = "Asia/Jakarta";
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: TZ });
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: TZ });
 const dayKey = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: TZ });
-const initials = (n: string) => n.split(/\s+/).slice(0, 2).map((p) => p[0] ?? "").join("").toUpperCase();
 
 interface Pending { clientMsgId: string; body: string; refs: ChatRefCardDto[]; replyToId: string | null; status: "sending" | "failed"; error?: string }
-interface Me { userId: string; name: string; canModerate: boolean }
+interface Me { userId: string; name: string; photoUrl?: string | null; canModerate: boolean }
 interface Page { items: ChatMessageDto[]; hasMore: boolean; lastSeq: number }
 
 /** Gabungkan pesan server berdasarkan id (yang baru menimpa yang lama) dan urutkan menurut nomor urut. */
@@ -258,7 +258,7 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
           const canEdit = canEditMessage({ senderId: m.senderId, createdAt: new Date(m.createdAt), deletedAt: m.deleted ? new Date() : null, purgedAt: m.purged ? new Date() : null, kind: m.kind }, me.userId);
           return (
             <article key={r.key} id={`m-${m.seq}`} className={cn("group flex gap-2.5", r.head ? "mt-3" : "mt-0.5")}>
-              <div className="w-8 shrink-0">{r.head && <span className="flex size-8 items-center justify-center rounded-full bg-brand-600 text-xs font-semibold text-white" aria-hidden>{initials(m.senderName)}</span>}</div>
+              <div className="w-8 shrink-0">{r.head && <Avatar name={m.senderName} photoUrl={m.senderPhotoUrl} size="sm" />}</div>
               <div className="min-w-0 flex-1">
                 {r.head && <p className="text-sm"><span className="font-semibold text-ink">{m.mine ? "Anda" : m.senderName}</span> <span className="text-xs text-muted">{timeOf(m.createdAt)}</span></p>}
                 {m.replyTo && <p className="mb-0.5 truncate rounded border-l-2 border-brand-200 bg-canvas px-2 py-0.5 text-xs text-muted">↪ {m.replyTo.senderName}: {m.replyTo.snippet}</p>}
@@ -285,7 +285,7 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
         })}
         {outbox.map((p) => (
           <article key={p.clientMsgId} className="mt-3 flex gap-2.5 opacity-80">
-            <div className="w-8 shrink-0"><span className="flex size-8 items-center justify-center rounded-full bg-brand-600 text-xs font-semibold text-white" aria-hidden>{initials(me.name)}</span></div>
+            <div className="w-8 shrink-0"><Avatar name={me.name} photoUrl={me.photoUrl} size="sm" /></div>
             <div className="min-w-0 flex-1">
               <p className="whitespace-pre-wrap break-words text-sm text-ink">{p.body}</p>
               {p.refs.length > 0 && <div className="mt-1 flex flex-wrap gap-1.5">{p.refs.map((c) => <RefCard key={c.id} r={c} small />)}</div>}

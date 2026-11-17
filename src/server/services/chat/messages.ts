@@ -112,7 +112,7 @@ async function toDtos(db: Db, actor: Actor, rows: ChatMessage[]): Promise<ChatMe
     const reply = r.replyToId ? replyBy.get(r.replyToId) : undefined;
     const refs = !deleted && !purged && Array.isArray(r.refs) ? await resolveRefCards(db, actor, r.refs as unknown as ChatRef[]) : [];
     out.push({
-      id: r.id, seq: Number(r.seq), senderId: r.senderId, senderName: people.get(r.senderId)?.name ?? "—", kind: r.kind,
+      id: r.id, seq: Number(r.seq), senderId: r.senderId, senderName: people.get(r.senderId)?.name ?? "—", senderPhotoUrl: people.get(r.senderId)?.photoUrl ?? null, kind: r.kind,
       body: deleted || purged ? null : r.body, deleted, purged, hiddenByModerator: deleted && !!r.deletedById && r.deletedById !== r.senderId,
       mine: r.senderId === actor.userId, edited: !!r.editedAt, createdAt: r.createdAt.toISOString(),
       replyTo: reply ? { id: reply.id, senderName: people.get(reply.senderId)?.name ?? "—", snippet: reply.deletedAt ? "Pesan dihapus" : reply.body ? snippet(reply.body, 60) : "—" } : null,
