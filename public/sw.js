@@ -18,7 +18,10 @@ self.addEventListener("push", (event) => {
     icon: "/brand/logo.png",
     badge: "/brand/logo.png",
     data: { href: safeHref(data.href) },
+    timestamp: Date.now(),
   };
+  // Mendesak (persetujuan, tenggat hari ini, eskalasi, keamanan): tetap tampil sampai Anda menutup atau membukanya.
+  if (data.urgent === true) options.requireInteraction = true;
   if (data.tag) options.tag = String(data.tag).slice(0, 60);
   // Peramban mewajibkan setiap push menampilkan notifikasi (userVisibleOnly).
   event.waitUntil(self.registration.showNotification(title, options));

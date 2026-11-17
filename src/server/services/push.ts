@@ -9,6 +9,7 @@ import { PushGoneError } from "@/lib/webpush";
 import { pushSubscribeSchema, pushUnsubscribeSchema } from "@/lib/validation/push";
 import { pushAvailable, sendPush } from "../notify/transports";
 import { assertUuid } from "./training/shared";
+import { typeDef } from "@/lib/notification-catalog";
 
 export const MAX_PUSH_DEVICES = 10;
 
@@ -74,14 +75,17 @@ export async function removePushDevice(actor: Actor, id: string): Promise<void> 
 }
 
 /** Pesan uji LANGSUNG ke semua perangkat milik pengguna (pembatas 5/jam ada pada pemanggil). Mengembalikan jumlah perangkat yang menerima. */
-export async function sendTestPush(actor: Actor, brand: string): Promise<number> {
+export async function sendTestPush(actor: Actor, brand: string, type?: string): Promise<number> {
   if (!pushAvailable()) throw Errors.validation("Notifikasi desktop belum diaktifkan di server (kunci VAPID belum diisi).");
   const subs = await prisma.pushSubscription.findMany({ where: { userId: actor.userId } });
   if (subs.length === 0) throw Errors.validation("Belum ada perangkat yang diaktifkan. Klik “Aktifkan di browser ini” terlebih dulu.");
   let ok = 0, lastError = "";
   for (const s of subs) {
     try {
-      await sendPush({ endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth }, { title: `[${brand}] Uji notifikasi desktop`, body: "Bila Anda melihat ini, notifikasi desktop berfungsi.", href: "/akun", tag: "uji" });
+      const def = type ? typeDef(type) : undefined;
+      await sendPush({ endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth },
+        def ? { title: `[${brand}] Contoh: ${def.label}`, body: `${def.description} (contoh — bukan peristiwa nyata)`, href: "/akun", tag: `uji-${def.type}`, ...(def.urgent ? { urgent: true } : {}) }
+            : { title: `[${brand}] Uji notifikasi desktop`, body: "Bila Anda melihat ini, notifikasi desktop berfungsi.", href: "/akun", tag: "uji" });
       await prisma.pushSubscription.update({ where: { id: s.id }, data: { lastSuccessAt: new Date() } });
       ok++;
     } catch (e) {

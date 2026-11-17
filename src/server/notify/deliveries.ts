@@ -4,6 +4,8 @@ import { prisma } from "../db";
 import { env } from "../env";
 import { PushGoneError } from "@/lib/webpush";
 import { emailAvailable, pushAvailable, sendEmail, sendPush, sendWhatsapp, whatsappAvailable } from "./transports";
+import { desktopGate, emailGate } from "../services/notification-prefs";
+import { typeDef } from "@/lib/notification-catalog";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -11,7 +13,7 @@ export const MAX_ATTEMPTS = 5;
 /** Masa sewa baris yang sedang diproses: bila pekerja mati, baris dicoba lagi setelah ini. */
 const LEASE_SECONDS = 300;
 
-export interface QueuedNotification { id: bigint; userId: string; title: string; body: string | null; href: string | null }
+export interface QueuedNotification { id: bigint; userId: string; type: string; title: string; body: string | null; href: string | null }
 
 /** Isi pesan teks untuk email/WhatsApp — sengaja ringkas dan tanpa data sensitif (angka gaji tidak pernah dikirim). */
 export function composeMessage(brand: string, n: { title: string; body: string | null; href: string | null }): { subject: string; text: string } {
@@ -22,27 +24,32 @@ export function composeMessage(brand: string, n: { title: string; body: string |
 /**
  * Antrekan pengiriman email/WhatsApp untuk notifikasi yang baru dibuat. Dipanggil DI DALAM transaksi yang sama dengan
  * peristiwanya (transactional outbox): bila transaksi gagal, tidak ada pesan terkirim; bila berhasil, pesan pasti masuk antrean.
- * Hanya saluran yang dikonfigurasi DAN dipilih pengguna (dan punya alamat/nomor) yang diantrekan.
+ * Hanya saluran yang dikonfigurasi DAN dipilih pengguna (dan punya alamat/nomor) yang diantrekan. Email juga hanya untuk JENIS yang dipilih kebijakan lembaga
+ * (bawaan per peran yang disetel Direktur); notifikasi desktop mengikuti pilihan jenis pengguna.
  */
 export async function queueDeliveries(db: Db, rows: QueuedNotification[]): Promise<number> {
   if (rows.length === 0 || (!emailAvailable() && !whatsappAvailable() && !pushAvailable())) return 0;
   const users = await db.user.findMany({
     where: { id: { in: [...new Set(rows.map((r) => r.userId))] }, isActive: true },
-    select: { id: true, email: true, notifyEmail: true, notifyWhatsapp: true, whatsappNumber: true },
+    select: { id: true, email: true, role: true, notifyEmail: true, notifyWhatsapp: true, whatsappNumber: true },
   });
   if (users.length === 0) return 0;
   const byId = new Map(users.map((u) => [u.id, u]));
   // Notifikasi desktop: satu pengiriman per perangkat yang SENGAJA diaktifkan pengguna (langganan push).
   const subs = pushAvailable() ? await db.pushSubscription.findMany({ where: { userId: { in: users.map((u) => u.id) } }, select: { userId: true, endpoint: true } }) : [];
+  // Pilihan JENIS notifikasi desktop per pengguna (bawaan menurut peran + pilihan sendiri): jenis yang dimatikan tidak diantrekan sama sekali.
+  const desktopOk = subs.length ? await desktopGate(db, users, rows.map((r) => r.type)) : () => true;
+  // Kebijakan jenis EMAIL per peran (Direktur): jenis yang tidak dipilih tidak diantrekan ke email (tetap tampil di lonceng aplikasi).
+  const emailOk = emailAvailable() && users.some((u) => u.notifyEmail && u.email) ? await emailGate(db, users, rows.map((r) => r.type)) : () => true;
   const brand = (await db.companySettings.findUnique({ where: { id: 1 }, select: { name: true } }))?.name ?? "Trilogika Edutama";
   const data: Prisma.NotificationDeliveryCreateManyInput[] = [];
   for (const r of rows) {
     const u = byId.get(r.userId);
     if (!u) continue;
     const msg = composeMessage(brand, r);
-    if (emailAvailable() && u.notifyEmail && u.email) data.push({ notificationId: r.id, userId: u.id, channel: "EMAIL", toAddress: u.email, subject: msg.subject, body: msg.text });
+    if (emailAvailable() && u.notifyEmail && u.email && emailOk(u.id, r.type)) data.push({ notificationId: r.id, userId: u.id, channel: "EMAIL", toAddress: u.email, subject: msg.subject, body: msg.text });
     if (whatsappAvailable() && u.notifyWhatsapp && u.whatsappNumber) data.push({ notificationId: r.id, userId: u.id, channel: "WHATSAPP", toAddress: u.whatsappNumber, subject: null, body: msg.text });
-    for (const s of subs) if (s.userId === u.id) data.push({ notificationId: r.id, userId: u.id, channel: "PUSH", toAddress: s.endpoint, subject: r.title, body: r.body ?? "" });
+    if (desktopOk(u.id, r.type)) for (const s of subs) if (s.userId === u.id) data.push({ notificationId: r.id, userId: u.id, channel: "PUSH", toAddress: s.endpoint, subject: r.title, body: r.body ?? "" });
   }
   if (data.length) await db.notificationDelivery.createMany({ data });
   return data.length;
@@ -72,12 +79,21 @@ export async function processDeliveries(opts: { limit?: number } = {}): Promise<
   const result: ProcessResult = { claimed: claimed.length, sent: 0, failed: 0, retried: 0, skipped: 0 };
   for (const d of claimed) {
     // Pengguna dinonaktifkan / mematikan saluran setelah antrean dibuat → lewati.
-    const u = d.userId ? await prisma.user.findUnique({ where: { id: d.userId }, select: { isActive: true, notifyEmail: true, notifyWhatsapp: true } }) : null;
+    const u = d.userId ? await prisma.user.findUnique({ where: { id: d.userId }, select: { isActive: true, role: true, notifyEmail: true, notifyWhatsapp: true } }) : null;
     // Push tidak punya sakelar per pengguna: langganan perangkat itu sendiri adalah persetujuannya (dicek di bawah).
     if (d.userId && (!u || !u.isActive || (d.channel === "EMAIL" ? !u.notifyEmail : d.channel === "WHATSAPP" ? !u.notifyWhatsapp : false))) {
       await prisma.notificationDelivery.update({ where: { id: d.id }, data: { status: "SKIPPED", lastError: "Pengguna nonaktif / saluran dimatikan" } });
       result.skipped++;
       continue;
+    }
+    // Kebijakan jenis email diubah Direktur setelah antrean dibuat → lewati (email tanpa baris Notification, mis. uji, tidak dipengaruhi).
+    if (d.channel === "EMAIL" && d.userId && u && d.notificationId) {
+      const n = await prisma.notification.findFirst({ where: { id: d.notificationId }, select: { type: true } });
+      if (n && !(await emailGate(prisma, [{ id: d.userId, role: u.role }], [n.type]))(d.userId, n.type)) {
+        await prisma.notificationDelivery.update({ where: { id: d.id }, data: { status: "SKIPPED", lastError: "Jenis notifikasi tidak dikirim lewat email (kebijakan lembaga)" } });
+        result.skipped++;
+        continue;
+      }
     }
     try {
       if (d.channel === "EMAIL") await sendEmail({ to: d.toAddress, subject: d.subject ?? "Notifikasi", text: d.body });
@@ -89,8 +105,14 @@ export async function processDeliveries(opts: { limit?: number } = {}): Promise<
           result.skipped++;
           continue;
         }
-        const n = await prisma.notification.findFirst({ where: { id: d.notificationId ?? BigInt(-1) }, select: { id: true, href: true } });
-        await sendPush({ endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth }, { title: d.subject ?? "Notifikasi baru", body: d.body, href: d.href ?? n?.href ?? "/notifikasi", ...(d.tag ? { tag: d.tag } : n ? { tag: `n-${n.id}` } : {}) });
+        const n = await prisma.notification.findFirst({ where: { id: d.notificationId ?? BigInt(-1) }, select: { id: true, href: true, type: true } });
+        // Pengguna mematikan jenis ini setelah antrean dibuat → lewati (obrolan tidak punya baris Notification; gerbangnya di antrean).
+        if (n && u && !(await desktopGate(prisma, [{ id: d.userId!, role: u.role }], [n.type]))(d.userId!, n.type)) {
+          await prisma.notificationDelivery.update({ where: { id: d.id }, data: { status: "SKIPPED", lastError: "Jenis notifikasi dimatikan pengguna" } });
+          result.skipped++;
+          continue;
+        }
+        await sendPush({ endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth }, { title: d.subject ?? "Notifikasi baru", body: d.body, href: d.href ?? n?.href ?? "/notifikasi", ...(d.tag ? { tag: d.tag } : n ? { tag: `n-${n.id}` } : {}), ...(n && typeDef(n.type)?.urgent ? { urgent: true } : {}) });
         await prisma.pushSubscription.update({ where: { id: sub.id }, data: { lastSuccessAt: new Date() } });
       }
       await prisma.notificationDelivery.update({ where: { id: d.id }, data: { status: "SENT", sentAt: new Date(), lastError: null } });

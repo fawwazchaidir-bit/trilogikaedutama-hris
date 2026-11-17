@@ -130,7 +130,7 @@ export function NotificationPrefsCard({ account }: { account: AccountDto }) {
         {f.error && <Notice tone="danger">{f.error}</Notice>}
         <div className="space-y-2">
           <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={v.email} disabled={!n.emailAvailable} onChange={(e) => setV({ ...v, email: e.target.checked })} />
-            <span>Kirim ke email <strong>{account.email}</strong>{!n.emailAvailable && <span className="block text-xs text-muted">Email belum dikonfigurasi di server (hubungi admin sistem).</span>}</span></label>
+            <span>Kirim ke email <strong>{account.email}</strong><span className="block text-xs text-muted">Hanya jenis notifikasi yang dipilih lembaga yang dikirim ke email (lihat keterangan &quot;Email&quot; pada daftar jenis di bawah).</span>{!n.emailAvailable && <span className="block text-xs text-muted">Email belum dikonfigurasi di server (hubungi admin sistem).</span>}</span></label>
           <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={v.whatsapp} disabled={!n.whatsappAvailable} onChange={(e) => setV({ ...v, whatsapp: e.target.checked })} />
             <span>Kirim ke WhatsApp{!n.whatsappAvailable && <span className="block text-xs text-muted">WhatsApp belum dikonfigurasi di server (hubungi admin sistem).</span>}</span></label>
         </div>

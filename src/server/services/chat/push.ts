@@ -5,6 +5,7 @@ import type { Actor } from "../../actor";
 import { pushAvailable } from "../../notify/transports";
 import { shouldPush } from "@/lib/chat/logic";
 import { loadPeople, resolveAccess } from "./shared";
+import { desktopGate } from "../notification-prefs";
 
 /**
  * Push obrolan: HANYA push desktop (langganan perangkat yang sengaja diaktifkan) — tidak ada email/WhatsApp, dan tidak ada baris
@@ -29,6 +30,10 @@ export async function enqueueChatPush(tx: Tx, room: ChatRoom, sender: Actor, msg
     if (room.kind === "SUBJECT" && !(await resolveAccess(tx, p, room)).canRead) continue;
     recipients.push({ userId: m.userId, mentioned: isMentioned });
   }
+  if (!recipients.length) return 0;
+  // Pilihan jenis notifikasi desktop: "chat.mention" bagi yang disebut, "chat.message" selain itu (dimatikan pengguna → tidak diantrekan).
+  const ok = await desktopGate(tx, recipients.map((r) => ({ id: r.userId, role: people.get(r.userId)!.role })), ["chat.message", "chat.mention"]);
+  for (let i = recipients.length - 1; i >= 0; i--) if (!ok(recipients[i]!.userId, recipients[i]!.mentioned ? "chat.mention" : "chat.message")) recipients.splice(i, 1);
   if (!recipients.length) return 0;
   const subs = await tx.pushSubscription.findMany({ where: { userId: { in: recipients.map((r) => r.userId) } }, select: { userId: true, endpoint: true } });
   if (!subs.length) return 0;

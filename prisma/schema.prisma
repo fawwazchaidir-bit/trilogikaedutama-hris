@@ -620,7 +620,9 @@ model User {
   /// Level akses modul Training & Operations (opsional; tanpa baris = tanpa level modul).
   trainingAccess  TrainingAccess?
 
-  pushSubscriptions PushSubscription[]
+  pushSubscriptions               PushSubscription[]
+  notificationPreferences         NotificationPreference[]
+  notificationRoleDefaultsUpdated NotificationRoleDefault[] @relation("NotificationRoleDefaultUpdatedBy")
 
   @@map("users")
 }
@@ -2546,6 +2548,44 @@ model PortalAnnouncement {
 
 /// Satu baris = satu peramban/perangkat desktop yang SENGAJA diaktifkan pengguna (izin peramban + klik "Aktifkan"). Alamat `endpoint` adalah
 /// URL rahasia milik push service peramban (hanya host resmi yang diterima — lihat src/lib/webpush.ts). Dihapus saat keluar/dimatikan/kedaluwarsa.
+/// Pilihan jenis notifikasi desktop per pengguna. HANYA selisih dari bawaan peran yang disimpan (bawaan ada di `src/lib/notification-catalog.ts`),
+/// sehingga perubahan bawaan di masa depan ikut berlaku bagi yang belum pernah mengubahnya. `desktop` = true/false memaksa hidup/mati.
+model NotificationPreference {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  /// Jenis notifikasi (mis. "leave.submitted", "chat.message"); divalidasi terhadap katalog saat disimpan.
+  type      String
+  desktop   Boolean
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type])
+  @@index([type])
+  @@map("notification_preferences")
+}
+
+/// Bawaan notifikasi per PERAN akun yang disetel Direktur dari Pengaturan (menimpa bawaan katalog `src/lib/notification-catalog.ts`), per saluran:
+/// DESKTOP (notifikasi desktop; pilihan pribadi pengguna tetap menimpanya) dan EMAIL (jenis apa yang dikirim ke email; kebijakan lembaga).
+/// HANYA selisih dari bawaan katalog yang disimpan; memilih nilai sama dengan bawaan katalog menghapus barisnya.
+model NotificationRoleDefault {
+  id          String   @id @default(uuid()) @db.Uuid
+  role        Role
+  /// Jenis notifikasi (mis. "payslip.issued"); divalidasi terhadap katalog saat disimpan.
+  type        String
+  /// "DESKTOP" atau "EMAIL" (dibatasi CHECK di basis data).
+  channel     String
+  enabled     Boolean
+  updatedById String?  @db.Uuid
+  updatedAt   DateTime @updatedAt
+
+  updatedBy User? @relation("NotificationRoleDefaultUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([role, type, channel])
+  @@index([type])
+  @@map("notification_role_defaults")
+}
+
 model PushSubscription {
   id            String    @id @default(uuid()) @db.Uuid
   userId        String    @db.Uuid

@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { requirePagePermission } from "@/server/auth/current";
 import { actorCan } from "@/server/actor";
 import { getSettingsDto } from "@/server/services/settings";
-import { Notice, PageHeader } from "@/components/ui/card";
+import Link from "next/link";
+import { Card, CardHeader, Notice, PageHeader } from "@/components/ui/card";
 import { getDeliveryStats } from "@/server/services/delivery-admin";
 import { checkLettersReadiness } from "@/server/services/letters/readiness";
 import { LettersReadinessCard } from "@/components/letters-readiness-card";
@@ -27,6 +28,11 @@ export default async function SettingsPage() {
       <SignatureCard signatureUrl={s.slip.signer.signatureUrl} signerName={s.slip.signer.name} canEdit={sa} />
       <PolicyForm s={s} canEdit={sa} />
       <SecurityForm s={s} canEdit={sa} />
+      {sa && (
+        <Card>
+          <CardHeader title="Notifikasi per peran" description="Tentukan jenis notifikasi apa yang tampil di desktop dan jenis apa yang dikirim ke email untuk Karyawan, Admin/HR, dan Direktur." actions={<Link href="/pengaturan/notifikasi" data-testid="link-notifikasi-per-peran" className="inline-flex h-10 items-center rounded-md border border-line bg-white px-4 text-sm font-medium text-ink shadow-sm hover:bg-canvas">Atur notifikasi per peran</Link>} />
+        </Card>
+      )}
       {deliveries && <DeliveriesCard stats={deliveries} />}
       <PayrollRulesForm s={s} canEdit={actorCan(user, "payroll:rules")} />
       <StatutoryForm s={s} canEdit={actorCan(user, "payroll:rules")} />

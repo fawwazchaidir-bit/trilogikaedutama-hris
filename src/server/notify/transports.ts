@@ -6,7 +6,7 @@ import { sendWebPush, type PushTarget } from "@/lib/webpush";
 export interface EmailMessage { to: string; subject: string; text: string }
 export interface WhatsappMessage { to: string; text: string }
 
-export interface PushMessage { title: string; body: string; href: string; tag?: string }
+export interface PushMessage { title: string; body: string; href: string; tag?: string; /** Mendesak: tetap tampil sampai ditutup + prioritas tinggi. */ urgent?: boolean }
 
 export interface Transports {
   email: (m: EmailMessage) => Promise<void>;
@@ -103,5 +103,5 @@ export async function sendPush(target: PushTarget, m: PushMessage): Promise<void
   if (override?.push) return override.push(target, m);
   if (!pushConfigured()) throw new Error("Notifikasi push belum dikonfigurasi (WEB_PUSH_PUBLIC_KEY, WEB_PUSH_PRIVATE_KEY, WEB_PUSH_SUBJECT).");
   const e = env();
-  await sendWebPush(target, { title: m.title.slice(0, 120), body: m.body.slice(0, 240), href: m.href, ...(m.tag ? { tag: m.tag } : {}) }, { publicKey: e.WEB_PUSH_PUBLIC_KEY!, privateKey: e.WEB_PUSH_PRIVATE_KEY!, subject: e.WEB_PUSH_SUBJECT! });
+  await sendWebPush(target, { title: m.title.slice(0, 120), body: m.body.slice(0, 240), href: m.href, ...(m.tag ? { tag: m.tag } : {}), ...(m.urgent ? { urgent: true } : {}) }, { publicKey: e.WEB_PUSH_PUBLIC_KEY!, privateKey: e.WEB_PUSH_PRIVATE_KEY!, subject: e.WEB_PUSH_SUBJECT! }, m.urgent ? { urgency: "high" } : {});
 }

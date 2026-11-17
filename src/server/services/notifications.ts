@@ -29,7 +29,7 @@ export async function notifyUsers(
   if (ids.length === 0) return;
   const rows = await db.notification.createManyAndReturn({
     data: ids.map((userId) => ({ userId, type: n.type, title: n.title, body: n.body ?? null, href: n.href ?? null })),
-    select: { id: true, userId: true, title: true, body: true, href: true },
+    select: { id: true, userId: true, type: true, title: true, body: true, href: true },
   });
   await queueDeliveries(db, rows);
 }
