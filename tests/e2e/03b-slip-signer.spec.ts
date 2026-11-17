@@ -65,7 +65,7 @@ test("unggah logo lewat UI berhasil dan dipakai (tidak lagi 'File logo tidak val
   expect(file.headers()["content-type"]).toBe("image/png");
 });
 
-test("unggah foto karyawan (API rute foto) berhasil; foto hanya dapat dibuka HR/pemilik; Karyawan tidak boleh mengunggah", async ({ browser }) => {
+test("unggah foto karyawan (API rute foto) berhasil; foto yang sedang dipakai terlihat rekan (avatar), foto yang sudah diganti tidak; Karyawan tidak boleh mengunggah untuk orang lain", async ({ browser }) => {
   const hrCtx = await browser.newContext();
   const hr = await hrCtx.newPage();
   await login(hr, USERS.hr);
@@ -83,7 +83,11 @@ test("unggah foto karyawan (API rute foto) berhasil; foto hanya dapat dibuka HR/
   const ayu = await browser.newContext();
   const ap = await ayu.newPage();
   await login(ap, USERS.ayu);
-  expect((await ap.request.get(`/api/files/${fileId}`)).status()).toBe(403); // foto karyawan lain
+  expect((await ap.request.get(`/api/files/${fileId}`)).status()).toBe(200); // foto yang SEDANG dipakai = avatar, terlihat rekan (header/obrolan)
+  const up2 = await hr.request.post(`/api/employees/${budi.id}/photo`, { multipart: { file: { name: "foto2.png", mimeType: "image/png", buffer: png } }, headers: { origin } });
+  expect(up2.status(), await up2.text()).toBe(201);
+  expect((await ap.request.get(`/api/files/${fileId}`)).status()).toBe(403); // sudah diganti → tidak lagi terlihat rekan (HR/pengunggah tetap bisa)
+  expect((await hr.request.get(`/api/files/${fileId}`)).status()).toBe(200);
   expect((await ap.request.post(`/api/employees/${budi.id}/photo`, { multipart: { file: { name: "x.png", mimeType: "image/png", buffer: png } }, headers: { origin } })).status()).toBe(403);
   await ayu.close();
   await hrCtx.close();

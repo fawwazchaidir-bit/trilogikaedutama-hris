@@ -62,7 +62,7 @@ const GROUP_ICONS: Record<NavGroupId, React.ComponentType<{ className?: string }
 };
 
 export interface ShellProps {
-  user: { name: string; email: string; role: Role; isDemo: boolean };
+  user: { name: string; email: string; role: Role; isDemo: boolean; /** Foto profil (avatar header); null = inisial. */ photoUrl?: string | null };
   nav: Pick<NavItem, "href" | "label" | "group">[];
   company: { name: string; logoUrl: string };
   unread: number;

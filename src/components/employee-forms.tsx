@@ -1,14 +1,14 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Camera, Eye, KeyRound, Pencil, Plus, UserCheck, UserX } from "lucide-react";
+import { Eye, KeyRound, Pencil, Plus, UserCheck, UserX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/card";
 import { PasswordField, SelectField, TextAreaField, TextField } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { api, ApiClientError, errorMessage } from "@/lib/api-client";
-import { uploadFile } from "@/components/upload";
+import { PhotoUploadButton } from "@/components/photo-adjuster";
 import { EMPLOYMENT_LABEL, type EmploymentStatus } from "@/lib/labels";
 import { TAX_STATUSES, TAX_STATUS_LABEL, type TaxStatus } from "@/lib/statutory";
 import type { EmployeeDto } from "@/server/services/employees";
@@ -146,17 +146,11 @@ export function EmployeeActions({ employee, divisions, today, canManage, canCrea
     catch (e) { setError(errorMessage(e)); if (e instanceof ApiClientError) setFe(e.fieldErrors); }
     finally { setBusy(false); }
   }
-  async function onPhoto(f: File | null) {
-    if (!f) return;
-    await run(() => uploadFile(`/api/employees/${employee.id}/photo`, f), "Foto profil diperbarui.");
-  }
   if (!canManage) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button onClick={() => setDlg("edit")}><Pencil className="size-4" />Ubah data</Button>
-      <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-md border border-line bg-white px-4 text-sm font-medium shadow-sm hover:bg-canvas">
-        <Camera className="size-4" />Foto<input type="file" accept="image/png,image/jpeg" className="sr-only" aria-label="Unggah foto profil" onChange={(e) => void onPhoto(e.target.files?.[0] ?? null)} />
-      </label>
+      <PhotoUploadButton endpoint={`/api/employees/${employee.id}/photo`} hasPhoto={!!employee.photoUrl} label="Foto" testId="employee-photo-open" />
       {employee.bankAccountMasked && <Button onClick={async () => { setBusy(true); try { setBank(await api(`/api/employees/${employee.id}/reveal-bank`, { body: {} })); setDlg("bank"); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); } }} loading={busy}><Eye className="size-4" />Lihat rekening</Button>}
       {canCreateAccount && !employee.userId && employee.isActive && <Button onClick={() => setDlg("account")}><KeyRound className="size-4" />Buat akun login</Button>}
       {employee.isActive

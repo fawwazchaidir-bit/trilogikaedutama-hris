@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, UserRound } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { requirePagePermission } from "@/server/auth/current";
 import { actorCan } from "@/server/actor";
 import { dataBlockForPage } from "@/server/employee-guard";
@@ -20,6 +20,7 @@ import { listCorrections } from "@/server/services/attendance";
 import { env } from "@/server/env";
 import { Card, CardHeader, EmptyState, Notice, PageHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Avatar } from "@/components/ui/avatar";
 import { EmployeeActions } from "@/components/employee-forms";
 import { ComponentsManager } from "@/components/components-manager";
 import { BalanceCard } from "@/components/balance-card";
@@ -74,10 +75,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
       {dataBlock && actorCan(user, "employee:manage") && <div data-testid="data-custody-notice"><Notice tone="info">{dataBlock === "SELF" ? "Ini data Anda sendiri — hanya Direktur (Super Admin) yang dapat mengubahnya." : "Karyawan ini memiliki akun Admin/HR atau Direktur — datanya hanya dapat disetel oleh Direktur (Super Admin)."}</Notice></div>}
       <Card>
         <div className="flex items-center gap-4 border-b border-line p-5">
-          {e.photoUrl
-            // eslint-disable-next-line @next/next/no-img-element
-            ? <img src={e.photoUrl} alt={`Foto ${e.fullName}`} className="size-16 rounded-full border border-line object-cover" />
-            : <span className="grid size-16 place-items-center rounded-full bg-brand-50 text-brand-700"><UserRound className="size-8" /></span>}
+          <Avatar name={e.fullName} photoUrl={e.photoUrl} size="lg" className="border border-line" />
           <div className="flex flex-wrap gap-1.5"><Badge>{EMPLOYMENT_LABEL[e.employmentStatus]}</Badge>{e.isActive ? <Badge tone="green">Aktif</Badge> : <Badge tone="red">Nonaktif · berhenti {formatDateLong(e.endDate)}</Badge>}{e.userEmail ? <Badge tone="blue">Akun: {e.userEmail}</Badge> : <Badge>Belum punya akun login</Badge>}</div>
         </div>
         <dl className="grid divide-y divide-line px-5 md:grid-cols-2 md:gap-x-10 md:divide-y-0">

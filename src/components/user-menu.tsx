@@ -8,13 +8,10 @@ import { cn } from "@/lib/cn";
 import { ROLE_LABELS, type Role } from "@/lib/permissions";
 import { disableThisBrowser } from "@/lib/push-client";
 
-export const initialsOf = (name: string): string => {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? "?") + (parts.length > 1 ? parts[parts.length - 1]![0]! : "")).toUpperCase();
-};
+import { Avatar } from "@/components/ui/avatar";
 
-/** Menu pengguna di pojok kanan atas: nama + peran, profil, keamanan, ganti password, keluar. */
-export function UserMenu({ user, hasEmployee, tone = "light" }: { user: { name: string; email: string; role: Role }; hasEmployee: boolean; tone?: "light" | "dark" }) {
+/** Menu pengguna di pojok kanan atas: foto profil (atau inisial) + nama + peran, profil, keamanan, ganti password, keluar. */
+export function UserMenu({ user, hasEmployee, tone = "light" }: { user: { name: string; email: string; role: Role; photoUrl?: string | null }; hasEmployee: boolean; tone?: "light" | "dark" }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -43,7 +40,7 @@ export function UserMenu({ user, hasEmployee, tone = "light" }: { user: { name: 
         type="button" aria-label="Menu pengguna" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}
         className={cn("flex items-center gap-2.5 rounded-full py-1 pl-1 pr-2 transition-colors", tone === "dark" ? "text-white hover:bg-white/10" : "hover:bg-black/5")}
       >
-        <span aria-hidden className="grid size-9 place-items-center rounded-full bg-brand-600 text-sm font-semibold text-white ring-2 ring-white/70">{initialsOf(user.name)}</span>
+        <Avatar name={user.name} photoUrl={user.photoUrl} size="md" className="ring-2 ring-white/70" />
         <span className="hidden min-w-0 text-left sm:block">
           <span className="block max-w-40 truncate text-sm font-semibold leading-tight">{user.name}</span>
           <span className={cn("block max-w-40 truncate text-[11px] leading-tight", tone === "dark" ? "text-white/70" : "text-muted")}>{ROLE_LABELS[user.role]}</span>

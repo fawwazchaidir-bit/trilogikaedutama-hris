@@ -14,6 +14,7 @@ import { env } from "../env";
 import type { ReportTable } from "../export";
 import { isoDate, optionalEmail, optionalIsoDateKeep, optionalPhone, optionalText, optionalTextKeep, requiredText, uuid } from "@/lib/validation/common";
 import { maskAccount } from "@/lib/payroll";
+import { photoUrlOf } from "@/lib/photo-url";
 import { TAX_STATUSES, type TaxStatus } from "@/lib/statutory";
 import { EMPLOYMENT_LABEL, type EmploymentStatus } from "@/lib/labels";
 import { addDays, todayIso } from "@/lib/time";
@@ -114,7 +115,7 @@ export const toEmployeeDto = (e: Row): EmployeeDto => ({
   id: e.id, employeeNo: e.employeeNo, fullName: e.fullName, divisionId: e.divisionId, divisionName: e.division?.name ?? null,
   position: e.position, employmentStatus: e.employmentStatus, jobLevel: e.jobLevel, joinDate: dateToIso(e.joinDate), endDate: e.endDate ? dateToIso(e.endDate) : null,
   phone: e.phone, email: e.email, address: e.address, bankName: e.bankName, bankAccountMasked: maskAccount(e.bankAccountLast4),
-  bankAccountHolder: e.bankAccountHolder, photoUrl: e.photoFileId ? `/api/files/${e.photoFileId}` : null,
+  bankAccountHolder: e.bankAccountHolder, photoUrl: photoUrlOf(e.photoFileId),
   isActive: e.isActive, notes: e.notes, emergencyContactName: e.emergencyContactName, emergencyContactRelation: e.emergencyContactRelation, emergencyContactPhone: e.emergencyContactPhone, birthPlace: e.birthPlace, birthDate: e.birthDate ? dateToIso(e.birthDate) : null, userId: e.userId, userEmail: e.user?.email ?? null,
   taxStatus: e.taxStatus, hasNpwp: e.hasNpwp, bpjsHealthEnrolled: e.bpjsHealthEnrolled, bpjsEmploymentEnrolled: e.bpjsEmploymentEnrolled,
 });

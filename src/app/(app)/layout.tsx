@@ -19,11 +19,12 @@ import { chatEnabled, lettersEnabled } from "@/server/env";
 import { chatUnreadTotal } from "@/server/services/chat/rooms";
 import { ChatProvider } from "@/components/chat/chat-provider";
 import { countMyOverdueTasks } from "@/server/services/training/work";
+import { getOwnPhotoUrl } from "@/server/services/profile-photo";
 import pkg from "../../../package.json";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requirePageUser({ allowSetup: true });
-  const [brand, unread] = await Promise.all([getBrand(), unreadCount(user)]);
+  const [brand, unread, photoUrl] = await Promise.all([getBrand(), unreadCount(user), getOwnPhotoUrl(user)]);
   // Preferensi sidebar (disembunyikan / grup dilipat) dari cookie; nilai divalidasi ulang oleh parseNavPref.
   const navPref = parseNavPref((await cookies()).get(NAV_PREF_COOKIE)?.value);
   const { nav, trainingVisible, teamIds, myChecklist } = await loadNav(user);
@@ -46,7 +47,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <ChatProvider enabled={chatOn} initialUnread={chatUnread}>
     <AppShell
       initialNav={navPref} hasEmployee={!!user.employeeId} canSearchProjects={trainingVisible} version={pkg.version}
-      user={{ name: user.name, email: user.email, role: user.role, isDemo: user.isDemo }}
+      user={{ name: user.name, email: user.email, role: user.role, isDemo: user.isDemo, photoUrl }}
       nav={nav} company={brand} unread={unread} pendingBadges={[{ href: "/pengajuan", count: pending }, { href: "/lembur", count: pendingOt }, { href: "/lokasi", count: openLoc }, { href: "/dokumen", count: docAttention }, { href: "/persuratan", count: pendingAllowance + pendingLetters }, { href: "/persuratan/surat-tugas", count: lettersEnabled() ? 0 : pendingAllowance }, { href: "/training/tugas-saya", count: overdueTasks }, { href: "/persetujuan-tim", count: teamPending }, { href: "/masuk-berhenti", count: openLifecycle }, { href: "/checklist-saya", count: myChecklist }, { href: "/perubahan-data", count: pendingProfile }]}
     >
       {children}

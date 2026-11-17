@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { KeyRound, UserRound } from "lucide-react";
+import { KeyRound } from "lucide-react";
 import { requirePageSelf } from "@/server/auth/current";
 import { getEmployee } from "@/server/services/employees";
 import { getOrgProfile } from "@/server/services/org";
@@ -10,6 +10,8 @@ import { getEmployeeRange } from "@/server/services/attendance";
 import { env } from "@/server/env";
 import { Card, CardHeader, PageHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Avatar } from "@/components/ui/avatar";
+import { PhotoUploadButton } from "@/components/photo-adjuster";
 import { DayStatusBadge } from "@/components/ui/badge";
 import { Table, TableWrap, Td, Th } from "@/components/ui/table";
 import { dotTime, formatDateCompact, formatDateLong } from "@/lib/format";
@@ -30,11 +32,8 @@ export default async function ProfilePage() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,26rem)_1fr]">
         <Card>
           <div className="flex items-center gap-4 border-b border-line p-5">
-            {e.photoUrl
-              // eslint-disable-next-line @next/next/no-img-element
-              ? <img src={e.photoUrl} alt="" className="size-16 rounded-full border border-line object-cover" />
-              : <span className="grid size-16 place-items-center rounded-full bg-brand-50 text-brand-700"><UserRound className="size-8" /></span>}
-            <div><p className="text-lg font-semibold">{e.fullName}</p><p className="text-sm text-muted">{e.position}{e.divisionName ? ` · ${e.divisionName}` : ""}</p><div className="mt-1 flex gap-1"><Badge>{EMPLOYMENT_LABEL[e.employmentStatus]}</Badge>{!e.isActive && <Badge tone="red">Nonaktif</Badge>}</div></div>
+            <Avatar name={e.fullName} photoUrl={e.photoUrl} size="lg" className="border border-line" />
+            <div className="min-w-0"><p className="text-lg font-semibold">{e.fullName}</p><p className="text-sm text-muted">{e.position}{e.divisionName ? ` · ${e.divisionName}` : ""}</p><div className="mt-1 flex gap-1"><Badge>{EMPLOYMENT_LABEL[e.employmentStatus]}</Badge>{!e.isActive && <Badge tone="red">Nonaktif</Badge>}</div><div className="mt-2"><PhotoUploadButton endpoint="/api/me/photo" hasPhoto={!!e.photoUrl} removable /></div></div>
           </div>
           <dl className="divide-y divide-line px-5">
             {row("No. Induk", e.employeeNo)}{row("Atasan langsung", org.supervisor ? `${org.supervisor.name} · ${org.supervisor.position}` : null)}{row("Jabatan berlaku sejak", formatDateLong(org.effectiveFrom))}{row("Mulai bekerja", formatDateLong(e.joinDate))}{row("Tempat lahir", e.birthPlace)}{row("Tanggal lahir", e.birthDate ? formatDateLong(e.birthDate) : null)}{row("Telepon", e.phone)}{row("Email", e.email)}{row("Alamat", e.address)}

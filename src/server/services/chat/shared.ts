@@ -101,12 +101,14 @@ export async function ensureMember(db: Db, room: Pick<ChatRoom, "id" | "kind" | 
   await db.chatMember.createMany({ data: [{ roomId: room.id, userId, lastReadSeq: room.lastSeq, notifyMode: defaultNotifyMode(room.kind) }], skipDuplicates: true });
 }
 
-export interface PersonRef { userId: string; name: string; role: Role; employeeId: string | null; isActive: boolean }
+import { photoUrlOf } from "@/lib/photo-url";
+
+export interface PersonRef { userId: string; name: string; role: Role; employeeId: string | null; isActive: boolean; /** Foto profil (avatar) — null = inisial. */ photoUrl: string | null }
 export async function loadPeople(db: Db, ids: string[]): Promise<Map<string, PersonRef>> {
   const uniq = [...new Set(ids)];
   if (!uniq.length) return new Map();
-  const rows = await db.user.findMany({ where: { id: { in: uniq } }, select: { id: true, name: true, role: true, isActive: true, employee: { select: { id: true } } } });
-  return new Map(rows.map((u) => [u.id, { userId: u.id, name: u.name, role: u.role, employeeId: u.employee?.id ?? null, isActive: u.isActive }]));
+  const rows = await db.user.findMany({ where: { id: { in: uniq } }, select: { id: true, name: true, role: true, isActive: true, employee: { select: { id: true, photoFileId: true } } } });
+  return new Map(rows.map((u) => [u.id, { userId: u.id, name: u.name, role: u.role, employeeId: u.employee?.id ?? null, isActive: u.isActive, photoUrl: photoUrlOf(u.employee?.photoFileId) }]));
 }
 
 /** Nama ruang untuk utas penugasan (judul + tautan), dikelompokkan per jenis agar hemat kueri. */

@@ -7,6 +7,7 @@ import { parseInput } from "../../validate";
 import type { Actor } from "../../actor";
 import { blockedSeconds, recordFailure } from "../../auth/rate-limit";
 import { uuid } from "@/lib/validation/common";
+import { photoUrlOf } from "@/lib/photo-url";
 import { CHAT_LIMITS, CHAT_NOTIFY_MODES, CHAT_SUBJECT_TYPES, type ChatDirectoryEntry, type ChatRoomDto, type ChatSyncDto } from "@/lib/chat/types";
 import { defaultNotifyMode, directKey, snippet, unreadOf } from "@/lib/chat/logic";
 import { assertChatEnabled, ensureMember, loadPeople, loadRoom, resolveAccess, subjectAccess, subjectTitles, type Db } from "./shared";
@@ -212,10 +213,10 @@ export async function listDirectory(actor: Actor, raw: unknown = {}): Promise<Ch
   const { q } = parseInput(z.object({ q: z.string().trim().max(60).optional() }), raw);
   const rows = await prisma.user.findMany({
     where: { isActive: true, id: { not: actor.userId }, ...(q ? { name: { contains: q, mode: "insensitive" as const } } : {}) },
-    select: { id: true, name: true, role: true, employee: { select: { position: true, division: { select: { name: true } } } } },
+    select: { id: true, name: true, role: true, employee: { select: { position: true, photoFileId: true, division: { select: { name: true } } } } },
     orderBy: { name: "asc" }, take: 50,
   });
-  return rows.map((u) => ({ userId: u.id, name: u.name, position: u.employee?.position ?? (u.role === "SUPER_ADMIN" ? "Direktur" : u.role === "HR_ADMIN" ? "Admin / HR" : null), division: u.employee?.division?.name ?? null }));
+  return rows.map((u) => ({ userId: u.id, name: u.name, position: u.employee?.position ?? (u.role === "SUPER_ADMIN" ? "Direktur" : u.role === "HR_ADMIN" ? "Admin / HR" : null), division: u.employee?.division?.name ?? null, photoUrl: photoUrlOf(u.employee?.photoFileId) }));
 }
 
 const prefsSchema = z.object({
