@@ -295,3 +295,9 @@ register/dasbor, impor arsip, "Terapkan SK ke data karyawan", Surat Tugas via me
 Label, titik dua, dan nilai di blok identitas surat adalah **tiga kolom tetap**: lebar label dan titik dua dikunci sehingga titik dua **selalu sejajar** pada Nomor, Lampiran, dan Perihal
 (sebelumnya titik dua ikut teks nilai dan bergeser ±7,5 pt bila perihal panjang). Nilai panjang **membungkus rata di bawah awal nilai** (menggantung), bukan di bawah label, dan kolom kiri
 diberi jarak 16 pt ke tempat/tanggal di kanan ("Sleman, …") agar teks tidak mendekatinya. Diuji lewat posisi kata di kertas (`tests/unit/documents-layout.test.ts`).
+
+### Urutan kop di dokumen non-surat (18 Nov 2026)
+
+Urutan kop resmi di SEMUA dokumen berkop adalah **tagline di atas, nama lembaga di bawahnya, lalu alamat/kontak**. Surat Persuratan sudah begitu sejak format kop baru; **Bukti Penerimaan Uang Harian,
+Surat Tugas lama (dirender dari data), dan Slip Gaji** sebelumnya terbalik (nama di atas, tagline di bawah) dan kini disamakan. Ukuran huruf dan tinggi blok kop tidak berubah, sehingga tata letak
+satu halaman slip gaji dan bukti penerimaan tetap. Diuji lewat posisi kata (`tests/integration/assignments.test.ts`, `tests/unit/payslip-layout.test.ts`).

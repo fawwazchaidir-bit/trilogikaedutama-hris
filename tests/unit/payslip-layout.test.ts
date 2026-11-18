@@ -66,11 +66,11 @@ function box(f: string, word: string, nth = 0): Box {
 }
 
 describe("revisi tata letak slip", () => {
-  it("tagline turun dari nama lembaga (kotak teks tidak lagi bertumpuk) dan periode tidak mepet dengan judul SLIP GAJI (jarak ≥ 8 pt)", async () => {
+  it("tagline berada DI ATAS nama lembaga (urutan kop resmi; kotak teks tidak bertumpuk) dan periode tidak mepet dengan judul SLIP GAJI (jarak ≥ 8 pt)", async () => {
     const f = await pdfOf(base);
     const company = box(f, "TRILOGIKA"), tagline = box(f, "Light"), title = box(f, "SLIP"), period = box(f, "Periode");
-    // Sebelum revisi (margin 1 pt) kotak teks tagline bertumpuk dengan nama (jarak ≈ −0,8 pt); sesudah ≈ +2,7 pt.
-    expect(tagline.y0 - company.y1, "jarak nama lembaga → tagline").toBeGreaterThanOrEqual(2);
+    // Jarak tagline → nama ≈ +2,7 pt (margin 4,5 pt); kotak teks tidak boleh bertumpuk (jarak negatif).
+    expect(company.y0 - tagline.y1, "jarak tagline → nama lembaga").toBeGreaterThanOrEqual(2);
     expect(period.y0 - title.y1, "jarak judul → periode").toBeGreaterThanOrEqual(8);
     expect(tagline.y1 - tagline.y0).toBeLessThan(company.y1 - company.y0); // tagline lebih kecil dari nama
   });

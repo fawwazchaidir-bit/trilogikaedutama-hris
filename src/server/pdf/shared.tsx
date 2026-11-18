@@ -65,11 +65,12 @@ const head = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", paddingBottom: 8, borderBottomWidth: 2, borderBottomColor: RED },
   logo: { width: 48, height: 48, marginRight: 12, objectFit: "contain" },
   company: { fontFamily: "Helvetica-Bold", fontSize: 14 },
-  tagline: { color: RED, fontSize: 8.5, marginTop: 4.5 },
+  // Tagline di ATAS nama lembaga (urutan kop resmi, sama dengan surat Persuratan); jarak 4.5 pt agar kotak teks tidak bertumpuk.
+  tagline: { color: RED, fontSize: 8.5, marginBottom: 4.5 },
   meta: { color: MUTED, fontSize: 8, marginTop: 4.5 },
 });
 
-/** Kop surat: logo, nama lembaga, tagline, alamat/kontak — sama dengan kop slip gaji. */
+/** Kop surat: logo, tagline, nama lembaga, alamat/kontak — sama dengan kop slip gaji. */
 export function Letterhead({ company, logo }: { company: { name: string; tagline: string | null; address: string | null; phone: string | null; email: string | null }; logo: PdfImage | null }) {
   const src = toSrc(logo);
   return (
@@ -77,8 +78,8 @@ export function Letterhead({ company, logo }: { company: { name: string; tagline
       {/* eslint-disable-next-line jsx-a11y/alt-text -- <Image> milik react-pdf tidak punya atribut alt */}
       {src && <Image src={src} style={head.logo} />}
       <View style={{ flex: 1 }}>
-        <Text style={head.company}>{pdfSafe(company.name)}</Text>
         {company.tagline && <Text style={head.tagline}>{pdfSafe(company.tagline)}</Text>}
+        <Text style={head.company}>{pdfSafe(company.name)}</Text>
         <Text style={head.meta}>{pdfSafe([company.address, company.phone, company.email].filter(Boolean).join("  |  "))}</Text>
       </View>
     </View>
