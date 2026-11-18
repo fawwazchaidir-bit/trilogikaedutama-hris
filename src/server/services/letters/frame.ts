@@ -13,6 +13,7 @@ import { footerFromRow, type DocFooter } from "@/lib/documents/footer";
 import { kopContactLine } from "@/lib/documents/kop";
 import { body as pBody, doc as pDoc } from "@/lib/documents/builders";
 import { verifyPath } from "@/lib/documents/policy";
+import { TUGAS_SUBJECT } from "@/lib/documents/assignment-body";
 import { DEFAULT_SALUTATION } from "@/lib/documents/templates";
 import { VERIFY_CAPTION } from "@/lib/documents/frame";
 import type { DocFrame, DocImage, DocSignatory } from "@/lib/documents/frame";
@@ -72,7 +73,9 @@ export async function buildFrame(
   const [company, ls, signerFacts, signerRow] = await Promise.all([
     getSettings(), getLetterSettings(), personFacts(o.signerUserId), prisma.letterSigner.findUnique({ where: { userId: o.signerUserId } }),
   ]);
-  const resolved = resolveVariables(d.body as unknown as PmDoc, { ...varsOf(d), ...builtinVars(o.number, o.date, d.subject) });
+  // Perihal Surat Tugas selalu "Surat Tugas" (detail penugasan ada di badan surat) — juga untuk draf lama yang tersimpan dengan perihal panjang.
+  const subject = d.type.kind === "TUGAS" && !d.archiveOnly ? TUGAS_SUBJECT : d.subject;
+  const resolved = resolveVariables(d.body as unknown as PmDoc, { ...varsOf(d), ...builtinVars(o.number, o.date, subject) });
   const signerName = signerFacts?.name ?? "—";
   const signerTitle = signerFacts?.title ?? (signerFacts?.role === "SUPER_ADMIN" ? "Direktur" : "");
   const sign: DocSignatory = {
@@ -89,7 +92,7 @@ export async function buildFrame(
   }
   // Lampiran editor → halaman lampiran di PDF (variabel diganti sama seperti isi surat); lampiran PDF unggahan ditangani saat penggabungan.
   const atts = await prisma.letterAttachment.findMany({ where: { documentId: d.id }, orderBy: { position: "asc" } });
-  const vars = { ...varsOf(d), ...builtinVars(o.number, o.date, d.subject) };
+  const vars = { ...varsOf(d), ...builtinVars(o.number, o.date, subject) };
   const editorAtts = atts.filter((a) => a.kind === "EDITOR").map((a) => ({ title: a.title, body: resolveVariables(a.body as unknown as PmDoc, vars).doc }));
   const attMissing = atts.filter((a) => a.kind === "EDITOR").flatMap((a) => resolveVariables(a.body as unknown as PmDoc, vars).missing);
   // SK dan Surat Edaran tidak memakai blok Nomor/Perihal/Kepada/salam: judulnya disusun di kertas (lihat templat).
@@ -98,7 +101,7 @@ export async function buildFrame(
   const frame: DocFrame = {
     kind: isSk ? "SK" : d.type.kind === "EDARAN" ? "EDARAN" : "SURAT", number: o.number, date: o.date, place: ls.place,
     attachmentText: bare ? null : d.attachmentCount ? attachmentText(d.attachmentCount, (d.attachmentUnit as "halaman" | "berkas" | "lembar" | null) ?? "halaman") : atts.length ? attachmentText(atts.length, "berkas") : null,
-    subject: bare ? null : d.subject,
+    subject: bare ? null : subject,
     recipient: bare || d.recipientLines.length === 0 ? null : {
       prefix: "Yth.", lines: d.recipientLines.map((text, i) => ({ text, bold: i < 2 })), cityPrefix: "di", place: d.recipientPlace ?? "tempat",
     },

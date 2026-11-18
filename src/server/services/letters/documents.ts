@@ -21,7 +21,7 @@ import type { Paged } from "@/lib/types";
 import { ensureDefaultTypes } from "./types";
 import { inspectPdf, toAttachmentDto, type AttachmentDto } from "./attachments";
 import { assignmentIdForLetterDoc, assignmentSchema, cancelAssignmentIn, createAssignmentIn } from "../assignments";
-import { buildAssignmentBody, type AssignmentPayload } from "@/lib/documents/assignment-body";
+import { buildAssignmentBody, TUGAS_SUBJECT, type AssignmentPayload } from "@/lib/documents/assignment-body";
 import { storeFile } from "../files";
 import { isDirector, loadVisible, personFacts, requireLetters, LETTER_INCLUDE } from "./access";
 import { getLetterSettings, buildFrame, renderLetterPdf } from "./frame";
@@ -171,7 +171,8 @@ async function normalizeAssignment(creator: Actor, raw: unknown): Promise<{ payl
   });
   const payload: AssignmentPayload = { purpose: v.purpose, destination: v.destination, startDate: v.startDate, endDate: v.endDate, details: v.details, assignees: v.assignees.map((a) => ({ employeeId: a.employeeId, dailyRate: a.dailyRate, days: a.days ?? null })) };
   const body = buildAssignmentBody(payload, emps.map((e) => ({ employeeId: e.id, name: e.fullName, employeeNo: e.employeeNo, position: e.position, division: e.division?.name ?? null })));
-  return { payload, body, subject: `Surat Tugas: ${v.purpose}`.slice(0, 300) };
+  // Perihal cukup "Surat Tugas": maksud, lokasi, dan waktu sudah tertera di badan surat (perihal panjang membuat blok Nomor/Perihal padat dan menabrak tempat/tanggal).
+  return { payload, body, subject: TUGAS_SUBJECT };
 }
 
 export async function updateLetter(actor: Actor, id: string, raw: unknown): Promise<LetterDetailDto> {
@@ -195,6 +196,8 @@ export async function updateLetter(actor: Actor, id: string, raw: unknown): Prom
   for (const k of ["subject", "recipientLines", "recipientPlace", "attachmentCount", "attachmentUnit", "salutation", "closing", "cc", "signerId"] as const) {
     if (input[k] !== undefined) (data as Record<string, unknown>)[k] = input[k];
   }
+  // Perihal Surat Tugas (bukan arsip-saja) selalu "Surat Tugas", juga bagi draf lama yang masih memuat perihal panjang.
+  if (d.type.kind === "TUGAS" && !d.archiveOnly) data.subject = TUGAS_SUBJECT;
   if (input.variables !== undefined) data.variables = input.variables;
   if (input.signatories !== undefined) {
     if (!d.type.multiSigner) throw Errors.validation("Jenis surat ini hanya memiliki satu penandatangan.", { signatories: "Tidak didukung" });

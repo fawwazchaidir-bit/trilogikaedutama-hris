@@ -4,6 +4,9 @@ import { formatDateRange } from "@/lib/format";
 import { tripDays } from "@/lib/assignment";
 import { dayDate } from "./text";
 
+/** Perihal Surat Tugas selalu "Surat Tugas": maksud, lokasi, dan waktu penugasan sudah tertera pada badan surat. */
+export const TUGAS_SUBJECT = "Surat Tugas";
+
 /** Data penugasan terstruktur pada dokumen Surat Tugas (INT-002). Uang harian ada di sini tetapi TIDAK dicetak di surat. */
 export interface AssignmentPayload {
   purpose: string; destination: string; startDate: string; endDate: string; details: string | null;
