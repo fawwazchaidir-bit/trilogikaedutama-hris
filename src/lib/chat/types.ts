@@ -34,6 +34,8 @@ export const CHAT_LIMITS = {
   streamHeartbeatTicks: 12,
   streamSessionCheckTicks: 30,
   streamAccessRefreshTicks: 15,
+  /** Anggota satu kanal terbatas. */
+  channelMembersMax: 500,
 } as const;
 
 /** Rujukan penugasan pada pesan. */
@@ -66,7 +68,23 @@ export interface ChatRoomDto {
   canPost: boolean; archived: boolean;
   /** Direktur membuka japri milik orang lain (baca-saja, tercatat di Audit Log). */
   auditView: boolean;
+  /** Kanal terbatas (bukan "Umum"): hanya anggota yang melihatnya. */
+  restricted: boolean;
+  /** Jumlah anggota (kanal terbatas saja; null untuk ruang lain dan kanal Umum). */
+  memberCount: number | null;
+  /** Pelaku boleh mengelola kanal ini (tambah/keluarkan anggota, arsipkan). */
+  canManage: boolean;
 }
+
+/** Satu kanal pada daftar "Kelola kanal" (yang dapat dikelola pelaku, termasuk yang diarsipkan). */
+export interface ChatChannelAdminDto {
+  id: string; name: string; slug: string; archived: boolean; general: boolean;
+  members: number; lastMessageAt: string | null; createdByName: string | null;
+  /** Pelaku boleh mengelola (anggota & arsip). Kanal Umum selalu false. */
+  canManage: boolean;
+}
+export interface ChatChannelMemberDto { userId: string; name: string; position: string | null; division: string | null; photoUrl: string | null; isCreator: boolean; isActive: boolean }
+export interface ChatChannelMembersDto { channelId: string; name: string; archived: boolean; canManage: boolean; members: ChatChannelMemberDto[] }
 
 export interface ChatDirectoryEntry { userId: string; name: string; position: string | null; division: string | null; photoUrl: string | null }
 export interface ChatSyncDto { rooms: { id: string; lastSeq: number; rev: number; unread: number }[]; totalUnread: number }

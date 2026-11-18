@@ -15,6 +15,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { CHAT_LIMITS, type ChatDirectoryEntry, type ChatMessageDto, type ChatRefCardDto, type ChatRoomDto } from "@/lib/chat/types";
 import { MessageText } from "./message-text";
 import { useChat } from "./chat-provider";
+import { ChannelMembersDialog } from "./channel-dialogs";
 
 const TZ = "Asia/Jakarta";
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: TZ });
@@ -55,6 +56,7 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
   const [refOptions, setRefOptions] = useState<ChatRefCardDto[] | null>(null);
   const [refOpen, setRefOpen] = useState(false);
   const [dialog, setDialog] = useState<{ kind: "report" | "moderate" | "delete"; msg: ChatMessageDto } | null>(null);
+  const [membersOpen, setMembersOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -200,6 +202,11 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
     try { await api(`/api/chat/rooms/${room.id}/prefs`, { method: "PATCH", body }); await refresh(); toast.success("Preferensi notifikasi disimpan."); } catch (e) { toast.error(errorMessage(e)); }
   }
   const muteFor = (h: number) => setPrefs({ mutedUntil: new Date(Date.now() + h * 3_600_000).toISOString() });
+  async function archiveChannel() {
+    if (!window.confirm(`Arsipkan kanal #${room.title}? Kanal hilang dari daftar semua anggota dan tidak dapat ditulisi. Kanal dapat dipulihkan lewat "Kelola kanal".`)) return;
+    try { await api(`/api/chat/channels/${room.id}`, { method: "PATCH", body: { archived: true } }); toast.success(`Kanal #${room.title} diarsipkan.`); await refresh(); onBack(); }
+    catch (e) { toast.error(errorMessage(e)); }
+  }
   const muted = !!room.mutedUntil && new Date(room.mutedUntil).getTime() > Date.now();
 
   async function openRefs() {
@@ -222,7 +229,7 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
 
   const note = room.auditView ? null : room.kind === "DIRECT"
     ? "Percakapan pribadi. Direktur dapat memeriksa percakapan bila diperlukan; setiap pembukaan tercatat di Audit Log."
-    : room.kind === "CHANNEL" ? "Kanal ini dapat dibaca semua karyawan. Jangan menempel data pribadi peserta atau data gaji."
+    : room.kind === "CHANNEL" ? (room.restricted ? "Kanal ini hanya dapat dibaca anggotanya. Jangan menempel data pribadi peserta atau data gaji." : "Kanal ini dapat dibaca semua karyawan. Jangan menempel data pribadi peserta atau data gaji.")
     : "Utas ini hanya dapat dibaca oleh yang terlibat dalam penugasan.";
 
   return (
@@ -231,9 +238,15 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
         <button type="button" onClick={onBack} aria-label="Kembali ke daftar" className="rounded-md p-1.5 text-ink-soft hover:bg-canvas md:hidden"><ArrowLeft className="size-5" /></button>
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-base font-semibold text-ink">{room.kind === "CHANNEL" ? `# ${room.title}` : room.title}</h2>
-          <p className="truncate text-xs text-muted">{room.subtitle ?? (room.kind === "DIRECT" ? "Japri" : room.kind === "CHANNEL" ? "Kanal publik" : "Utas penugasan")}{muted && " · dibisukan"}</p>
+          <p className="truncate text-xs text-muted">{room.subtitle ?? (room.kind === "DIRECT" ? "Japri" : room.kind === "CHANNEL" ? "Kanal" : "Utas penugasan")}{muted && " · dibisukan"}</p>
         </div>
         {room.subject?.href && <Link href={room.subject.href} className="hidden rounded-md border border-line px-2.5 py-1.5 text-xs font-medium text-ink-soft hover:bg-canvas sm:inline-block">Buka penugasan</Link>}
+        {room.kind === "CHANNEL" && room.restricted && (
+          <Menu label={room.canManage ? "Kelola kanal" : "Info kanal"} items={[
+            { label: room.canManage ? "Kelola anggota" : "Lihat anggota", onSelect: () => setMembersOpen(true) },
+            { label: "Arsipkan kanal", danger: true, hidden: !room.canManage || room.archived, onSelect: () => void archiveChannel() },
+          ]} />
+        )}
         {!room.auditView && (
           <Menu label="Pengaturan notifikasi" items={[
             { label: "Bisukan 1 jam", onSelect: () => void muteFor(1) }, { label: "Bisukan 8 jam", onSelect: () => void muteFor(8) }, { label: "Bisukan 24 jam", onSelect: () => void muteFor(24) },
@@ -341,6 +354,7 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
         footer={<><Button onClick={() => setDialog(null)} disabled={busy}>Batal</Button><Button variant="primary" loading={busy} disabled={dialog?.kind === "moderate" && reason.trim().length < 3} onClick={() => void confirmDialog()}>{dialog?.kind === "moderate" ? "Sembunyikan" : "Kirim laporan"}</Button></>}>
         <TextAreaField label={dialog?.kind === "moderate" ? "Alasan (wajib)" : "Alasan (opsional)"} rows={3} maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Dialog>
+      <ChannelMembersDialog channelId={membersOpen ? room.id : null} onClose={() => setMembersOpen(false)} onChanged={() => void refresh()} />
     </section>
   );
 }

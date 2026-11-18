@@ -7,54 +7,17 @@ import { parseInput } from "../../validate";
 import { assertCan, type Actor } from "../../actor";
 import { writeAudit } from "../../audit";
 import { optionalText, requiredText } from "@/lib/validation/common";
-import { slugify } from "@/lib/chat/logic";
 import { notifyUsers, reviewerUserIds } from "../notifications";
 import { assertChatEnabled, assertUuidOr404, loadPeople, loadRoom } from "./shared";
 import { bumpRev } from "./messages";
-import { GENERAL_SLUG } from "./rooms";
+import { GENERAL_SLUG } from "@/lib/chat/channel-rules";
 
-/** Pengelolaan kanal publik, moderasi, laporan, dan pemeriksaan japri oleh Direktur. Rancangan: docs/OBROLAN.md §7.5–§7.6. */
+/** Moderasi kanal, laporan, dan pemeriksaan japri oleh Direktur. Rancangan: docs/OBROLAN.md §7.5–§7.6. */
 
-export interface ChannelAdminDto { id: string; name: string; slug: string; archived: boolean; members: number; lastMessageAt: string | null }
+// Pembuatan, daftar, anggota, dan arsip kanal: lihat ./channels (kanal terbatas).
+export { createChannel, listChannelsAdmin, setChannelArchived } from "./channels";
 
-export async function listChannelsAdmin(actor: Actor): Promise<ChannelAdminDto[]> {
-  assertChatEnabled(); assertCan(actor, "chat:moderate");
-  const rows = await prisma.chatRoom.findMany({ where: { kind: "CHANNEL" }, include: { _count: { select: { members: true } } }, orderBy: { createdAt: "asc" } });
-  return rows.map((r) => ({ id: r.id, name: r.name ?? "", slug: r.slug ?? "", archived: !!r.archivedAt, members: r._count.members, lastMessageAt: r.lastMessageAt?.toISOString() ?? null }));
-}
-
-/** Buat kanal publik (HR/Direktur). Semua akun aktif menjadi anggota (mode notifikasi: hanya bila disebut). */
-export async function createChannel(actor: Actor, raw: unknown): Promise<{ id: string; slug: string }> {
-  assertChatEnabled(); assertCan(actor, "chat:moderate");
-  const input = parseInput(z.object({ name: requiredText(3, 40, "Nama kanal") }), raw);
-  const slug = slugify(input.name);
-  if (slug.length < 3) throw Errors.validation("Nama kanal harus memuat huruf atau angka.", { name: "Tidak valid" });
-  return transaction(async (tx) => {
-    if (await tx.chatRoom.findUnique({ where: { slug }, select: { id: true } })) throw Errors.validation("Nama kanal sudah dipakai.", { name: "Sudah dipakai" });
-    const room = await tx.chatRoom.create({ data: { kind: "CHANNEL", name: input.name, slug, createdById: actor.userId } });
-    const users = await tx.user.findMany({ where: { isActive: true }, select: { id: true } });
-    await tx.chatMember.createMany({ data: users.map((u) => ({ roomId: room.id, userId: u.id, notifyMode: "MENTIONS" as const })), skipDuplicates: true });
-    await writeAudit(tx, actor, { action: "chat.channel_create", entityType: "ChatRoom", entityId: room.id, summary: `Kanal publik "${input.name}" dibuat`, after: { name: input.name, slug } });
-    return { id: room.id, slug };
-  });
-}
-
-export async function setChannelArchived(actor: Actor, roomId: string, raw: unknown): Promise<void> {
-  assertChatEnabled(); assertCan(actor, "chat:moderate");
-  assertUuidOr404(roomId, "Kanal");
-  const { archived } = parseInput(z.object({ archived: z.boolean() }), raw);
-  await transaction(async (tx) => {
-    const room = await tx.chatRoom.findUnique({ where: { id: roomId } });
-    if (!room || room.kind !== "CHANNEL") throw Errors.notFound("Kanal");
-    if (room.slug === GENERAL_SLUG) throw Errors.conflict('Kanal bawaan "Umum" tidak dapat diarsipkan.');
-    if (!!room.archivedAt === archived) return;
-    await tx.chatRoom.update({ where: { id: roomId }, data: { archivedAt: archived ? new Date() : null } });
-    await bumpRev(tx, roomId);
-    await writeAudit(tx, actor, { action: archived ? "chat.channel_archive" : "chat.channel_restore", entityType: "ChatRoom", entityId: roomId, summary: `Kanal "${room.name}" ${archived ? "diarsipkan" : "dipulihkan"}` });
-  });
-}
-
-/** Sembunyikan pesan di kanal publik (moderator). Isi tetap tersimpan sampai retensi; Audit Log mencatat pelaku & alasan, TANPA isi pesan. */
+/** Sembunyikan pesan di kanal (moderator). Isi tetap tersimpan sampai retensi; Audit Log mencatat pelaku & alasan, TANPA isi pesan. */
 export async function moderateMessage(actor: Actor, messageId: string, raw: unknown): Promise<void> {
   assertChatEnabled(); assertCan(actor, "chat:moderate");
   assertUuidOr404(messageId, "Pesan");
@@ -69,7 +32,7 @@ export async function moderateMessage(actor: Actor, messageId: string, raw: unkn
   });
 }
 
-/** Laporkan pesan di kanal publik / utas penugasan ke HR & Direktur. Japri tidak dapat dilaporkan ke HR (hanya Direktur yang dapat memeriksa). */
+/** Laporkan pesan di kanal / utas penugasan ke HR & Direktur. Japri tidak dapat dilaporkan ke HR (hanya Direktur yang dapat memeriksa). */
 export async function reportMessage(actor: Actor, messageId: string, raw: unknown): Promise<void> {
   assertChatEnabled();
   assertUuidOr404(messageId, "Pesan");
@@ -104,12 +67,12 @@ export async function listDirectRoomsForAudit(actor: Actor, raw: unknown = {}): 
   return needle ? out.filter((r) => r.participants.some((n) => n.toLowerCase().includes(needle))) : out;
 }
 
-/** Jaring pengaman: setiap akun aktif menjadi anggota semua kanal publik yang belum diarsipkan (idempoten; dipakai pekerja). */
+/** Jaring pengaman: setiap akun aktif menjadi anggota kanal "Umum" (idempoten; dipakai pekerja). Kanal terbatas TIDAK pernah ditambah otomatis. */
 export async function healChannelMembers(): Promise<number> {
   const n = await prisma.$executeRaw(Prisma.sql`
     INSERT INTO chat_members ("roomId", "userId", "lastReadSeq", "notifyMode")
     SELECT r.id, u.id, r."lastSeq", 'MENTIONS'::"ChatNotifyMode" FROM chat_rooms r CROSS JOIN users u
-    WHERE r.kind = 'CHANNEL' AND r."archivedAt" IS NULL AND u."isActive"
+    WHERE r.kind = 'CHANNEL' AND r.slug = ${GENERAL_SLUG} AND r."archivedAt" IS NULL AND u."isActive"
     ON CONFLICT ("roomId", "userId") DO NOTHING`);
   return Number(n);
 }

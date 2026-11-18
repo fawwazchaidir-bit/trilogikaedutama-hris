@@ -7,7 +7,7 @@ const INTERVAL_MS = 6 * 3_600_000;
 const g = globalThis as unknown as { __chatWorker?: NodeJS.Timeout };
 
 /**
- * Pekerja Obrolan di dalam proses aplikasi: retensi isi pesan + pemulih keanggotaan kanal publik, tiap 6 jam (dan 3 menit setelah mulai).
+ * Pekerja Obrolan di dalam proses aplikasi: retensi isi pesan + pemulih keanggotaan kanal "Umum", tiap 6 jam (dan 3 menit setelah mulai).
  * Idempoten dan aman di banyak instance. Hanya aktif bila CHAT_MODULE_ENABLED dan CHAT_WORKER.
  */
 export function startChatWorker(): void {

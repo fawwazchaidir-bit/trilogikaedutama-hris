@@ -56,7 +56,7 @@ export const PERMISSIONS = [
   "assignment:manage",       // menerbitkan / membatalkan surat tugas, menerbitkan bukti penerimaan uang harian
   "assignment:revoke",       // membatalkan bukti penerimaan uang harian yang sudah terbit (pimpinan)
   "profile_request:review",  // memutuskan pengajuan perubahan data diri karyawan (HR; Direktur dapat mengambil alih). HR tidak dapat memutuskan pengajuannya SENDIRI.
-  "chat:moderate",           // Obrolan: membuat/mengarsipkan kanal publik, menyembunyikan pesan di kanal publik, menerima laporan
+  "chat:moderate",           // Obrolan: mengelola semua kanal terbatas (anggota, arsip), menyembunyikan pesan di kanal, menerima laporan
   "chat:audit_access",       // Obrolan: membaca japri siapa pun (hanya Direktur; setiap pembukaan tercatat di Audit Log)
 ] as const;
 

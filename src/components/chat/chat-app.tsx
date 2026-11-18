@@ -1,20 +1,21 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { Hash, MessageSquarePlus, Plus, Search, UserRound, Link2 } from "lucide-react";
+import { Hash, Link2, Lock, MessageSquarePlus, Plus, Search, Settings2, UserRound } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { TextField } from "@/components/ui/field";
-import { EmptyState, Notice } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api-client";
 import { cn } from "@/lib/cn";
 import type { ChatDirectoryEntry, ChatRoomDto } from "@/lib/chat/types";
 import { ChatThread } from "./chat-thread";
+import { ChannelMembersDialog, ManageChannelsDialog, NewChannelDialog } from "./channel-dialogs";
 import { useChat } from "./chat-provider";
 
-interface Me { userId: string; name: string; photoUrl?: string | null; canModerate: boolean; canAudit: boolean }
+interface Me { userId: string; name: string; photoUrl?: string | null; canModerate: boolean; canAudit: boolean; /** Manajer, Admin/HR, atau Direktur: boleh membuat dan mengelola kanal. */ canCreateChannel: boolean }
 
 const SECTIONS: { kind: ChatRoomDto["kind"]; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { kind: "CHANNEL", label: "Kanal", icon: Hash }, { kind: "SUBJECT", label: "Penugasan", icon: Link2 }, { kind: "DIRECT", label: "Japri", icon: UserRound },
@@ -29,6 +30,8 @@ export function ChatApp({ me, initialRoomId }: { me: Me; initialRoomId: string |
   const [q, setQ] = useState("");
   const [newDirect, setNewDirect] = useState(false);
   const [newChannel, setNewChannel] = useState(false);
+  const [manage, setManage] = useState(false);
+  const [membersOf, setMembersOf] = useState<string | null>(null);
   const [extra, setExtra] = useState<ChatRoomDto | null>(null); // ruang yang dibuka lewat tautan tetapi belum ada di daftar (mis. pemeriksaan Direktur)
   const selectedId = sp.get("room") ?? initialRoomId;
   const selected = rooms.find((r) => r.id === selectedId) ?? (extra?.id === selectedId ? extra : null);
@@ -36,9 +39,9 @@ export function ChatApp({ me, initialRoomId }: { me: Me; initialRoomId: string |
   useEffect(() => {
     if (!selectedId || !ready || rooms.some((r) => r.id === selectedId) || extra?.id === selectedId) return;
     let off = false;
-    void api<ChatRoomDto>(`/api/chat/rooms/${selectedId}`).then((r) => { if (!off) setExtra(r); }).catch(() => { if (!off) toast.error("Ruang obrolan tidak ditemukan."); });
+    void api<ChatRoomDto>(`/api/chat/rooms/${selectedId}`).then((r) => { if (!off) setExtra(r); }).catch(() => { if (!off) { toast.error("Ruang obrolan tidak ditemukan atau Anda tidak lagi menjadi anggotanya."); router.replace("/obrolan", { scroll: false }); } });
     return () => { off = true; };
-  }, [selectedId, ready, rooms, extra, toast]);
+  }, [selectedId, ready, rooms, extra, toast, router]);
 
   const open = (id: string | null) => router.replace(id ? `/obrolan?room=${id}` : "/obrolan", { scroll: false });
   const filtered = useMemo(() => rooms.filter((r) => !q.trim() || `${r.title} ${r.subtitle ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())), [rooms, q]);
@@ -54,9 +57,10 @@ export function ChatApp({ me, initialRoomId }: { me: Me; initialRoomId: string |
             </div>
             <Button size="sm" variant="primary" onClick={() => setNewDirect(true)} aria-label="Japri baru"><MessageSquarePlus className="size-4" />Japri</Button>
           </div>
-          {(me.canModerate || me.canAudit) && (
+          {(me.canCreateChannel || me.canAudit) && (
             <div className="flex flex-wrap gap-2">
-              {me.canModerate && <Button size="sm" onClick={() => setNewChannel(true)}><Plus className="size-4" />Kanal baru</Button>}
+              {me.canCreateChannel && <Button size="sm" onClick={() => setNewChannel(true)} data-testid="channel-new"><Plus className="size-4" />Kanal baru</Button>}
+              {me.canCreateChannel && <Button size="sm" onClick={() => setManage(true)} data-testid="channel-manage"><Settings2 className="size-4" />Kelola kanal</Button>}
               {me.canAudit && <a href="/obrolan/pemeriksaan" className="inline-flex h-8 items-center gap-1.5 rounded-md border border-brand-200 bg-white px-3 text-sm font-medium text-brand-700 hover:bg-brand-50">Pemeriksaan japri</a>}
             </div>
           )}
@@ -74,7 +78,7 @@ export function ChatApp({ me, initialRoomId }: { me: Me; initialRoomId: string |
                   <li key={r.id}>
                     <button type="button" onClick={() => open(r.id)} aria-current={r.id === selectedId ? "true" : undefined}
                       className={cn("flex w-full items-start gap-2.5 px-4 py-2.5 text-left hover:bg-canvas", r.id === selectedId && "bg-brand-50")}>
-                      <Icon className="mt-0.5 size-4 shrink-0 text-ink-soft" />
+                      {r.restricted ? <Lock className="mt-0.5 size-4 shrink-0 text-ink-soft" aria-label="Kanal terbatas" /> : <Icon className="mt-0.5 size-4 shrink-0 text-ink-soft" />}
                       <span className="min-w-0 flex-1">
                         <span className="flex items-baseline justify-between gap-2"><span className={cn("truncate text-sm", r.unread ? "font-semibold text-ink" : "font-medium text-ink-soft")}>{r.title}</span><span className="shrink-0 text-[11px] text-muted">{when(r.lastMessageAt)}</span></span>
                         <span className="block truncate text-xs text-muted">{r.preview ? `${r.preview.senderName}: ${r.preview.text}` : r.subtitle ?? "Belum ada pesan"}</span>
@@ -96,6 +100,8 @@ export function ChatApp({ me, initialRoomId }: { me: Me; initialRoomId: string |
 
       <NewDirectDialog open={newDirect} onClose={() => setNewDirect(false)} onPicked={async (id) => { setNewDirect(false); await refresh(); open(id); }} />
       <NewChannelDialog open={newChannel} onClose={() => setNewChannel(false)} onCreated={async (id) => { setNewChannel(false); await refresh(); open(id); }} />
+      <ManageChannelsDialog open={manage} onClose={() => setManage(false)} onChanged={() => void refresh()} onMembers={(id) => setMembersOf(id)} />
+      <ChannelMembersDialog channelId={membersOf} onClose={() => setMembersOf(null)} onChanged={() => void refresh()} />
     </div>
   );
 }
@@ -125,23 +131,6 @@ function NewDirectDialog({ open, onClose, onPicked }: { open: boolean; onClose: 
           ))}
         </ul>
       </div>
-    </Dialog>
-  );
-}
-
-function NewChannelDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (roomId: string) => void }) {
-  const toast = useToast();
-  const [name, setName] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  async function create() {
-    setBusy(true); setErr(null);
-    try { const r = await api<{ id: string }>("/api/chat/channels", { body: { name } }); setName(""); onCreated(r.id); } catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); }
-  }
-  return (
-    <Dialog open={open} onClose={() => !busy && onClose()} size="sm" title="Kanal publik baru" description="Semua karyawan aktif otomatis menjadi anggota dan dapat membaca serta menulis."
-      footer={<><Button onClick={onClose} disabled={busy}>Batal</Button><Button variant="primary" loading={busy} disabled={name.trim().length < 3} onClick={() => void create()}>Buat kanal</Button></>}>
-      <div className="space-y-3">{err && <Notice tone="danger">{err}</Notice>}<TextField label="Nama kanal" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} hint="Mis. Operasional Lapangan" autoFocus /></div>
     </Dialog>
   );
 }

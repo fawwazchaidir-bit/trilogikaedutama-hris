@@ -6,6 +6,7 @@ import { chatEnabled, trainingEnabled } from "../../env";
 import type { Actor } from "../../actor";
 import { can, type Role } from "@/lib/permissions";
 import { isUuid, defaultNotifyMode } from "@/lib/chat/logic";
+import { canCreateChannelByLevel, canManageChannelByRule, isGeneralChannel } from "@/lib/chat/channel-rules";
 import type { ChatSubjectTypeValue } from "@/lib/chat/types";
 import { isFinalProject } from "@/lib/training/types";
 import { loadProjectAccess } from "../training/access";
@@ -13,7 +14,7 @@ import { loadProjectAccess } from "../training/access";
 /**
  * OTORISASI OBROLAN — satu-satunya pintu. Prinsip: izin DIHITUNG, tidak pernah bersandar pada tabel anggota.
  *   Japri   = tepat dua anggota (+ Direktur sebagai pembaca-audit, baca-saja, tercatat).
- *   Kanal   = semua akun aktif.
+ *   Kanal   = "Umum": semua akun aktif. Kanal lain: HANYA anggota (terbatas) — selain anggota tidak dapat melihat/membaca/menulis (404).
  *   Utas    = gerbang modul asal (Surat Tugas / proyek Training) pada saat diminta.
  * Tanpa hak baca → 404 (keberadaan ruang tidak bocor); hak baca tanpa hak tulis → 403.
  */
@@ -74,8 +75,14 @@ export async function resolveAccess(db: Db, who: Who, room: ChatRoom): Promise<R
       const otherActive = other ? !!(await db.user.findFirst({ where: { id: other.userId, isActive: true }, select: { id: true } })) : false;
       return { canRead: true, canPost: otherActive && !room.archivedAt, auditView: false };
     }
-    case "CHANNEL":
+    case "CHANNEL": {
+      // Kanal terbatas: keanggotaan menentukan. "Umum" terbuka bagi semua akun aktif (pemanggil sudah terautentikasi).
+      if (!isGeneralChannel(room)) {
+        const member = await db.chatMember.findUnique({ where: { roomId_userId: { roomId: room.id, userId: who.userId } }, select: { userId: true } });
+        if (!member) return NO_ACCESS;
+      }
       return { canRead: true, canPost: !room.archivedAt, auditView: false };
+    }
     case "SUBJECT": {
       if (!room.subjectType || !room.subjectId) return NO_ACCESS;
       const a = await subjectAccess(db, who, room.subjectType, room.subjectId);
@@ -129,4 +136,23 @@ export async function subjectTitles(db: Db, rooms: Pick<ChatRoom, "id" | "subjec
     out.set(r.id, v ?? { title: "Utas penugasan", subtitle: null, href: null });
   }
   return out;
+}
+
+
+/** Boleh membuat kanal: Admin/HR, Direktur (`chat:moderate`) atau karyawan berlevel Manajer. */
+export async function canCreateChannels(db: Db, actor: Who): Promise<boolean> {
+  const moderator = can(actor.role, "chat:moderate");
+  if (moderator) return true;
+  if (!actor.employeeId) return false;
+  const e = await db.employee.findUnique({ where: { id: actor.employeeId }, select: { jobLevel: true } });
+  return canCreateChannelByLevel({ moderator, jobLevel: e?.jobLevel });
+}
+
+/** Boleh mengelola kanal ini (anggota + arsip). Umum tidak dapat dikelola; Manajer hanya atas kanal buatannya. */
+export async function canManageChannel(db: Db, actor: Who, room: Pick<ChatRoom, "kind" | "slug" | "createdById">, creatorEligible?: boolean): Promise<boolean> {
+  if (room.kind !== "CHANNEL") return false;
+  const moderator = can(actor.role, "chat:moderate");
+  const isCreator = room.createdById === actor.userId;
+  const eligible = creatorEligible ?? (isCreator && !moderator ? await canCreateChannels(db, actor) : moderator);
+  return canManageChannelByRule({ moderator, creatorEligible: eligible, isCreator, general: isGeneralChannel(room) });
 }
