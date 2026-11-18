@@ -1,6 +1,6 @@
 # Obrolan Internal (live chat)
 
-Fitur obrolan antar karyawan untuk **berkoordinasi mengenai penugasan**: japri (1 lawan 1), kanal publik (semua karyawan), dan utas yang terikat pada satu penugasan (Surat Tugas atau proyek/tugas Training). **Default mati** (`CHAT_MODULE_ENABLED=false`): menu tidak tampil, `/obrolan` dan `/api/chat/*` menjawab 404, data tidak dihapus.
+Fitur obrolan antar karyawan untuk **berkoordinasi mengenai penugasan**: japri (1 lawan 1), kanal (**"Umum" untuk semua karyawan; kanal lain terbatas pada anggota yang dipilih**), dan utas yang terikat pada satu penugasan (Surat Tugas atau proyek/tugas Training). **Default mati** (`CHAT_MODULE_ENABLED=false`): menu tidak tampil, `/obrolan` dan `/api/chat/*` menjawab 404, data tidak dihapus.
 
 Rancangan dan pertimbangannya ada di dokumen rancangan teknis (PDF) yang disetujui pemilik sistem; dokumen ini adalah rujukan **apa yang sekarang dibangun**.
 
@@ -18,10 +18,21 @@ Rancangan dan pertimbangannya ada di dokumen rancangan teknis (PDF) yang disetuj
 | Jenis | Membaca | Menulis | Catatan |
 |---|---|---|---|
 | **Japri** | dua orang itu; Direktur (baca-saja, tercatat) | keduanya, selama keduanya aktif | satu japri per pasangan (kunci unik; pembuatan diserialkan, lihat bawah) |
-| **Kanal publik** | semua akun aktif | semua akun aktif (kecuali kanal diarsipkan) | kanal "Umum" dibuat otomatis; HR/Direktur dapat membuat kanal lain |
+| **Kanal "Umum"** | semua akun aktif | semua akun aktif | dibuat otomatis; tidak dapat diarsipkan; keanggotaan tidak diatur |
+| **Kanal terbatas** | **hanya anggota** (pembuat + yang ditambahkan) | anggota (kecuali kanal diarsipkan) | dibuat Manajer/HR/Direktur; orang tanpa akses **tidak melihat kanalnya sama sekali** (tidak di daftar, sinkron, lencana, push, atau pencarian; 404 bila dibuka lewat tautan) |
 | **Utas penugasan** | siapa pun yang lolos gerbang subjek | penerima tugas / anggota proyek / pemegang kelola; Pemantau baca-saja; surat dibatalkan atau proyek final = baca-saja | dibuka dari tombol **Diskusi** |
 
-Gerbang subjek **meminjam aturan modul asal**: Surat Tugas → penerima tugas atau `assignment:view_all`; proyek/tugas Training → `loadProjectAccess` (hak lihat proyek, sudah memangkas Magang). Keanggotaan tersimpan (`chat_members`) **hanya untuk belum-dibaca dan preferensi — bukan sumber izin**: anggota yang dikeluarkan dari proyek kehilangan akses seketika. Tanpa hak baca → **404** (keberadaan ruang tidak bocor); hak baca tanpa hak tulis → 403. Akses ruang berpusat di `src/server/services/chat/shared.ts` (`resolveAccess`).
+### Kanal terbatas (17 Nov 2026)
+
+- **Membuat:** karyawan berlevel **Manajer**, **Admin/HR**, dan **Direktur** (Supervisor dan Staf tidak). Pembuat memilih **anggota awal** dari direktori dan otomatis menjadi anggota.
+- **Mengelola** (tambah/keluarkan anggota, arsipkan/pulihkan): **Admin/HR dan Direktur** atas semua kanal terbatas; **Manajer atas kanal yang ia buat sendiri** (dan hanya selama masih berlevel Manajer). Pembuat tidak dapat dikeluarkan. Anggota biasa hanya dapat melihat daftar anggota.
+- **Admin/HR dan Direktur yang bukan anggota** mengelola kanal lewat **Kelola kanal** tetapi **tidak membaca isinya**; bila perlu membaca (mis. menindaklanjuti laporan), mereka menambahkan diri sendiri — tindakan itu tercatat di Audit Log (`chat.channel_member_add`).
+- **Anggota baru** dapat membaca riwayat kanal tanpa tumpukan lencana lama. **Anggota yang dikeluarkan** langsung kehilangan akses (daftar, baca, tulis, push). Sebutan (`@nama`) hanya menjangkau anggota; `@semua` (moderator) hanya anggota.
+- **Arsip**: kanal hilang dari daftar semua anggota dan tidak dapat ditulisi; dapat **dipulihkan** dari *Kelola kanal* (bagian "Diarsipkan"). Tidak ada hapus permanen (pesan tidak pernah dihapus).
+- **Kanal lama** (dibuat sebelum aturan ini) tetap berisi anggota yang sudah ada; akun baru tidak otomatis masuk ke kanal selain "Umum", dan pengelola dapat menyesuaikan anggotanya.
+- **Tampilan**: tombol **Kanal baru** (nama + pemilih anggota) dan **Kelola kanal** (daftar kanal yang dapat dikelola, tombol *Anggota*, *Arsipkan*, *Pulihkan*) di atas daftar ruang bagi Manajer/HR/Direktur; menu di header kanal (*Kelola anggota* / *Lihat anggota*, *Arsipkan kanal*); kanal terbatas bertanda gembok.
+
+Gerbang subjek **meminjam aturan modul asal**: Surat Tugas → penerima tugas atau `assignment:view_all`; proyek/tugas Training → `loadProjectAccess` (hak lihat proyek, sudah memangkas Magang). Keanggotaan tersimpan (`chat_members`) **untuk japri dan kanal terbatas adalah sumber izin**; untuk utas penugasan dan "Umum" hanya untuk belum-dibaca dan preferensi (izinnya dihitung): anggota yang dikeluarkan dari proyek kehilangan akses seketika. Tanpa hak baca → **404** (keberadaan ruang tidak bocor); hak baca tanpa hak tulis → 403. Akses ruang berpusat di `src/server/services/chat/shared.ts` (`resolveAccess`).
 
 ## Cara kerja realtime
 
@@ -44,9 +55,9 @@ Hanya langganan perangkat yang sengaja diaktifkan. Aturan (`shouldPush`): japri/
 
 ## API (`/api/chat/…`, semua memakai pembungkus `route()`)
 
-`GET rooms` · `GET rooms/:id` · `GET|POST rooms/:id/messages` · `POST rooms/:id/read` · `PATCH rooms/:id/prefs` · `POST direct` · `GET directory?q=` · `POST subjects {type,id}` · `GET sync` · `GET refs` · `PATCH|DELETE messages/:id` · `POST messages/:id/report` · `POST messages/:id/moderate` (`chat:moderate`) · `GET|POST channels` · `PATCH channels/:id` · `GET audit/rooms` (`chat:audit_access`) · `GET stream` (SSE).
+`GET rooms` · `GET rooms/:id` · `GET|POST rooms/:id/messages` · `POST rooms/:id/read` · `PATCH rooms/:id/prefs` · `POST direct` · `GET directory?q=` · `POST subjects {type,id}` · `GET sync` · `GET refs` · `PATCH|DELETE messages/:id` · `POST messages/:id/report` · `POST messages/:id/moderate` (`chat:moderate`) · `GET|POST channels` (daftar kanal yang dapat dikelola / buat kanal `{name, memberIds?}`) · `PATCH channels/:id {archived}` · `GET|POST channels/:id/members` · `DELETE channels/:id/members/:userId` · `GET audit/rooms` (`chat:audit_access`) · `GET stream` (SSE).
 
-Izin baru: `chat:moderate` (HR, Direktur) dan `chat:audit_access` (hanya Direktur). Menulis/membaca obrolan biasa tidak memerlukan izin khusus.
+Izin: `chat:moderate` (HR, Direktur: moderasi pesan, kelola semua kanal terbatas) dan `chat:audit_access` (hanya Direktur). Menulis/membaca obrolan biasa tidak memerlukan izin khusus.
 
 ## Data dan penjaga basis data
 

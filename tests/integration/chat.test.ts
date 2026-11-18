@@ -199,7 +199,7 @@ describe("kirim, urutan, dan belum dibaca", () => {
   });
 });
 
-describe("kanal publik", () => {
+describe("kanal Umum dan moderasi kanal", () => {
   it("kanal Umum dibuat otomatis dan semua akun aktif ikut; akun baru ikut saat pertama membuka", async () => {
     const room = await general(fx.emp1);
     await say(fx.emp1, room, "Selamat pagi semua");
@@ -209,11 +209,11 @@ describe("kanal publik", () => {
     expect((await listRooms(late)).find((r) => r.title === "Umum")!.unread).toBe(0); // tanpa tumpukan lencana lama
   });
 
-  it("HR membuat kanal baru (semua akun aktif jadi anggota); karyawan biasa tidak boleh membuat atau mengarsipkan", async () => {
+  it("HR membuat kanal terbatas (hanya pembuat + anggota yang dipilih); karyawan biasa tidak boleh membuat atau mengarsipkan", async () => {
     expect(await fail(createChannel(fx.emp1, { name: "Operasional" }))).toMatchObject(FORBIDDEN);
-    const c = await createChannel(fx.hr, { name: "Operasional Lapangan" });
+    const c = await createChannel(fx.hr, { name: "Operasional Lapangan", memberIds: [fx.emp1.userId] });
     expect(c.slug).toBe("operasional-lapangan");
-    expect(await prisma.chatMember.count({ where: { roomId: c.id } })).toBe(await prisma.user.count({ where: { isActive: true } }));
+    expect(await prisma.chatMember.count({ where: { roomId: c.id } })).toBe(2);   // HR + emp1 — tidak otomatis untuk semua orang
     expect(await fail(createChannel(fx.hr, { name: "Operasional Lapangan" }))).toMatchObject(VALIDATION);
     expect(await fail(setChannelArchived(fx.emp1, c.id, { archived: true }))).toMatchObject(FORBIDDEN);
     await setChannelArchived(fx.hr, c.id, { archived: true });
@@ -252,7 +252,7 @@ describe("kanal publik", () => {
     expect(await fail(reportMessage(fx.emp1, secret.id, {}))).toMatchObject(VALIDATION);
   });
 
-  it("@semua hanya untuk moderator di kanal publik; pemulih keanggotaan idempoten", async () => {
+  it("@semua hanya untuk moderator di kanal; pemulih keanggotaan hanya untuk Umum dan idempoten", async () => {
     const room = await general(fx.emp1);
     expect(await fail(say(fx.emp1, room, "@semua rapat jam 9"))).toMatchObject(FORBIDDEN);
     await say(fx.hr, room, "@semua rapat jam 9");

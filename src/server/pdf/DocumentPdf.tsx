@@ -64,8 +64,14 @@ const s = StyleSheet.create({
   /** Pengganti garis saat ditiadakan: tinggi dan jarak sama persis supaya isi surat tidak bergeser. */
   ruleSpace: { height: 1.2, marginBottom: 10 },
   idRow: { flexDirection: "row", justifyContent: "space-between", marginBottom: 12 },
-  idK: { width: 62, fontWeight: "bold" },
-  idV: { fontWeight: "bold" },
+  /** Kolom kiri (Nomor/Lampiran/Perihal) diberi jarak ke tempat/tanggal di kanan agar nilai panjang tidak mendekatinya. */
+  idLeft: { flex: 1, paddingRight: 16 },
+  idLine: { flexDirection: "row" },
+  /** Label, titik dua, dan nilai adalah TIGA kolom: lebar label/titik dua dikunci (tidak boleh menyusut) sehingga titik dua selalu sejajar, dan nilai yang panjang membungkus rata di bawah awal nilai. */
+  idK: { width: 62, flexGrow: 0, flexShrink: 0, fontWeight: "bold" },
+  idC: { width: 10, flexGrow: 0, flexShrink: 0, fontWeight: "bold" },
+  idV: { flex: 1, fontWeight: "bold" },
+  idPlace: { width: 150, flexGrow: 0, flexShrink: 0, textAlign: "right" },
   signWrap: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginTop: 10 },
   qrBox: { width: 150, alignItems: "flex-start" },
   qr: { width: 74, height: 74 },
@@ -234,12 +240,12 @@ function Identity({ f }: { f: DocFrame }) {
   const rows: [string, string][] = [["Nomor", f.number ?? "(diberikan saat disetujui)"], ...(f.attachmentText ? [["Lampiran", f.attachmentText] as [string, string]] : []), ...(f.subject ? [["Perihal", f.subject] as [string, string]] : [])];
   return (
     <View style={s.idRow}>
-      <View style={{ flex: 1 }}>
+      <View style={s.idLeft}>
         {rows.map(([k, v]) => (
-          <View key={k} style={{ flexDirection: "row" }}><Text style={s.idK}>{k}</Text><Text style={s.idV}>: {v}</Text></View>
+          <View key={k} style={s.idLine}><Text style={s.idK}>{k}</Text><Text style={s.idC}>:</Text><Text style={s.idV}>{v}</Text></View>
         ))}
       </View>
-      <Text style={{ width: 150, textAlign: "right" }}>{f.place}, {longDate(f.date, true)}</Text>
+      <Text style={s.idPlace}>{f.place}, {longDate(f.date, true)}</Text>
     </View>
   );
 }

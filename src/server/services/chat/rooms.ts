@@ -10,31 +10,30 @@ import { uuid } from "@/lib/validation/common";
 import { photoUrlOf } from "@/lib/photo-url";
 import { CHAT_LIMITS, CHAT_NOTIFY_MODES, CHAT_SUBJECT_TYPES, type ChatDirectoryEntry, type ChatRoomDto, type ChatSyncDto } from "@/lib/chat/types";
 import { defaultNotifyMode, directKey, snippet, unreadOf } from "@/lib/chat/logic";
-import { assertChatEnabled, ensureMember, loadPeople, loadRoom, resolveAccess, subjectAccess, subjectTitles, type Db } from "./shared";
+import { GENERAL_SLUG, channelSubtitle, isGeneralChannel } from "@/lib/chat/channel-rules";
+import { assertChatEnabled, canCreateChannels, canManageChannel, ensureMember, loadPeople, loadRoom, resolveAccess, subjectAccess, subjectTitles, type Db } from "./shared";
 
 /** Ruang obrolan: daftar, japri, utas penugasan, direktori ringkas, preferensi. Rancangan: docs/OBROLAN.md §4–§7. */
 
 const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
-export const GENERAL_SLUG = "umum";
+export { GENERAL_SLUG };
 
-/** Pastikan kanal bawaan "Umum" ada dan akun ini menjadi anggota semua kanal publik (idempoten, aman bila dipanggil bersamaan). */
+/**
+ * Pastikan kanal bawaan "Umum" ada dan akun ini menjadi anggotanya (idempoten, aman bila dipanggil bersamaan).
+ * HANYA "Umum": kanal lain bersifat terbatas — keanggotaannya ditentukan pembuat/pengelola kanal, tidak pernah otomatis.
+ */
 export async function joinPublicChannels(db: Db, userId: string): Promise<void> {
-  let channels = await db.chatRoom.findMany({ where: { kind: "CHANNEL", archivedAt: null }, select: { id: true, kind: true, lastSeq: true } });
-  const general = await db.chatRoom.findUnique({ where: { slug: GENERAL_SLUG }, select: { id: true } });
+  let general = await db.chatRoom.findUnique({ where: { slug: GENERAL_SLUG }, select: { id: true, lastSeq: true } });
   if (!general) {
     try {
-      const made = await db.chatRoom.create({ data: { kind: "CHANNEL", name: "Umum", slug: GENERAL_SLUG, createdById: userId }, select: { id: true, kind: true, lastSeq: true } });
-      channels.push(made);
+      general = await db.chatRoom.create({ data: { kind: "CHANNEL", name: "Umum", slug: GENERAL_SLUG, createdById: userId }, select: { id: true, lastSeq: true } });
     } catch (e) {
       if (!isUniqueViolation(e)) throw e; // dibuat bersamaan oleh akun lain
-      channels = await db.chatRoom.findMany({ where: { kind: "CHANNEL", archivedAt: null }, select: { id: true, kind: true, lastSeq: true } });
+      general = await db.chatRoom.findUnique({ where: { slug: GENERAL_SLUG }, select: { id: true, lastSeq: true } });
     }
   }
-  if (!channels.length) return;
-  await db.chatMember.createMany({
-    data: channels.map((c) => ({ roomId: c.id, userId, lastReadSeq: c.lastSeq, notifyMode: defaultNotifyMode("CHANNEL") })),
-    skipDuplicates: true,
-  });
+  if (!general) return;
+  await db.chatMember.createMany({ data: [{ roomId: general.id, userId, lastReadSeq: general.lastSeq, notifyMode: defaultNotifyMode("CHANNEL") }], skipDuplicates: true });
 }
 
 interface Membership { room: ChatRoom; lastReadSeq: bigint; lastActiveAt: Date | null; notifyMode: (typeof CHAT_NOTIFY_MODES)[number]; mutedUntil: Date | null }
@@ -92,6 +91,12 @@ export async function listRooms(actor: Actor): Promise<ChatRoomDto[]> {
   const senders = await loadPeople(prisma, last.map((l) => l.senderId));
   const lastBy = new Map(last.map((l) => [l.roomId, l]));
 
+  // Kanal terbatas: jumlah anggota (satu kueri) dan hak mengelola (tingkat jabatan pelaku dibaca sekali).
+  const channelIds = ms.filter((m) => m.room.kind === "CHANNEL" && !isGeneralChannel(m.room)).map((m) => m.room.id);
+  const counts = channelIds.length ? await prisma.chatMember.groupBy({ by: ["roomId"], where: { roomId: { in: channelIds } }, _count: { _all: true } }) : [];
+  const countBy = new Map(counts.map((c) => [c.roomId, c._count._all]));
+  const creatorOk = ms.some((m) => m.room.kind === "CHANNEL") ? await canCreateChannels(prisma, actor) : false;
+
   const out: ChatRoomDto[] = [];
   for (const m of ms) {
     const r = m.room;
@@ -100,11 +105,15 @@ export async function listRooms(actor: Actor): Promise<ChatRoomDto[]> {
     let title = r.name ?? "Obrolan"; let subtitle: string | null = null; let subject: ChatRoomDto["subject"] = null;
     if (r.kind === "DIRECT") { const o = people.get(otherByRoom.get(r.id) ?? ""); title = o?.name ?? "Pengguna"; subtitle = o && !o.isActive ? "Akun nonaktif" : null; }
     if (r.kind === "SUBJECT") { const t = titles.get(r.id); title = t?.title ?? "Utas penugasan"; subtitle = t?.subtitle ?? null; subject = r.subjectType && r.subjectId ? { type: r.subjectType, id: r.subjectId, href: t?.href ?? null } : null; }
+    const general = r.kind === "CHANNEL" && isGeneralChannel(r);
+    const memberCount = r.kind === "CHANNEL" && !general ? countBy.get(r.id) ?? 0 : null;
+    if (r.kind === "CHANNEL") subtitle = channelSubtitle({ general, members: memberCount ?? 0 });
     const access = await resolveAccess(prisma, actor, r);
     out.push({
       id: r.id, kind: r.kind, title, subtitle, subject, lastSeq: Number(r.lastSeq), rev: Number(r.rev), lastMessageAt: r.lastMessageAt?.toISOString() ?? null, preview,
       unread: unreadOf(r.lastSeq, m.lastReadSeq), mentionUnread: mentionBy.get(r.id) ?? 0, notifyMode: m.notifyMode, mutedUntil: m.mutedUntil?.toISOString() ?? null,
       canPost: access.canPost, archived: !!r.archivedAt, auditView: false,
+      restricted: r.kind === "CHANNEL" && !general, memberCount, canManage: r.kind === "CHANNEL" && (await canManageChannel(prisma, actor, r, creatorOk)),
     });
   }
   return out.sort((a, b) => (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? "") || a.title.localeCompare(b.title));
@@ -116,7 +125,7 @@ export async function getRoom(actor: Actor, roomId: string): Promise<ChatRoomDto
   if (access.auditView) {
     const members = await prisma.chatMember.findMany({ where: { roomId }, select: { userId: true } });
     const people = await loadPeople(prisma, members.map((m) => m.userId));
-    return { id: room.id, kind: room.kind, title: members.map((m) => people.get(m.userId)?.name ?? "—").join(" ↔ "), subtitle: "Japri karyawan (pemeriksaan Direktur)", subject: null, lastSeq: Number(room.lastSeq), rev: Number(room.rev), lastMessageAt: room.lastMessageAt?.toISOString() ?? null, preview: null, unread: 0, mentionUnread: 0, notifyMode: "NONE", mutedUntil: null, canPost: false, archived: !!room.archivedAt, auditView: true };
+    return { id: room.id, kind: room.kind, title: members.map((m) => people.get(m.userId)?.name ?? "—").join(" ↔ "), subtitle: "Japri karyawan (pemeriksaan Direktur)", subject: null, lastSeq: Number(room.lastSeq), rev: Number(room.rev), lastMessageAt: room.lastMessageAt?.toISOString() ?? null, preview: null, unread: 0, mentionUnread: 0, notifyMode: "NONE", mutedUntil: null, canPost: false, archived: !!room.archivedAt, auditView: true, restricted: false, memberCount: null, canManage: false };
   }
   const rooms = await listRooms(actor);
   const found = rooms.find((r) => r.id === roomId);

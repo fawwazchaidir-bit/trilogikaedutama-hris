@@ -70,7 +70,7 @@ const schema = z.object({
    */
   TRAINING_MODULE_ENABLED: bool.default(false),
   /**
-   * Obrolan internal (live chat: japri, kanal publik, utas penugasan). DEFAULT MATI. Mati = menu tidak tampil, halaman /obrolan dan API /api/chat menjawab 404.
+   * Obrolan internal (live chat: japri, kanal, utas penugasan). DEFAULT MATI. Mati = menu tidak tampil, halaman /obrolan dan API /api/chat menjawab 404.
    * Data tidak dihapus. Lihat docs/OBROLAN.md.
    */
   CHAT_MODULE_ENABLED: bool.default(false),

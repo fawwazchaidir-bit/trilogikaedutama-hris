@@ -162,7 +162,7 @@ async function eligibleMentionIds(tx: Tx, room: ChatRoom, sender: Actor, ids: st
   const people = [...(await loadPeople(tx, cand)).values()].filter((p) => p.isActive);
   const ok: string[] = [];
   for (const p of people) {
-    if (room.kind === "CHANNEL") ok.push(p.userId);
+    if (room.kind === "CHANNEL") { if ((await resolveAccess(tx, p, room)).canRead) ok.push(p.userId); }   // "Umum": semua; kanal terbatas: hanya anggota
     else if (room.kind === "DIRECT") { if (await tx.chatMember.findUnique({ where: { roomId_userId: { roomId: room.id, userId: p.userId } }, select: { userId: true } })) ok.push(p.userId); }
     else if ((await resolveAccess(tx, p, room)).canRead) ok.push(p.userId);
   }
@@ -181,7 +181,7 @@ export async function sendMessage(actor: Actor, roomId: string, raw: unknown): P
   let pushed = 0;
   const msg = await transaction(async (tx) => {
     const { room } = await loadRoom(tx, actor, roomId, "post");
-    if (room.kind === "CHANNEL" && parsed.all && !can(actor.role, "chat:moderate")) throw Errors.forbidden("@semua hanya dapat dipakai moderator di kanal publik.");
+    if (room.kind === "CHANNEL" && parsed.all && !can(actor.role, "chat:moderate")) throw Errors.forbidden("@semua hanya dapat dipakai moderator di kanal.");
     const dup = await tx.chatMessage.findUnique({ where: { roomId_senderId_clientMsgId: { roomId, senderId: actor.userId, clientMsgId: input.clientMsgId } } });
     if (dup) return dup; // kirim ulang setelah jaringan putus → tidak ganda
     if (input.replyToId) {
@@ -260,7 +260,7 @@ export async function editMessage(actor: Actor, messageId: string, raw: unknown)
 export async function deleteMessage(actor: Actor, messageId: string): Promise<void> {
   await transaction(async (tx) => {
     const { msg } = await loadOwnMessage(tx, actor, messageId);
-    if (msg.senderId !== actor.userId) throw Errors.forbidden("Hanya pengirim yang dapat menghapus pesannya. Moderator memakai tindakan moderasi di kanal publik.");
+    if (msg.senderId !== actor.userId) throw Errors.forbidden("Hanya pengirim yang dapat menghapus pesannya. Moderator memakai tindakan moderasi di kanal.");
     if (msg.deletedAt) return;
     await tx.chatMessage.update({ where: { id: messageId }, data: { deletedAt: new Date(), deletedById: actor.userId } });
     await bumpRev(tx, msg.roomId);

@@ -97,7 +97,10 @@ Seluruh 24 jenis katalog master disemai idempoten (penandatangan awal: Direktur 
 - **Pembuatan Surat Tugas pindah ke Persuratan**: menu admin "Surat Tugas" dihapus (alamat `/surat-tugas` dialihkan); **hanya HR dan Direktur** yang dapat membuat draf INT-002
   (`adminCreateOnly`; jenis tersembunyi bagi yang lain). "Surat Tugas Saya" untuk karyawan **tetap** dan hanya menampilkan surat atas namanya.
 - **Data penugasan terstruktur** (maksud, lokasi, tanggal, uraian, penerima + uang harian per hari/jumlah hari) diisi di panel "Data penugasan". **Isi surat dibangkitkan otomatis**
-  dari data itu (tabel penerima + rincian); isi tidak diketik, uang harian tidak dicetak di surat. Aturan lama berlaku: karyawan nonaktif ditolak; HR tidak boleh menugaskan dirinya
+  dari data itu (tabel penerima + rincian); isi tidak diketik, uang harian tidak dicetak di surat. **Perihal selalu "Surat Tugas"** (bukan lagi "Surat Tugas: <maksud>"): maksud,
+  lokasi, dan waktu sudah tertera di badan surat, dan perihal panjang membuat blok Nomor/Perihal padat. Server menegakkannya (juga bila klien mengirim perihal lain, dan saat PDF
+  dirender); migrasi `20261118120000_surat_tugas_perihal` menyeragamkan draf yang masih dapat diubah (DRAFT/IN_REVIEW/RETURNED). Surat **terbit/ditolak/dibatalkan tidak diubah**
+  (perihalnya terkunci dan menjadi bagian arsip); surat tugas **arsip-saja** tetap memakai perihal yang diketik. Aturan lama berlaku: karyawan nonaktif ditolak; HR tidak boleh menugaskan dirinya
   (Direktur boleh).
 - **Persetujuan penandatangan** (Direktur/Manajer, kebijakan per jenis) = penerbitan: dalam satu transaksi terbit **nomor master** (`NNN/TE-INT/002/…`), dokumen terkunci, dan
   `AssignmentLetter` dibuat dengan nomor yang sama (tanpa penomoran lama `/ST/`) sehingga jadwal, Ketersediaan Tim, "Surat Tugas Saya", tautan proyek Training, dan Diskusi Obrolan
@@ -286,3 +289,9 @@ Nama/tagline/alamat/email/telepon/website/logo kop mengikuti **Pengaturan lembag
 Migrasi aditif `20261110090000_persuratan` + `20261110090100_persuratan_file_kind` (enum, 6 tabel, trigger penjaga). **Produksi tidak disentuh**;
 terapkan dengan `npm run db:migrate` setelah cadangan, lalu nyalakan flag. Belum ada di tahap 1: multi-penandatangan, lampiran terpisah,
 register/dasbor, impor arsip, "Terapkan SK ke data karyawan", Surat Tugas via mesin, ekspor DOCX.
+
+## Blok Nomor / Lampiran / Perihal di PDF (18 Nov 2026)
+
+Label, titik dua, dan nilai di blok identitas surat adalah **tiga kolom tetap**: lebar label dan titik dua dikunci sehingga titik dua **selalu sejajar** pada Nomor, Lampiran, dan Perihal
+(sebelumnya titik dua ikut teks nilai dan bergeser ±7,5 pt bila perihal panjang). Nilai panjang **membungkus rata di bawah awal nilai** (menggantung), bukan di bawah label, dan kolom kiri
+diberi jarak 16 pt ke tempat/tanggal di kanan ("Sleman, …") agar teks tidak mendekatinya. Diuji lewat posisi kata di kertas (`tests/unit/documents-layout.test.ts`).

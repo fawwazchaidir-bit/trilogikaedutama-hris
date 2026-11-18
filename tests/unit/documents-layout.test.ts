@@ -268,3 +268,44 @@ describe("total halaman pada berkas gabungan", () => {
     expect(fullText(pdfWords(await renderDocumentPdf({ ...f, extraPages: -5 })).words)).toContain("Hal. 1 dari 1");
   });
 });
+
+describe("blok Nomor / Lampiran / Perihal", () => {
+  const LONG = "Surat Tugas: Pendampingan Sertifikasi + Penutupan Global Skill Training TA. 2026 di Kantor Pusat dan Lokasi Mitra Kerja Sama";
+  const rowOf = (lines: ReturnType<typeof linesOf>, label: string) => lines.findIndex((l) => l[0]?.text === label);
+
+  it("titik dua dan awal nilai sejajar di semua baris (juga saat Perihal panjang); baris lanjutan rata di bawah nilai; teks tidak mendekati tempat/tanggal di kanan", async () => {
+    const buf = await renderDocumentPdf({ ...(await frameSuratNarasumber()), subject: LONG });
+    const { words } = pdfWords(buf);
+    const lines = linesOf(words, 1);
+    const iNo = rowOf(lines, "Nomor"), iLamp = rowOf(lines, "Lampiran"), iPer = rowOf(lines, "Perihal");
+    expect([iNo, iLamp, iPer].every((i) => i >= 0), "baris Nomor, Lampiran, Perihal ada").toBe(true);
+    const colon = (i: number) => lines[i]!.find((w) => w.text === ":")!;
+    const valueX = (i: number) => lines[i]!.find((w) => w.x0 > colon(i).x1)!.x0;
+    // titik dua sejajar (selisih < 0,6 pt) dan awal nilai sejajar
+    expect(Math.abs(colon(iNo).x0 - colon(iLamp).x0)).toBeLessThan(0.6);
+    expect(Math.abs(colon(iNo).x0 - colon(iPer).x0), "titik dua Perihal sejajar dengan Nomor").toBeLessThan(0.6);
+    expect(Math.abs(valueX(iNo) - valueX(iPer))).toBeLessThan(0.6);
+    // baris lanjutan Perihal dimulai tepat di bawah awal nilai (rata menggantung), bukan di bawah label
+    const cont = lines[iPer + 1]!;
+    expect(Math.abs(cont[0]!.x0 - valueX(iPer)), "baris lanjutan rata dengan nilai").toBeLessThan(0.6);
+    // jarak ke tempat/tanggal di kanan: semua kata blok kiri berhenti >= 12 pt sebelum "Sleman,"
+    const place = lines[iNo]!.find((w) => w.text === "Sleman,")!;                                  // "Sleman, 09 November 2026" satu baris dengan Nomor (bukan "Sleman," pada alamat kop)
+    expect(place, "tempat/tanggal sebaris dengan Nomor").toBeTruthy();
+    // blok identitas = dari "Nomor" sampai baris sebelum blok "Yth." (baris lanjutan Perihal termasuk); "Sleman," satu baris dengan "Nomor".
+    const iYth = lines.findIndex((l, i) => i > iPer && l[0]?.text === "Yth.");
+    expect(iYth, "blok Yth. ada setelah Perihal").toBeGreaterThan(iPer);
+    expect(iYth - iPer, "Perihal panjang membungkus ke baris lanjutan").toBeGreaterThanOrEqual(2);
+    const idWords = lines.slice(iNo, iYth).flat().filter((w) => !(Math.abs(w.y0 - place.y0) < 2 && w.x0 >= place.x0));
+    const right = Math.max(...idWords.map((w) => w.x1));
+    expect(place.x0 - right, "jarak aman ke tempat/tanggal").toBeGreaterThanOrEqual(12);
+    expect(fullText(words)).toContain("Pendampingan Sertifikasi");
+  });
+  it("Perihal pendek ('Surat Tugas') tampil satu baris dan tetap sejajar", async () => {
+    const { words } = pdfWords(await renderDocumentPdf({ ...(await frameSuratNarasumber()), subject: "Surat Tugas" }));
+    const lines = linesOf(words, 1);
+    const iNo = rowOf(lines, "Nomor"), iPer = rowOf(lines, "Perihal");
+    const colon = (i: number) => lines[i]!.find((w) => w.text === ":")!;
+    expect(Math.abs(colon(iNo).x0 - colon(iPer).x0)).toBeLessThan(0.6);
+    expect(lines[iPer]!.map((w) => w.text).join(" ")).toContain("Perihal : Surat Tugas");
+  });
+});

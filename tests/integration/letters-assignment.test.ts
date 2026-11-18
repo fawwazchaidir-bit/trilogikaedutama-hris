@@ -15,6 +15,9 @@ import { listTypes } from "@/server/services/letters/types";
 import { assignmentPdfFile, cancelAssignment, getAssignmentForPdf, issueReceipt, listAssignments, listMyAssignments, voidReceipt } from "@/server/services/assignments";
 import { PDFDocument } from "pdf-lib";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { buildFrame } from "@/server/services/letters/frame";
 
 let direktur: Actor, hr: Actor, manajer: Actor, staf: Actor;
 let stafEmp = "", hrEmp = "";
@@ -68,7 +71,7 @@ describe("Surat Tugas via Persuratan (INT-002)", () => {
   it("isi dibangkitkan dari data penugasan; isi tidak dapat diketik; HR tidak boleh menugaskan diri sendiri; karyawan nonaktif ditolak", async () => {
     const d = await createLetter(hr, { typeId: (await tugasType()).id });
     const u = await updateLetter(hr, d.id, { assignment: payload() });
-    expect(u.subject).toBe("Surat Tugas: Pendampingan pelatihan di klien");
+    expect(u.subject).toBe("Surat Tugas"); // perihal cukup "Surat Tugas": maksud penugasan sudah tertera pada badan surat
     expect(JSON.stringify(u.body)).toContain("Staf Admisi"); expect(JSON.stringify(u.body)).not.toContain("300"); // uang harian tidak dicetak di surat
     expect(await fail(updateLetter(hr, d.id, { body: { type: "doc", content: [{ type: "paragraph" }] } }))).toMatchObject(VALIDATION);
     expect(await fail(updateLetter(hr, d.id, { assignment: payload({ assignees: [{ employeeId: hrEmp, dailyRate: 1 }] }) }))).toMatchObject(VALIDATION);
@@ -160,5 +163,67 @@ describe("PDF Surat Tugas dibatalkan: salinan status bertanda DIBATALKAN", () =>
     const n = await prisma.notification.findFirstOrThrow({ where: { userId: staf.userId, type: "assignment.cancelled" } });
     expect(n.body).toContain("Penugasan dibatalkan klien");
     expect(n.body).toContain("Hentikan penggunaan salinan PDF");
+  });
+});
+
+describe("Perihal Surat Tugas = \"Surat Tugas\" (detail ada di badan surat)", () => {
+  const LONG = "Surat Tugas: Pendampingan Sertifikasi + Penutupan Global Skill Training TA. 2026 di Kantor Pusat dan Lokasi Mitra Kerja Sama";
+  const migration = () => {
+    const sql = readFileSync(join(process.cwd(), "prisma/migrations/20261118120000_surat_tugas_perihal/migration.sql"), "utf8");
+    return sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";").map((x) => x.trim()).filter(Boolean);
+  };
+
+  it("perihal tetap \"Surat Tugas\" walau tujuan panjang atau klien mengirim perihal sendiri; badan surat tetap memuat tujuan", async () => {
+    const d = await createLetter(hr, { typeId: (await tugasType()).id });
+    const u = await updateLetter(hr, d.id, { assignment: payload({ purpose: "Pendampingan Sertifikasi + Penutupan Global Skill Training TA. 2026 di Kantor Pusat dan Lokasi Mitra Kerja Sama" }), subject: "Perihal buatan klien" });
+    expect(u.subject).toBe("Surat Tugas");
+    expect(JSON.stringify(u.body)).toContain("Pendampingan Sertifikasi + Penutupan Global Skill Training");
+  });
+
+  it("draf lama berperihal panjang: bingkai PDF memakai \"Surat Tugas\", dan sunting apa pun menormalkan perihal tersimpan", async () => {
+    const t = await tugasType();
+    const d = await createLetter(hr, { typeId: t.id });
+    await updateLetter(hr, d.id, { assignment: payload(), signerId: manajer.userId });
+    await prisma.letterDocument.update({ where: { id: d.id }, data: { subject: LONG } });          // keadaan sebelum perbaikan
+    const row = await prisma.letterDocument.findUniqueOrThrow({ where: { id: d.id }, include: { type: true } });
+    expect((await buildFrame(row, { number: null, date: "2026-02-10", signerUserId: manajer.userId, draft: true })).frame.subject).toBe("Surat Tugas");
+    expect((await updateLetter(hr, d.id, { cc: [] })).subject).toBe("Surat Tugas");
+    expect((await prisma.letterDocument.findUniqueOrThrow({ where: { id: d.id } })).subject).toBe("Surat Tugas");
+  });
+
+  it("surat tugas arsip-saja tetap memakai perihal yang diketik (register surat pindaian)", async () => {
+    const d = await createLetter(hr, { typeId: (await tugasType()).id, archiveOnly: true });
+    expect((await updateLetter(hr, d.id, { subject: "Surat Tugas: Arsip lama Bandung" })).subject).toBe("Surat Tugas: Arsip lama Bandung");
+  });
+
+  it("migrasi data: hanya draf Surat Tugas non-final yang diseragamkan; terbit/dibatalkan, arsip-saja, dan jenis lain tidak disentuh", async () => {
+    const t = await tugasType();
+    const stmts = migration();
+    expect(stmts).toHaveLength(1);
+    const setSubject = (id: string, subject: string) => prisma.letterDocument.update({ where: { id }, data: { subject } });
+    const mk = async () => (await createLetter(hr, { typeId: t.id })).id;
+    const draft = await mk(); await setSubject(draft, LONG);
+    const inReview = await mk(); await setSubject(inReview, LONG);
+    const returned = await mk(); await setSubject(returned, LONG);
+    await prisma.$executeRawUnsafe(`UPDATE letter_documents SET status = 'IN_REVIEW' WHERE id IN ('${inReview}','${returned}')`);
+    await prisma.$executeRawUnsafe(`UPDATE letter_documents SET status = 'RETURNED' WHERE id = '${returned}'`);
+    const archive = (await createLetter(hr, { typeId: t.id, archiveOnly: true })).id; await setSubject(archive, LONG);
+    await listTypes(direktur);
+    const other = await prisma.letterType.findFirstOrThrow({ where: { series: "INT", code: 5 } });
+    const otherDoc = (await createLetter(hr, { typeId: other.id })).id; await setSubject(otherDoc, "Surat Tugas: bukan jenis penugasan");
+    const live = await issued(); const dead = await issued();
+    await cancelLetter(direktur, dead.id, { note: "Penugasan dibatalkan" });
+    await prisma.$executeRawUnsafe(`ALTER TABLE letter_documents DISABLE TRIGGER letter_documents_guard`);        // meniru surat terbit/dibatalkan lama yang berperihal panjang
+    try { await prisma.$executeRawUnsafe(`UPDATE letter_documents SET subject = '${LONG}' WHERE id IN ('${live.id}','${dead.id}')`); }
+    finally { await prisma.$executeRawUnsafe(`ALTER TABLE letter_documents ENABLE TRIGGER letter_documents_guard`); }
+
+    expect(await prisma.$executeRawUnsafe(stmts[0]!)).toBe(3);                                                      // draf, dalam tinjauan, dikembalikan
+    const sub = async (id: string) => (await prisma.letterDocument.findUniqueOrThrow({ where: { id } })).subject;
+    for (const id of [draft, inReview, returned]) expect(await sub(id)).toBe("Surat Tugas");
+    expect(await sub(archive)).toBe(LONG);
+    expect(await sub(otherDoc)).toBe("Surat Tugas: bukan jenis penugasan");
+    expect(await sub(live.id)).toBe(LONG);
+    expect(await sub(dead.id)).toBe(LONG);
+    expect(await prisma.$executeRawUnsafe(stmts[0]!)).toBe(0);                                                      // idempoten
   });
 });
