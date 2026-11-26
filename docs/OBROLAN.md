@@ -9,7 +9,7 @@ Rancangan dan pertimbangannya ada di dokumen rancangan teknis (PDF) yang disetuj
 | Hal | Keputusan |
 |---|---|
 | Arti "penugasan" | **Keduanya**: Surat Tugas dan tugas/proyek Training |
-| Japri | Tertutup bagi HR; **Direktur boleh membaca** (baca-saja). Setiap pembukaan dicatat di Audit Log **tanpa isi pesan**, paling banyak sekali per percakapan per 24 jam. Karyawan diberi tahu lewat catatan permanen di setiap japri |
+| Japri | Tertutup bagi HR; **Direktur boleh membaca** (baca-saja). Setiap pembukaan dicatat di Audit Log **tanpa isi pesan**, paling banyak sekali per percakapan per 24 jam. Sejak 26 Nov 2026 **tidak ada lagi catatan di dalam ruang japri**; pemberitahuan kepada karyawan lewat Panduan Pengguna dan kebijakan tertulis (lihat Privasi dan kepatuhan) |
 | Masa simpan | **6 bulan** (`CHAT_RETENTION_MONTHS`); isi dikosongkan, baris tetap |
 | Notifikasi | **Push desktop + lencana** saja. Tanpa email/WhatsApp; isi pesan tidak ikut di notifikasi |
 
@@ -80,6 +80,8 @@ Tabel `chat_rooms`, `chat_members`, `chat_messages`, `chat_mentions`, `chat_mess
 Lampiran berkas, pencarian pesan, grup privat > 2 orang, ekspor percakapan, pembisuan per-orang oleh moderator (moderasi = menyembunyikan pesan), panggilan suara/video, reaksi emoji, indikator mengetik. Push di iOS hanya bekerja bila portal dipasang ke layar utama (batasan platform, sama dengan notifikasi desktop yang ada).
 
 ## Privasi dan kepatuhan
+
+**Catatan di dalam japri dihapus (26 Nov 2026, keputusan Direktur):** kalimat "Percakapan pribadi. Direktur dapat memeriksa percakapan bila diperlukan; setiap pembukaan tercatat di Audit Log." tidak lagi tampil di ruang japri. Kemampuan Direktur membaca japri (baca-saja) dan pencatatan setiap pembukaan di Audit Log **tidak berubah**. Karena karyawan tidak lagi diingatkan di layar, pastikan pemberitahuannya tetap sampai lewat kebijakan tertulis dan pengumuman (Panduan Pengguna sudah memuatnya).
 
 Isi obrolan karyawan adalah data pribadi. Siapkan **kebijakan tertulis** (tujuan, siapa yang dapat mengakses dan kapan, masa simpan 6 bulan) dan umumkan kepada karyawan; sebaiknya ditinjau penasihat hukum. Sistem menyediakan kontrolnya: japri tertutup bagi HR, akses Direktur tercatat, retensi otomatis, `legalHold` per ruang (belum ada layar; saat ini diset lewat basis data bila diperlukan).
 

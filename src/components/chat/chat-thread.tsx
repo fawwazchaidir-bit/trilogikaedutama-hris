@@ -227,8 +227,8 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
     return out;
   }, [messages]);
 
-  const note = room.auditView ? null : room.kind === "DIRECT"
-    ? "Percakapan pribadi. Direktur dapat memeriksa percakapan bila diperlukan; setiap pembukaan tercatat di Audit Log."
+  // Japri tidak menampilkan catatan di dalam ruang (dihapus atas keputusan Direktur, 26 Nov 2026); aturan akses tetap berlaku dan dijelaskan di Panduan Pengguna.
+  const note = room.auditView || room.kind === "DIRECT" ? null
     : room.kind === "CHANNEL" ? (room.restricted ? "Kanal ini hanya dapat dibaca anggotanya. Jangan menempel data pribadi peserta atau data gaji." : "Kanal ini dapat dibaca semua karyawan. Jangan menempel data pribadi peserta atau data gaji.")
     : "Utas ini hanya dapat dibaca oleh yang terlibat dalam penugasan.";
 
