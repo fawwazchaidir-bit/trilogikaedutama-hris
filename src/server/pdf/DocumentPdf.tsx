@@ -276,8 +276,9 @@ function SignatureArt({ sg }: { sg: DocSignatory }) {
   return (
     <View style={s.signArt}>
       {/* eslint-disable jsx-a11y/alt-text -- <Image> milik react-pdf tidak punya atribut alt */}
-      {stamp ? <Image src={stamp} style={{ position: "absolute", left: sp.x, top: sp.y, width: sp.w, height: sp.h, objectFit: "contain" }} /> : null}
+      {/* Urutan gambar = urutan tumpukan: tanda tangan dahulu, cap DI ATASNYA (cap dibubuhkan sesudah tanda tangan). Cap berlatar putih dibuat transparan saat render (stamp-ink.ts). */}
       {sig ? <Image src={sig} style={{ position: "absolute", left: gp.x, top: gp.y, width: gp.w, height: gp.h, objectFit: "contain" }} /> : null}
+      {stamp ? <Image src={stamp} style={{ position: "absolute", left: sp.x, top: sp.y, width: sp.w, height: sp.h, objectFit: "contain" }} /> : null}
       {/* eslint-enable jsx-a11y/alt-text */}
     </View>
   );

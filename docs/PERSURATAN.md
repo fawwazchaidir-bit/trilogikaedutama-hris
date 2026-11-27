@@ -301,3 +301,13 @@ diberi jarak 16 pt ke tempat/tanggal di kanan ("Sleman, …") agar teks tidak me
 Urutan kop resmi di SEMUA dokumen berkop adalah **tagline di atas, nama lembaga di bawahnya, lalu alamat/kontak**. Surat Persuratan sudah begitu sejak format kop baru; **Bukti Penerimaan Uang Harian,
 Surat Tugas lama (dirender dari data), dan Slip Gaji** sebelumnya terbalik (nama di atas, tagline di bawah) dan kini disamakan. Ukuran huruf dan tinggi blok kop tidak berubah, sehingga tata letak
 satu halaman slip gaji dan bukti penerimaan tetap. Diuji lewat posisi kata (`tests/integration/assignments.test.ts`, `tests/unit/payslip-layout.test.ts`).
+
+### Cap di atas tanda tangan (27 Nov 2026)
+
+Pada blok tanda tangan, **cap lembaga dicetak DI ATAS gambar tanda tangan** (urutan tumpukan: tanda tangan dahulu, cap sesudahnya — seperti cap basah yang dibubuhkan setelah tanda tangan). Sebelumnya terbalik
+(tanda tangan menimpa cap). Posisi dan ukuran gambar tidak berubah.
+
+Karena cap kini menimpa tanda tangan, **cap berlatar putih pekat** (JPG, atau PNG tanpa transparansi — mis. hasil pindai) akan menutupi tanda tangan dengan kotak putih. Agar itu tidak terjadi, saat PDF dirender
+`src/server/pdf/stamp-ink.ts` mengubah putih pada cap yang belum transparan menjadi transparan ("color to alpha": tinta tetap tampak sama di atas kertas putih). Berkas cap yang tersimpan **tidak diubah**; cap yang
+sudah transparan tidak disentuh; bila gambar gagal diproses, gambar asli dipakai (PDF tidak gagal karena cap). Tetap disarankan mengunggah **PNG berlatar transparan**. Diuji pada piksel hasil render
+(`tests/unit/documents-stamp.test.ts`): cap di atas tanda tangan, dan cap berlatar putih tidak menutupi tanda tangan.
