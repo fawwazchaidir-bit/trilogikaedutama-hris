@@ -13,6 +13,11 @@ if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
 
 /** Klien transaksi interaktif (dipakai oleh seluruh fungsi yang harus atomik). */
 export type Tx = Prisma.TransactionClient;
+/**
+ * Klien untuk pembacaan: klien biasa ATAU klien transaksi. Fungsi pembaca yang dapat dipanggil dari DALAM transaksi menerimanya sebagai parameter opsional agar tidak membuka
+ * koneksi kedua dari pool saat transaksi sudah memegang satu (dengan pool kecil dan beberapa transaksi serentak, itu menyebabkan kebuntuan sampai timeout pool).
+ */
+export type Db = Tx | typeof prisma;
 
 /**
  * Jalankan blok dalam transaksi. Bila blok melempar error, SEMUA perubahan di-rollback

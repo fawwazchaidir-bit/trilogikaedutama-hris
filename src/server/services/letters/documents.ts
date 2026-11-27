@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
-import { prisma, transaction, type Tx } from "../../db";
+import { prisma, transaction, type Db, type Tx } from "../../db";
 import { env } from "../../env";
 import { Errors } from "../../errors";
 import { actorCan, type Actor } from "../../actor";
@@ -92,8 +92,8 @@ async function detail(actor: Actor, r: Row): Promise<LetterDetailDto> {
 }
 
 /** Catatan peristiwa ambil alih: menyebut penandatangan semula agar jejaknya jelas. */
-async function takeoverNote(d: { signerId: string | null }, extra: string): Promise<string> {
-  const orig = d.signerId ? (await personFacts(d.signerId))?.name : null;
+async function takeoverNote(d: { signerId: string | null }, extra: string, db: Db = prisma): Promise<string> {
+  const orig = d.signerId ? (await personFacts(d.signerId, db))?.name : null;
   return `${extra}${orig ? ` (semula diajukan ke ${orig})` : ""}`;
 }
 const noteFor = (d: { type: { confidential: boolean; name: string }; subject: string }) => (d.type.confidential ? d.type.name : d.subject ? `${d.type.name} — ${d.subject}` : d.type.name);
@@ -478,7 +478,7 @@ export async function approveLetter(actor: Actor, id: string, raw: unknown): Pro
     const number = formatDocNumber({ seq, series: pre.series, typeCode: String(typeFacts.code).padStart(3, "0"), date: issueDate });
     if (cur.type.kind === "TUGAS" && !cur.archiveOnly) {
       // Surat Tugas: penerbitan dokumen = penerbitan penugasan (uang harian, jadwal, ketersediaan tim) dalam transaksi yang sama; nomor resmi dari mesin dokumen.
-      const cf = await personFacts(cur.creatorId);
+      const cf = await personFacts(cur.creatorId, tx); // klien transaksi: tidak membuka koneksi kedua dari pool di dalam transaksi penerbitan
       if (!cf || !can(cf.role, "assignment:manage")) throw Errors.validation("Pembuat surat tidak lagi berwenang menerbitkan surat tugas.");
       if (!cur.assignment) throw Errors.validation("Data penugasan belum diisi.");
       const creatorActor: Actor = { userId: cur.creatorId, email: "", name: cf.name, role: cf.role, employeeId: cf.employeeId };
@@ -492,7 +492,9 @@ export async function approveLetter(actor: Actor, id: string, raw: unknown): Pro
       // Surat dibuat di luar portal: mesin hanya memberi nomor. PDF pindaian diunggah setelah ditandatangani basah.
       snapshot = { version: 1, number, issueDate, subject: cur.subject, signer: { name: me.name, title: me.title ?? "" }, recipientLines: cur.recipientLines, typeName: cur.type.name, archiveOnly: true };
     } else {
-      const r = await renderLetterPdf(cur, { number, date: issueDate, signerUserId: actor.userId, draft: false });
+      // Seluruh pembacaan untuk PDF memakai klien transaksi (tx): transaksi yang menunggu kunci penasihat sudah memegang satu koneksi; membuka koneksi kedua dari pool
+      // dari dalam transaksi membuat beberapa persetujuan serentak saling menunggu koneksi (pool kecil, mis. 3) sampai timeout.
+      const r = await renderLetterPdf(cur, { number, date: issueDate, signerUserId: actor.userId, draft: false }, tx);
       if (r.missing.length) throw Errors.validation(`Data belum terisi: ${r.missing.join(", ")}`);
       const sha = createHash("sha256").update(r.bytes).digest("hex");
       const file = await tx.storedFile.create({ data: { kind: "LETTER_PDF", originalName: `${number.replace(/\//g, "-")}.pdf`, mimeType: "application/pdf", size: r.bytes.byteLength, sha256: sha, data: new Uint8Array(r.bytes), uploadedById: actor.userId }, select: { id: true } });
@@ -508,7 +510,7 @@ export async function approveLetter(actor: Actor, id: string, raw: unknown): Pro
       include,
     });
     const sha = pdfData?.sha ?? null;
-    await event(tx, id, actor, takeover ? "TAKEOVER_ISSUED" : "ISSUED", takeover ? await takeoverNote(pre, number) : number);
+    await event(tx, id, actor, takeover ? "TAKEOVER_ISSUED" : "ISSUED", takeover ? await takeoverNote(pre, number, tx) : number);
     if (takeover && pre.signerId) await notifyUsers(tx, [pre.signerId], { type: "letter.takeover", title: `Surat ${number} diambil alih dan ditandatangani Direktur`, body: noteFor(cur), href: `/persuratan/${id}` });
     await writeAudit(tx, actor, { action: "letter.issue", entityType: "LetterDocument", entityId: id, summary: `Surat ${number} diterbitkan (${cur.type.name})`, after: { number, sha256: sha, takeover, archiveOnly: cur.archiveOnly } });
     await notifyUsers(tx, [cur.creatorId], { type: "letter.issued", title: `Surat terbit: ${number}`, body: cur.type.confidential ? cur.type.name : cur.subject || cur.type.name, href: `/persuratan/${id}` });

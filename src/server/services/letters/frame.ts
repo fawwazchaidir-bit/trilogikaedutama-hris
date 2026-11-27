@@ -1,6 +1,6 @@
 import "server-only";
 import type { LetterDocument } from "@prisma/client";
-import { prisma } from "../../db";
+import { prisma, type Db } from "../../db";
 import { env } from "../../env";
 import { getSettings } from "../settings";
 import { readFileBytes } from "../files";
@@ -18,10 +18,10 @@ import { DEFAULT_SALUTATION } from "@/lib/documents/templates";
 import { VERIFY_CAPTION } from "@/lib/documents/frame";
 import type { DocFrame, DocImage, DocSignatory } from "@/lib/documents/frame";
 
-const img = async (id: string | null | undefined): Promise<DocImage | null> => { const f = await readFileBytes(id); return f ? { data: f.data, mimeType: f.mimeType } : null; };
+const img = async (id: string | null | undefined, db: Db = prisma): Promise<DocImage | null> => { const f = await readFileBytes(id, db); return f ? { data: f.data, mimeType: f.mimeType } : null; };
 
-export async function getLetterSettings() {
-  return (await prisma.letterSettings.findUnique({ where: { id: 1 } })) ?? (await prisma.letterSettings.create({ data: { id: 1 } }));
+export async function getLetterSettings(db: Db = prisma) {
+  return (await db.letterSettings.findUnique({ where: { id: 1 } })) ?? (await db.letterSettings.create({ data: { id: 1 } }));
 }
 
 /** Nilai bawaan variabel: {{nomor}}, {{tanggal}}, dan {{perihal}} (perihal surat dalam HURUF BESAR — judul "TENTANG" pada Surat Edaran; kosong bila perihal belum diisi). */
@@ -37,9 +37,10 @@ export function varsOf(d: Pick<LetterDocument, "variables">): Record<string, str
 async function companyLetterhead(
   company: { name: string; tagline: string | null; address: string | null; phone: string | null; email: string | null; website: string | null; logoFileId: string | null },
   rule: boolean,
+  db: Db = prisma,
 ): Promise<DocFrame["letterhead"]> {
   return {
-    logo: await img(company.logoFileId), tagline: company.tagline ?? "", name: company.name.toUpperCase(), addressLines: company.address ? [company.address] : [],
+    logo: await img(company.logoFileId, db), tagline: company.tagline ?? "", name: company.name.toUpperCase(), addressLines: company.address ? [company.address] : [],
     contactLine: kopContactLine(company), rule,
   };
 }
@@ -69,9 +70,10 @@ export async function buildFooterSampleFrame(footer: DocFooter, opts: { kopRule?
 export async function buildFrame(
   d: LetterDocument & { type: { kind: string } },
   o: { number: string | null; date: string; signerUserId: string; draft: boolean },
+  db: Db = prisma,
 ): Promise<{ frame: DocFrame; missing: string[]; signer: { name: string; title: string } }> {
   const [company, ls, signerFacts, signerRow] = await Promise.all([
-    getSettings(), getLetterSettings(), personFacts(o.signerUserId), prisma.letterSigner.findUnique({ where: { userId: o.signerUserId } }),
+    getSettings(db), getLetterSettings(db), personFacts(o.signerUserId, db), db.letterSigner.findUnique({ where: { userId: o.signerUserId } }),
   ]);
   // Perihal Surat Tugas selalu "Surat Tugas" (detail penugasan ada di badan surat) — juga untuk draf lama yang tersimpan dengan perihal panjang.
   const subject = d.type.kind === "TUGAS" && !d.archiveOnly ? TUGAS_SUBJECT : d.subject;
@@ -80,18 +82,18 @@ export async function buildFrame(
   const signerTitle = signerFacts?.title ?? (signerFacts?.role === "SUPER_ADMIN" ? "Direktur" : "");
   const sign: DocSignatory = {
     orgName: company.name.toUpperCase(), title: signerTitle, name: signerName,
-    signature: await img(signerRow?.signatureFileId), stamp: await img(ls.stampFileId),
+    signature: await img(signerRow?.signatureFileId, db), stamp: await img(ls.stampFileId, db),
   };
-  const co = await prisma.letterSignatory.findMany({ where: { documentId: d.id }, orderBy: { position: "asc" } });
+  const co = await db.letterSignatory.findMany({ where: { documentId: d.id }, orderBy: { position: "asc" } });
   const coSigs: DocSignatory[] = [];
   for (const c of co) {
     if (c.kind === "EXTERNAL") { coSigs.push({ orgName: c.org ?? "", title: c.title ?? "", name: c.name ?? "", signature: null, stamp: null, external: true }); continue; }
-    const cf = c.userId ? await personFacts(c.userId) : null;
-    const row = c.userId ? await prisma.letterSigner.findUnique({ where: { userId: c.userId } }) : null;
-    coSigs.push({ orgName: company.name.toUpperCase(), title: cf?.title ?? "", name: cf?.name ?? "—", signature: c.signedAt || !o.draft ? await img(row?.signatureFileId) : null, stamp: null });
+    const cf = c.userId ? await personFacts(c.userId, db) : null;
+    const row = c.userId ? await db.letterSigner.findUnique({ where: { userId: c.userId } }) : null;
+    coSigs.push({ orgName: company.name.toUpperCase(), title: cf?.title ?? "", name: cf?.name ?? "—", signature: c.signedAt || !o.draft ? await img(row?.signatureFileId, db) : null, stamp: null });
   }
   // Lampiran editor → halaman lampiran di PDF (variabel diganti sama seperti isi surat); lampiran PDF unggahan ditangani saat penggabungan.
-  const atts = await prisma.letterAttachment.findMany({ where: { documentId: d.id }, orderBy: { position: "asc" } });
+  const atts = await db.letterAttachment.findMany({ where: { documentId: d.id }, orderBy: { position: "asc" } });
   const vars = { ...varsOf(d), ...builtinVars(o.number, o.date, subject) };
   const editorAtts = atts.filter((a) => a.kind === "EDITOR").map((a) => ({ title: a.title, body: resolveVariables(a.body as unknown as PmDoc, vars).doc }));
   const attMissing = atts.filter((a) => a.kind === "EDITOR").flatMap((a) => resolveVariables(a.body as unknown as PmDoc, vars).missing);
@@ -107,7 +109,7 @@ export async function buildFrame(
     },
     salutation: bare ? null : d.salutation, body: resolved.doc, closing: bare ? null : d.closing,
     signatories: [sign, ...coSigs], cc: d.cc, attachments: editorAtts,
-    letterhead: await companyLetterhead(company, ls.kopRule),
+    letterhead: await companyLetterhead(company, ls.kopRule, db),
     verify: o.draft ? null : { url: `${env().APP_URL.replace(/\/$/, "")}${verifyPath(d.verifyToken)}`, caption: VERIFY_CAPTION },
     footer: footerFromRow(ls), draft: o.draft,
   };
@@ -118,12 +120,13 @@ export async function buildFrame(
 export async function renderLetterPdf(
   d: LetterDocument & { type: { kind: string } },
   o: { number: string | null; date: string; signerUserId: string; draft: boolean },
+  db: Db = prisma,
 ): Promise<{ bytes: Buffer; missing: string[]; signer: { name: string; title: string }; body: PmDoc }> {
-  const { frame, missing, signer } = await buildFrame(d, o);
+  const { frame, missing, signer } = await buildFrame(d, o, db);
   // Lampiran PDF yang digabung dibaca LEBIH DULU agar total halaman di kaki surat ({total}) mengikuti seluruh halaman berkas gabungan.
-  const merged = await prisma.letterAttachment.findMany({ where: { documentId: d.id, kind: "UPLOAD_MERGED" }, orderBy: { position: "asc" } });
+  const merged = await db.letterAttachment.findMany({ where: { documentId: d.id, kind: "UPLOAD_MERGED" }, orderBy: { position: "asc" } });
   const parts: Uint8Array[] = [];
-  for (const m of merged) { const fb = await readFileBytes(m.fileId); if (fb) parts.push(fb.data); }
+  for (const m of merged) { const fb = await readFileBytes(m.fileId, db); if (fb) parts.push(fb.data); }
   const main = await renderDocumentPdf({ ...frame, extraPages: await countPdfPages(parts) });
   return { bytes: await mergePdfs(main, parts), missing, signer, body: frame.body };
 }

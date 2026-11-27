@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import type { CompanySettings, Prisma } from "@prisma/client";
-import { prisma, transaction, type Tx } from "../db";
+import { prisma, transaction, type Db, type Tx } from "../db";
 import { Errors } from "../errors";
 import { parseInput } from "../validate";
 import { assertCan, type Actor } from "../actor";
@@ -14,10 +14,10 @@ import { statutoryConfigSchema } from "@/lib/validation/statutory";
 import type { GeoPolicy } from "@/lib/geo";
 
 /** Baris pengaturan tunggal; dibuat dengan nilai awal AMAN bila belum ada (mis. database baru tanpa seed). */
-export async function getSettings(): Promise<CompanySettings> {
-  const row = await prisma.companySettings.findUnique({ where: { id: 1 } });
+export async function getSettings(db: Db = prisma): Promise<CompanySettings> {
+  const row = await db.companySettings.findUnique({ where: { id: 1 } });
   if (row) return row;
-  return prisma.companySettings.upsert({ where: { id: 1 }, update: {}, create: { id: 1, name: "Trilogika Edutama" } });
+  return db.companySettings.upsert({ where: { id: 1 }, update: {}, create: { id: 1, name: "Trilogika Edutama" } });
 }
 
 export async function getBrand(): Promise<{ name: string; logoUrl: string }> {

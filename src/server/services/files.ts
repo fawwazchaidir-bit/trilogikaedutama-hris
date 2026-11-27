@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { prisma } from "../db";
+import { prisma, type Db } from "../db";
 import { env, lettersEnabled, trainingEnabled } from "../env";
 import { canReadLetterPdf } from "./letters/access";
 import { canReadTrainingFile } from "./training/document-access";
@@ -132,8 +132,8 @@ export async function readFileForActor(actor: Actor, id: string) {
 }
 
 /** Baca untuk generator PDF (di server; pemanggil sudah mengotorisasi dokumen). */
-export async function readFileBytes(id: string | null | undefined): Promise<{ data: Buffer; mimeType: string } | null> {
+export async function readFileBytes(id: string | null | undefined, db: Db = prisma): Promise<{ data: Buffer; mimeType: string } | null> {
   if (!id) return null;
-  const f = await prisma.storedFile.findUnique({ where: { id }, select: { data: true, mimeType: true } });
+  const f = await db.storedFile.findUnique({ where: { id }, select: { data: true, mimeType: true } });
   return f ? { data: Buffer.from(f.data), mimeType: f.mimeType } : null;
 }

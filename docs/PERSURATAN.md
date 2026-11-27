@@ -311,3 +311,10 @@ Karena cap kini menimpa tanda tangan, **cap berlatar putih pekat** (JPG, atau PN
 `src/server/pdf/stamp-ink.ts` mengubah putih pada cap yang belum transparan menjadi transparan ("color to alpha": tinta tetap tampak sama di atas kertas putih). Berkas cap yang tersimpan **tidak diubah**; cap yang
 sudah transparan tidak disentuh; bila gambar gagal diproses, gambar asli dipakai (PDF tidak gagal karena cap). Tetap disarankan mengunggah **PNG berlatar transparan**. Diuji pada piksel hasil render
 (`tests/unit/documents-stamp.test.ts`): cap di atas tanda tangan, dan cap berlatar putih tidak menutupi tanda tangan.
+
+### Penerbitan serentak pada pool koneksi kecil (27 Nov 2026)
+
+Persetujuan surat dalam satu seri/tahun diserialkan oleh kunci advisory. Dahulu, selagi menunggu kunci, transaksi tetap memegang satu koneksi dan transaksi aktif membuka koneksi kedua untuk merender PDF; pada pool kecil
+(mis. 3 koneksi di runner CI 1 inti, atau server 1 vCPU) tiga persetujuan serentak atau lebih saling menunggu koneksi sampai timeout (`P2024`) dan gagal. Kini seluruh pembacaan untuk PDF penerbitan memakai klien transaksi
+(lihat "Aturan koneksi di dalam transaksi" di ARCHITECTURE.md). Perilaku surat tidak berubah.
+
