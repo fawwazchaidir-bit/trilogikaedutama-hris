@@ -23,7 +23,7 @@ const dayOf = (iso: string) => new Date(iso).toLocaleDateString("id-ID", { weekd
 const dayKey = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: TZ });
 
 interface Pending { clientMsgId: string; body: string; refs: ChatRefCardDto[]; replyToId: string | null; status: "sending" | "failed"; error?: string }
-interface Me { userId: string; name: string; photoUrl?: string | null; canModerate: boolean }
+interface Me { userId: string; name: string; photoUrl?: string | null; canModerate: boolean; /** Direktur: boleh mengarsipkan utas penugasan. */ canAudit?: boolean }
 interface Page { items: ChatMessageDto[]; hasMore: boolean; lastSeq: number }
 
 /** Gabungkan pesan server berdasarkan id (yang baru menimpa yang lama) dan urutkan menurut nomor urut. */
@@ -207,6 +207,11 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
     try { await api(`/api/chat/channels/${room.id}`, { method: "PATCH", body: { archived: true } }); toast.success(`Kanal #${room.title} diarsipkan.`); await refresh(); onBack(); }
     catch (e) { toast.error(errorMessage(e)); }
   }
+  async function archiveSubject() {
+    if (!window.confirm(`Arsipkan utas "${room.title}"? Utas hilang dari daftar Obrolan semua peserta dan tidak dapat ditulisi. Dapat dipulihkan lewat "Kelola penugasan".`)) return;
+    try { await api("/api/chat/subjects/archive", { method: "PATCH", body: { ids: [room.id], archived: true } }); toast.success("Utas penugasan diarsipkan."); await refresh(); onBack(); }
+    catch (e) { toast.error(errorMessage(e)); }
+  }
   const muted = !!room.mutedUntil && new Date(room.mutedUntil).getTime() > Date.now();
 
   async function openRefs() {
@@ -246,6 +251,9 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
             { label: room.canManage ? "Kelola anggota" : "Lihat anggota", onSelect: () => setMembersOpen(true) },
             { label: "Arsipkan kanal", danger: true, hidden: !room.canManage || room.archived, onSelect: () => void archiveChannel() },
           ]} />
+        )}
+        {room.kind === "SUBJECT" && me.canAudit && !room.archived && (
+          <Menu label="Kelola utas" items={[{ label: "Arsipkan utas", danger: true, onSelect: () => void archiveSubject() }]} />
         )}
         {!room.auditView && (
           <Menu label="Pengaturan notifikasi" items={[

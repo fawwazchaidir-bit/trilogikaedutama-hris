@@ -84,6 +84,11 @@ export interface ChatChannelAdminDto {
   canManage: boolean;
 }
 export interface ChatChannelMemberDto { userId: string; name: string; position: string | null; division: string | null; photoUrl: string | null; isCreator: boolean; isActive: boolean }
+/** Satu utas penugasan pada dialog "Kelola penugasan" (Direktur): termasuk yang sudah diarsipkan. */
+export interface ChatSubjectAdminDto {
+  id: string; title: string; subtitle: string | null; subjectType: ChatSubjectTypeValue | null; href: string | null;
+  archived: boolean; members: number; messages: number; lastMessageAt: string | null; createdAt: string;
+}
 export interface ChatChannelMembersDto { channelId: string; name: string; archived: boolean; canManage: boolean; members: ChatChannelMemberDto[] }
 
 export interface ChatDirectoryEntry { userId: string; name: string; position: string | null; division: string | null; photoUrl: string | null }

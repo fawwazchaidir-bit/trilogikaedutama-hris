@@ -32,6 +32,16 @@ Rancangan dan pertimbangannya ada di dokumen rancangan teknis (PDF) yang disetuj
 - **Kanal lama** (dibuat sebelum aturan ini) tetap berisi anggota yang sudah ada; akun baru tidak otomatis masuk ke kanal selain "Umum", dan pengelola dapat menyesuaikan anggotanya.
 - **Tampilan**: tombol **Kanal baru** (nama + pemilih anggota) dan **Kelola kanal** (daftar kanal yang dapat dikelola, tombol *Anggota*, *Arsipkan*, *Pulihkan*) di atas daftar ruang bagi Manajer/HR/Direktur; menu di header kanal (*Kelola anggota* / *Lihat anggota*, *Arsipkan kanal*); kanal terbatas bertanda gembok.
 
+### Arsip utas penugasan (27 Nov 2026)
+
+Penugasan yang sudah lewat meninggalkan tumpukan utas di daftar **Penugasan**. **Hanya Direktur** (izin `chat:audit_access`) yang dapat merapikannya:
+
+- **Arsipkan / Pulihkan.** Utas terarsip **hilang dari daftar, sinkronisasi, lencana belum-dibaca, dan push SEMUA peserta** (termasuk HR) dan tidak dapat ditulisi; isi pesan **tetap utuh** dan kembali penuh saat dipulihkan. Tombol **Diskusi** pada Surat Tugas yang utasnya terarsip menjawab "diarsipkan oleh Direktur" (bukan galat samar) — utas **tidak dibuat ulang** diam-diam.
+- **Tidak ada hapus permanen.** "Dihapus" pada permintaan ini diwujudkan sebagai arsip, konsisten dengan seluruh obrolan (pesan tidak pernah di-`DELETE`; dijaga trigger basis data dan retensi 6 bulan).
+- **Tampilan.** Tombol **Kelola penugasan** (Direktur) di atas daftar ruang membuka dialog: daftar semua utas penugasan (aktif lebih dulu) dengan judul penugasan, jumlah peserta/pesan, dan waktu pesan terakhir; filter *Aktif / Terarsip / Semua*, pencarian, tombol **Pilih yang tidak aktif > 30 hari**, dan **Arsipkan / Pulihkan terpilih** (banyak sekaligus, maks. 200). Di dalam utas, menu **Kelola utas → Arsipkan utas**.
+- **Aturan.** Satu permintaan bersifat atomik: bila satu ID bukan utas penugasan, seluruh perubahan dibatalkan (404). Utas yang sudah berstatus tujuan dilewati (`skipped`). Tiap perubahan tercatat di Audit Log (`chat.subject_archive` / `chat.subject_restore`).
+- **API:** `GET /chat/subjects/manage` (daftar kelola) · `PATCH /chat/subjects/archive {ids, archived}`. Uji: `tests/integration/chat-subject-archive.test.ts`, e2e `05zzc-chat-subject-archive`.
+
 Gerbang subjek **meminjam aturan modul asal**: Surat Tugas → penerima tugas atau `assignment:view_all`; proyek/tugas Training → `loadProjectAccess` (hak lihat proyek, sudah memangkas Magang). Keanggotaan tersimpan (`chat_members`) **untuk japri dan kanal terbatas adalah sumber izin**; untuk utas penugasan dan "Umum" hanya untuk belum-dibaca dan preferensi (izinnya dihitung): anggota yang dikeluarkan dari proyek kehilangan akses seketika. Tanpa hak baca → **404** (keberadaan ruang tidak bocor); hak baca tanpa hak tulis → 403. Akses ruang berpusat di `src/server/services/chat/shared.ts` (`resolveAccess`).
 
 ## Cara kerja realtime
@@ -57,7 +67,7 @@ Hanya langganan perangkat yang sengaja diaktifkan. Aturan (`shouldPush`): japri/
 
 ## API (`/api/chat/…`, semua memakai pembungkus `route()`)
 
-`GET rooms` · `GET rooms/:id` · `GET|POST rooms/:id/messages` · `POST rooms/:id/read` · `PATCH rooms/:id/prefs` · `POST direct` · `GET directory?q=` · `POST subjects {type,id}` · `GET sync` · `GET refs` · `PATCH|DELETE messages/:id` · `POST messages/:id/report` · `POST messages/:id/moderate` (`chat:moderate`) · `GET|POST channels` (daftar kanal yang dapat dikelola / buat kanal `{name, memberIds?}`) · `PATCH channels/:id {archived}` · `GET|POST channels/:id/members` · `DELETE channels/:id/members/:userId` · `GET audit/rooms` (`chat:audit_access`) · `GET stream` (SSE).
+`GET rooms` · `GET rooms/:id` · `GET|POST rooms/:id/messages` · `POST rooms/:id/read` · `PATCH rooms/:id/prefs` · `POST direct` · `GET directory?q=` · `POST subjects {type,id}` · `GET sync` · `GET refs` · `PATCH|DELETE messages/:id` · `POST messages/:id/report` · `POST messages/:id/moderate` (`chat:moderate`) · `GET|POST channels` (daftar kanal yang dapat dikelola / buat kanal `{name, memberIds?}`) · `GET subjects/manage` · `PATCH subjects/archive {ids, archived}` (Direktur: arsip/pulihkan utas penugasan) · `PATCH channels/:id {archived}` · `GET|POST channels/:id/members` · `DELETE channels/:id/members/:userId` · `GET audit/rooms` (`chat:audit_access`) · `GET stream` (SSE).
 
 Izin: `chat:moderate` (HR, Direktur: moderasi pesan, kelola semua kanal terbatas) dan `chat:audit_access` (hanya Direktur). Menulis/membaca obrolan biasa tidak memerlukan izin khusus.
 
@@ -89,4 +99,4 @@ Isi obrolan karyawan adalah data pribadi. Siapkan **kebijakan tertulis** (tujuan
 
 ## Tes
 
-Unit `tests/unit/chat-logic.test.ts`; integrasi `tests/integration/chat.test.ts` (akses/anti-IDOR, urutan di bawah kiriman paralel, idempotensi, belum-dibaca, sebutan, sunting/hapus, moderasi, utas Surat Tugas & Training termasuk kehilangan akses setelah dikeluarkan, kartu rujukan per pembaca, push tidak membanjiri, retensi, penjaga DB) dan `chat-stream.test.ts` (bel SSE, batas aliran, sesi); Unit `tests/unit/chat-section-collapse.test.ts` (ringkas/buka, pencarian, ruang terbuka, belum dibaca); E2E `tests/e2e/05zza-chat-sections.spec.ts` (tombol judul, lencana saat diringkas, diingat setelah muat ulang, pencarian); E2E `tests/e2e/05r-obrolan.spec.ts` (dua peramban saling berkirim + lencana langsung, kanal, pemeriksaan Direktur, tombol Diskusi, polling cadangan saat SSE diblokir).
+Unit `tests/unit/chat-logic.test.ts`; integrasi `tests/integration/chat.test.ts` (akses/anti-IDOR, urutan di bawah kiriman paralel, idempotensi, belum-dibaca, sebutan, sunting/hapus, moderasi, utas Surat Tugas & Training termasuk kehilangan akses setelah dikeluarkan, kartu rujukan per pembaca, push tidak membanjiri, retensi, penjaga DB) dan `chat-stream.test.ts` (bel SSE, batas aliran, sesi); integrasi `tests/integration/chat-subject-archive.test.ts` (hanya Direktur, hilang dari semua peserta + lencana, pulih, bulk atomik, pesan jelas pada "Diskusi", tanpa hapus permanen); Unit `tests/unit/chat-section-collapse.test.ts` (ringkas/buka, pencarian, ruang terbuka, belum dibaca); E2E `tests/e2e/05zza-chat-sections.spec.ts` (tombol judul, lencana saat diringkas, diingat setelah muat ulang, pencarian); E2E `tests/e2e/05r-obrolan.spec.ts` (dua peramban saling berkirim + lencana langsung, kanal, pemeriksaan Direktur, tombol Diskusi, polling cadangan saat SSE diblokir).

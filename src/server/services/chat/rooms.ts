@@ -207,6 +207,7 @@ export async function getOrCreateSubjectRoom(actor: Actor, raw: unknown): Promis
     await lockRoom(tx, `chat:subject:${input.type}:${input.id}`);
     const where = { subjectType_subjectId: { subjectType: input.type, subjectId: input.id } };
     let room = await tx.chatRoom.findUnique({ where });
+    if (room?.archivedAt) throw Errors.conflict("Utas penugasan ini diarsipkan oleh Direktur. Minta Direktur memulihkannya bila diskusi perlu dilanjutkan.");
     let created = false;
     if (!room) { room = await tx.chatRoom.create({ data: { kind: "SUBJECT", subjectType: input.type, subjectId: input.id, createdById: actor.userId } }); created = true; }
     const users = [...new Set([actor.userId, ...(await subjectParticipants(tx, input.type, input.id))])];
