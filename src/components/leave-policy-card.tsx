@@ -80,7 +80,7 @@ export function LeavePolicyCard({ policy, canManage, canGrant }: { policy: Leave
       <CardHeader
         title="Kebijakan cuti karyawan"
         description="Berlaku untuk karyawan ini saja. Isian yang tidak dikhususkan mengikuti kebijakan bawaan lembaga (Pengaturan)."
-        actions={<div className="flex gap-2">
+        actions={<div className="flex flex-wrap gap-2">
           {canGrant && !policy.grantedThisYear && <Button loading={busy} onClick={grant} title={`Beri saldo awal cuti ${policy.year} menurut kebijakan ini`}>Beri kuota {policy.year}</Button>}
           {canManage && <Button onClick={reopen}>Ubah kebijakan</Button>}
         </div>}

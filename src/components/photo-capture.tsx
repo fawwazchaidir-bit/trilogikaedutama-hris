@@ -28,7 +28,24 @@ const cameraError = (e: unknown) => {
  * pada foto — di sini hanya mengambil gambarnya. Bila kamera langsung tidak tersedia (mis. browser dalam aplikasi), pakai
  * aplikasi kamera bawaan ponsel lewat input berkas.
  */
-export function PhotoCapture({ value, onChange, required, disabled }: { value: Blob | null; onChange: (b: Blob | null) => void; required: boolean; disabled?: boolean }) {
+export type FaceUi = "idle" | "checking" | "FACE" | "NO_FACE" | "UNCHECKED";
+
+/** Perkecil foto ke ≤ 640 px JPEG untuk pemeriksaan wajah awal (≈ 40 KB; foto asli tetap dikirim saat absen). */
+export async function thumbForFaceCheck(photo: Blob): Promise<Blob> {
+  const bmp = await createImageBitmap(photo, { imageOrientation: "from-image" });
+  const scale = Math.min(1, 640 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error("thumb"))), "image/jpeg", 0.7));
+}
+
+export function PhotoCapture({ value, onChange, required, disabled, faceMode = "OFF", face = "idle", faceNote = "", onFaceNote }: {
+  value: Blob | null; onChange: (b: Blob | null) => void; required: boolean; disabled?: boolean;
+  /** Kebijakan wajah (dari server) dan hasil pemeriksaan awal foto yang sedang dipilih. */
+  faceMode?: "OFF" | "FLAG" | "BLOCK"; face?: FaceUi; faceNote?: string; onFaceNote?: (v: string) => void;
+}) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [live, setLive] = useState(false);
@@ -89,6 +106,22 @@ export function PhotoCapture({ value, onChange, required, disabled }: { value: B
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={preview} alt="Foto absensi yang akan dikirim" data-testid="photo-preview" className="aspect-[4/3] w-full max-w-sm rounded-md border border-line object-cover" />
           <p className="text-xs text-muted">Waktu server, lokasi, dan nama dicetak pada foto oleh server saat Anda menekan Check-in/Check-out.</p>
+          {faceMode !== "OFF" && face === "checking" && <p role="status" data-testid="face-status" className="text-xs font-medium text-ink-soft">Memeriksa wajah pada foto…</p>}
+          {faceMode !== "OFF" && face === "FACE" && <p role="status" data-testid="face-status" className="text-xs font-medium text-emerald-700">✓ Wajah terdeteksi.</p>}
+          {faceMode !== "OFF" && face === "NO_FACE" && (
+            <div role="alert" data-testid="face-status" className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+              <p className="font-medium">Wajah tidak terdeteksi pada foto.</p>
+              {faceMode === "BLOCK"
+                ? <p>Foto ini tidak dapat dikirim. Ambil ulang menghadap kamera, pastikan wajah terlihat jelas dan cahaya cukup.</p>
+                : <>
+                    <p>Foto tetap dapat dikirim, tetapi akan <b>ditandai</b> dan ditinjau HR. Bila Anda sedang dinas luar atau ada alasan lain, tulis di bawah. Atau ambil ulang menghadap kamera.</p>
+                    <label className="block"><span className="sr-only">Alasan wajah tidak terlihat</span>
+                      <input value={faceNote} onChange={(e) => onFaceNote?.(e.target.value)} maxLength={200} placeholder="Alasan (opsional), mis. dinas luar — memotret lokasi kegiatan" aria-label="Alasan wajah tidak terlihat"
+                        className="h-9 w-full rounded-md border border-line bg-white px-2 text-sm text-ink" />
+                    </label>
+                  </>}
+            </div>
+          )}
           <Button size="sm" onClick={() => { onChange(null); if (canStream) void open(facing); }} disabled={disabled}><RefreshCcw className="size-4" />Ulangi foto</Button>
         </div>
       )}

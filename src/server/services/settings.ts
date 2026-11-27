@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import type { CompanySettings, Prisma } from "@prisma/client";
-import { prisma, transaction, type Tx } from "../db";
+import { prisma, transaction, type Db, type Tx } from "../db";
 import { Errors } from "../errors";
 import { parseInput } from "../validate";
 import { assertCan, type Actor } from "../actor";
@@ -14,10 +14,10 @@ import { statutoryConfigSchema } from "@/lib/validation/statutory";
 import type { GeoPolicy } from "@/lib/geo";
 
 /** Baris pengaturan tunggal; dibuat dengan nilai awal AMAN bila belum ada (mis. database baru tanpa seed). */
-export async function getSettings(): Promise<CompanySettings> {
-  const row = await prisma.companySettings.findUnique({ where: { id: 1 } });
+export async function getSettings(db: Db = prisma): Promise<CompanySettings> {
+  const row = await db.companySettings.findUnique({ where: { id: 1 } });
   if (row) return row;
-  return prisma.companySettings.upsert({ where: { id: 1 }, update: {}, create: { id: 1, name: "Trilogika Edutama" } });
+  return db.companySettings.upsert({ where: { id: 1 }, update: {}, create: { id: 1, name: "Trilogika Edutama" } });
 }
 
 export async function getBrand(): Promise<{ name: string; logoUrl: string }> {
@@ -66,9 +66,11 @@ export interface SettingsDto {
   attendance: {
     lateMinutesAfterTolerance: boolean; locationEnabled: boolean; locationName: string | null; locationLat: number | null; locationLng: number | null;
     locationRadiusMeters: number; locationMaxAccuracyMeters: number; requestBackdateDays: number; confirmedAt: string | null;
-    locationSpoofMode: "OFF" | "FLAG" | "BLOCK"; photoMode: "OFF" | "OPTIONAL" | "REQUIRED"; photoRequireLocation: boolean; photoRetentionMonths: number;
+    locationSpoofMode: "OFF" | "FLAG" | "BLOCK"; photoMode: "OFF" | "OPTIONAL" | "REQUIRED"; photoRequireLocation: boolean; photoRetentionMonths: number; faceMode: "OFF" | "FLAG" | "BLOCK";
   };
   leave: { annualLeaveQuota: number; allowNegativeLeaveBalance: boolean; minTenureMonths: number };
+  /** Obrolan: kirim gambar (pengaturan global Direktur). */
+  chat: { imagesEnabled: boolean; imageMaxMb: number };
   payroll: FullPayrollRules & { confirmedAt: string | null };
   statutory: StatutoryConfig;
   security: { twoFactorRequiredForAdmins: boolean };
@@ -94,9 +96,10 @@ export async function getSettingsDto(actor: Actor): Promise<SettingsDto> {
       locationLat: s.locationLat, locationLng: s.locationLng, locationRadiusMeters: s.locationRadiusMeters,
       locationMaxAccuracyMeters: s.locationMaxAccuracyMeters, requestBackdateDays: s.requestBackdateDays,
       confirmedAt: s.attendancePolicyConfirmedAt?.toISOString() ?? null,
-      locationSpoofMode: s.locationSpoofMode, photoMode: s.attendancePhotoMode, photoRequireLocation: s.attendancePhotoRequireLocation, photoRetentionMonths: s.attendancePhotoRetentionMonths,
+      locationSpoofMode: s.locationSpoofMode, photoMode: s.attendancePhotoMode, photoRequireLocation: s.attendancePhotoRequireLocation, photoRetentionMonths: s.attendancePhotoRetentionMonths, faceMode: s.attendanceFaceMode,
     },
     leave: { annualLeaveQuota: s.annualLeaveQuota, allowNegativeLeaveBalance: s.allowNegativeLeaveBalance, minTenureMonths: s.leaveMinTenureMonths },
+    chat: { imagesEnabled: s.chatImagesEnabled, imageMaxMb: s.chatImageMaxMb },
     payroll: { ...payrollRulesOf(s), confirmedAt: s.payrollRulesConfirmedAt?.toISOString() ?? null },
     statutory: statutoryConfigOf(s),
     security: { twoFactorRequiredForAdmins: s.twoFactorRequiredForAdmins },
@@ -185,6 +188,8 @@ export const attendancePolicySchema = z.object({
   attendancePhotoMode: z.enum(["OFF", "OPTIONAL", "REQUIRED"]).optional(),
   /** Foto harus disertai koordinat (izin lokasi) agar dapat dicap lokasinya. */
   attendancePhotoRequireLocation: z.boolean().optional(),
+  /** Pemeriksaan WAJAH pada foto: OFF = tidak diperiksa, FLAG = tanpa wajah tetap diterima tetapi ditandai untuk tinjauan, BLOCK = ditolak. */
+  attendanceFaceMode: z.enum(["OFF", "FLAG", "BLOCK"]).optional(),
   /** Foto lebih tua dari ini dihapus otomatis (jejak teks cap tetap). 0 = simpan selamanya (tidak disarankan). */
   attendancePhotoRetentionMonths: z.number({ error: "Masa simpan harus berupa angka" }).int("Masa simpan harus bilangan bulat (bulan)").min(0, "Minimal 0 (simpan selamanya)").max(120, "Maksimal 120 bulan").optional(),
 }).superRefine((v, ctx) => {
@@ -192,6 +197,26 @@ export const attendancePolicySchema = z.object({
     ctx.addIssue({ code: "custom", path: ["locationLat"], message: "Isi titik lokasi (lintang & bujur) sebelum mengaktifkan absensi berbasis lokasi" });
   }
 });
+
+export const chatSettingsSchema = z.object({
+  chatImagesEnabled: z.boolean({ error: "Pilihan wajib diisi" }),
+  chatImageMaxMb: z.number({ error: "Batas ukuran harus berupa angka" }).int("Batas ukuran harus bilangan bulat (MB)").min(1, "Minimal 1 MB").max(10, "Maksimal 10 MB"),
+});
+
+/** Obrolan: nyalakan/matikan pengiriman gambar untuk SEMUA peran (global) dan atur batas ukuran. Hanya Direktur; tercatat di Audit Log. */
+export async function updateChatSettings(actor: Actor, raw: unknown): Promise<void> {
+  assertCan(actor, "settings:manage");
+  const input = parseInput(chatSettingsSchema, raw);
+  await transaction(async (tx) => {
+    const before = await tx.companySettings.findUniqueOrThrow({ where: { id: 1 } });
+    await tx.companySettings.update({ where: { id: 1 }, data: input });
+    await writeAudit(tx, actor, {
+      action: "settings.chat_update", entityType: "CompanySettings", entityId: "1",
+      summary: `Obrolan: gambar ${input.chatImagesEnabled ? "DINYALAKAN" : "dimatikan"} (maks. ${input.chatImageMaxMb} MB per gambar)`,
+      before: { chatImagesEnabled: before.chatImagesEnabled, chatImageMaxMb: before.chatImageMaxMb }, after: input,
+    });
+  });
+}
 
 export async function updateAttendancePolicy(actor: Actor, raw: unknown): Promise<void> {
   assertCan(actor, "settings:manage");

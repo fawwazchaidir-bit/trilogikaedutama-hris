@@ -185,7 +185,7 @@ Temuan audit visual (Bukti Visual Audit Persuratan) yang diperbaiki di renderer 
 5. **Tabel sel gabungan sampai tepi.** Lebar sel dihitung dari indeks **kolom** (colspan dan rowspan, `src/lib/documents/table-grid.ts`), bukan indeks sel dalam baris; sel
    rowspan menempati kolomnya di baris-baris berikutnya (penampung kosong, garis bawah hanya di baris terakhir); baris bergerigi diisi sel kosong; `colWidths` yang tidak cocok
    dengan jumlah kolom (mis. kolom ditambah di editor) → lebar rata. **Tabel yang ditempel dari Word** diuji di editor sungguhan (e2e `05z`): colspan/rowspan terbaca, tersimpan,
-   dan PDF-nya rata kanan. Belum ada tombol "gabung sel" di toolbar editor (penggabungan hanya lewat tempel).
+   dan PDF-nya rata kanan. Tombol gabung/pisah sel kini ada di toolbar (27 Nov 2026, lihat "Editor tabel dan Tab").
 
 **Format.** Alamat tujuan ringkas: `Yth. {penerima pertama}` (awalan tidak tebal) pada satu baris, baris berikutnya, lalu `di tempat` (tempat bawaan "Tempat" ditulis huruf kecil; kota
 yang diketik dipertahankan, mis. `di Yogyakarta`). Salam baku `Dengan hormat,` (huruf kapital hanya di awal): jenis bawaan yang masih memakai `Dengan Hormat,` dirapikan otomatis
@@ -295,3 +295,43 @@ register/dasbor, impor arsip, "Terapkan SK ke data karyawan", Surat Tugas via me
 Label, titik dua, dan nilai di blok identitas surat adalah **tiga kolom tetap**: lebar label dan titik dua dikunci sehingga titik dua **selalu sejajar** pada Nomor, Lampiran, dan Perihal
 (sebelumnya titik dua ikut teks nilai dan bergeser ±7,5 pt bila perihal panjang). Nilai panjang **membungkus rata di bawah awal nilai** (menggantung), bukan di bawah label, dan kolom kiri
 diberi jarak 16 pt ke tempat/tanggal di kanan ("Sleman, …") agar teks tidak mendekatinya. Diuji lewat posisi kata di kertas (`tests/unit/documents-layout.test.ts`).
+
+### Urutan kop di dokumen non-surat (18 Nov 2026)
+
+Urutan kop resmi di SEMUA dokumen berkop adalah **tagline di atas, nama lembaga di bawahnya, lalu alamat/kontak**. Surat Persuratan sudah begitu sejak format kop baru; **Bukti Penerimaan Uang Harian,
+Surat Tugas lama (dirender dari data), dan Slip Gaji** sebelumnya terbalik (nama di atas, tagline di bawah) dan kini disamakan. Ukuran huruf dan tinggi blok kop tidak berubah, sehingga tata letak
+satu halaman slip gaji dan bukti penerimaan tetap. Diuji lewat posisi kata (`tests/integration/assignments.test.ts`, `tests/unit/payslip-layout.test.ts`).
+
+### Cap di atas tanda tangan (27 Nov 2026)
+
+Pada blok tanda tangan, **cap lembaga dicetak DI ATAS gambar tanda tangan** (urutan tumpukan: tanda tangan dahulu, cap sesudahnya — seperti cap basah yang dibubuhkan setelah tanda tangan). Sebelumnya terbalik
+(tanda tangan menimpa cap). Posisi dan ukuran gambar tidak berubah.
+
+Karena cap kini menimpa tanda tangan, **cap berlatar putih pekat** (JPG, atau PNG tanpa transparansi — mis. hasil pindai) akan menutupi tanda tangan dengan kotak putih. Agar itu tidak terjadi, saat PDF dirender
+`src/server/pdf/stamp-ink.ts` mengubah putih pada cap yang belum transparan menjadi transparan ("color to alpha": tinta tetap tampak sama di atas kertas putih). Berkas cap yang tersimpan **tidak diubah**; cap yang
+sudah transparan tidak disentuh; bila gambar gagal diproses, gambar asli dipakai (PDF tidak gagal karena cap). Tetap disarankan mengunggah **PNG berlatar transparan**. Diuji pada piksel hasil render
+(`tests/unit/documents-stamp.test.ts`): cap di atas tanda tangan, dan cap berlatar putih tidak menutupi tanda tangan.
+
+### Editor tabel dan Tab (27 Nov 2026)
+
+- **Tombol tabel** (muncul bila kursor di dalam tabel): sisip baris di atas/bawah, sisip kolom di kiri/kanan, **hapus baris**, **hapus kolom**, **gabung sel**, **pisah sel**, hapus tabel. Maks. **12 kolom**; baris/kolom terakhir tidak dapat dihapus (hapus tabel saja). PDF sudah mendukung `colspan`/`rowspan`, jadi hasil gabung sel tercetak sama dengan di editor.
+- **Ubah lebar kolom**: tarik garis batas antarkolom (kursor berubah `col-resize`). Lebar disimpan sebagai **persen** (`colWidths`, jumlah 100) — atribut yang **sama** dengan yang dipakai PDF, sehingga editor ≈ PDF. Tiap kolom minimal 5 %; menyisip/menghapus kolom menjaga lebar kolom lain (kolom baru mengambil bagian yang wajar, sisanya diskalakan). Logika murni di `src/lib/documents/table-ops.ts`; perilaku editor di `editor-behaviors.ts`.
+- **Tab / Shift+Tab pada paragraf**: **di mana pun kursor berada** dalam paragraf (bukan hanya di awal), Tab menambah lekukan paragraf **1,25 cm** (maks. 6,25 cm) dan Shift+Tab menguranginya — atribut `indent` yang sama dengan yang dicetak PDF. Di dalam **tabel** Tab pindah sel (baris baru di sel terakhir) dan di dalam **daftar** Tab menjadikan butir bersarang, seperti biasa. **Esc lalu Tab** keluar dari editor ke kontrol berikutnya (jalan keluar bagi pengguna papan ketik/pembaca layar); Esc tidak mengubah isi dokumen.
+- Diuji: unit `tests/unit/documents-table-ops.test.ts`, e2e `05zzb-letter-table-editor` (sisip/hapus/gabung/pisah, tarik batas, Tab/Shift+Tab/Esc, simpan otomatis lalu muat ulang).
+
+### Daftar surat di layar sempit: geser horizontal (27 Nov 2026)
+
+Keluhan: tab **Surat saya / Perlu tanda tangan / Semua surat** sulit digeser ke kiri-kanan karena batang gesernya baru terlihat di dasar halaman. Dua penyebab, keduanya diperbaiki:
+
+1. **Kepala halaman melebar.** Deretan tombol (Tanda tangan saya, Register, Dasbor, Pengaturan, Buat surat) berada dalam satu baris tanpa pembungkusan, sehingga di ponsel (±320 px) halaman melebar menjadi ±525 px, tab "Semua surat" terpotong di tepi kanan, dan batang geser *halaman* ada di dasar halaman. Kini deretan tombol **membungkus** ke baris berikutnya (pola yang sama pada Pengaturan Notifikasi/Email dan kartu Kebijakan Cuti). Baris tab sendiri dapat **digeser di tempat** (`overflow-x-auto`, tab satu baris) dan tidak pernah melebarkan halaman.
+2. **Batang geser tabel di dasar tabel.** Tabel yang lebih lebar dari area (`TableWrap`, 63 tempat) memakai batang geser bawaan yang baru terlihat setelah menggulir ke bawah daftar panjang. Kini `TableWrap` (`src/components/ui/table-scroll.tsx`, `HScroll`) menambahkan **batang geser kedua yang menempel di tepi bawah layar** (`position: sticky`) selama tabelnya masih terlihat, **tersinkron dua arah** dengan tabel (batang ↔ tabel ↔ roda mendatar/sentuh); batang bawaan disembunyikan saat batang tambahan aktif (tidak ada dua batang). Bila tabel muat, batang tambahan tersembunyi dan tampilan tidak berubah. Tanpa JavaScript, tabel tetap dapat digeser dengan batang bawaan. `bar={false}` untuk tabel yang tingginya sudah dibatasi sendiri (pratinjau impor karyawan). Batang tidak menempel bila tabel berada di dalam kontainer `overflow: hidden/auto` lain (tetap di dasar tabel seperti semula).
+3. **Kolom Perihal membungkus** (lebar 12–28 rem) alih-alih memanjang satu baris, sehingga di layar desktop biasa tabel hampir selalu muat tanpa perlu digeser.
+
+Diuji di browser sungguhan (`tests/e2e/05zzd-letters-hscroll.spec.ts`): batang di dalam layar sementara dasar tabel di luar layar + sinkron dua arah, Perihal membungkus, baris tab di 320 px satu baris + halaman tidak melebar + semua tab terjangkau. Tiga mutasi tertangkap (pembungkus Perihal, geser baris tab, penyembunyi batang bawaan).
+
+### Penerbitan serentak pada pool koneksi kecil (27 Nov 2026)
+
+Persetujuan surat dalam satu seri/tahun diserialkan oleh kunci advisory. Dahulu, selagi menunggu kunci, transaksi tetap memegang satu koneksi dan transaksi aktif membuka koneksi kedua untuk merender PDF; pada pool kecil
+(mis. 3 koneksi di runner CI 1 inti, atau server 1 vCPU) tiga persetujuan serentak atau lebih saling menunggu koneksi sampai timeout (`P2024`) dan gagal. Kini seluruh pembacaan untuk PDF penerbitan memakai klien transaksi
+(lihat "Aturan koneksi di dalam transaksi" di ARCHITECTURE.md). Perilaku surat tidak berubah.
+

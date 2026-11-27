@@ -9,7 +9,7 @@ Rancangan dan pertimbangannya ada di dokumen rancangan teknis (PDF) yang disetuj
 | Hal | Keputusan |
 |---|---|
 | Arti "penugasan" | **Keduanya**: Surat Tugas dan tugas/proyek Training |
-| Japri | Tertutup bagi HR; **Direktur boleh membaca** (baca-saja). Setiap pembukaan dicatat di Audit Log **tanpa isi pesan**, paling banyak sekali per percakapan per 24 jam. Karyawan diberi tahu lewat catatan permanen di setiap japri |
+| Japri | Tertutup bagi HR; **Direktur boleh membaca** (baca-saja). Setiap pembukaan dicatat di Audit Log **tanpa isi pesan**, paling banyak sekali per percakapan per 24 jam. Sejak 26 Nov 2026 **tidak ada lagi catatan di dalam ruang japri**; pemberitahuan kepada karyawan lewat Panduan Pengguna dan kebijakan tertulis (lihat Privasi dan kepatuhan) |
 | Masa simpan | **6 bulan** (`CHAT_RETENTION_MONTHS`); isi dikosongkan, baris tetap |
 | Notifikasi | **Push desktop + lencana** saja. Tanpa email/WhatsApp; isi pesan tidak ikut di notifikasi |
 
@@ -32,6 +32,27 @@ Rancangan dan pertimbangannya ada di dokumen rancangan teknis (PDF) yang disetuj
 - **Kanal lama** (dibuat sebelum aturan ini) tetap berisi anggota yang sudah ada; akun baru tidak otomatis masuk ke kanal selain "Umum", dan pengelola dapat menyesuaikan anggotanya.
 - **Tampilan**: tombol **Kanal baru** (nama + pemilih anggota) dan **Kelola kanal** (daftar kanal yang dapat dikelola, tombol *Anggota*, *Arsipkan*, *Pulihkan*) di atas daftar ruang bagi Manajer/HR/Direktur; menu di header kanal (*Kelola anggota* / *Lihat anggota*, *Arsipkan kanal*); kanal terbatas bertanda gembok.
 
+### Gambar di Obrolan (27 Nov 2026)
+
+- **Pengaturan global oleh Direktur** (Pengaturan → *Obrolan: gambar*): sakelar Aktif/Mati untuk **semua peran, termasuk Magang**, dan batas ukuran per gambar (1–10 MB, bawaan 5). **Bawaan MATI** (privasi); perubahan tercatat di Audit Log (`settings.chat_update`). Tidak ada pengaturan per kanal.
+- **Jenis berkas:** hanya **JPG, PNG, WebP**, dicek dari **isi berkas** (bukan ekstensi). SVG, GIF, PDF, dan lainnya ditolak. Gambar **selalu diproses ulang di server menjadi JPEG**: EXIF/GPS dibuang, orientasi diterapkan, diperkecil (sisi terpanjang ≤ 1600 px), latar transparan menjadi putih. Berkas berbahaya yang menyamar tidak lolos; gambar rusak ditolak dengan pesan jelas.
+- **Cara kirim:** tombol **Gambar**, tempel dari papan klip (**Ctrl+V**), atau seret-lepas ke kotak tulis. Maks. **4 gambar per pesan** (dengan atau tanpa keterangan teks; pesan boleh berisi gambar saja) dan **60 gambar per pengguna per jam**. Satu permintaan multipart (`payload` + `image`); gambar dan pesan disimpan **satu transaksi**, kirim ulang (`clientMsgId` sama) tidak menggandakan.
+- **Tampilan:** thumbnail di pesan, klik untuk memperbesar. Pratinjau daftar ruang "📷 Foto". Push desktop tidak menampilkan gambar (tetap tanpa isi pesan).
+- **Akses:** gambar dibuka lewat `/api/files/:id` (kind `CHAT_IMAGE`, `private, no-store`) **hanya oleh yang berhak membaca ruangnya** (anggota; Direktur untuk pemeriksaan japri, tercatat). HR tidak dapat membuka gambar japri; non-anggota kanal terbatas ditolak. **Pesan yang dihapus pengirim atau disembunyikan moderator → gambarnya tidak dapat dibuka siapa pun.**
+- **Retensi:** gambar ikut masa simpan pesan (bawaan 6 bulan): saat pesan dibersihkan, **berkas dihapus permanen** dan baris `chat_attachments` menyisakan jejak (ukuran, waktu, `purgedAt`); tampil "Gambar telah dibersihkan sesuai masa simpan". Ruang `legalHold` ditahan.
+- **Privasi:** gambar tersimpan di basis data sehingga **ikut cadangan** selama masa simpan, sama seperti catatan foto absensi. Ingatkan karyawan agar tidak mengirim gambar dokumen pribadi atau slip gaji di kanal.
+- Diuji: `tests/integration/chat-images.test.ts` (14: pengaturan, jenis berkas, EXIF/orientasi/ukuran, batas per pesan & per jam, idempotensi, Magang, akses japri/kanal, dihapus/disembunyikan, retensi, parser multipart) dan e2e `05rr-chat-images`; 7 mutasi tertangkap.
+
+### Arsip utas penugasan (27 Nov 2026)
+
+Penugasan yang sudah lewat meninggalkan tumpukan utas di daftar **Penugasan**. **Hanya Direktur** (izin `chat:audit_access`) yang dapat merapikannya:
+
+- **Arsipkan / Pulihkan.** Utas terarsip **hilang dari daftar, sinkronisasi, lencana belum-dibaca, dan push SEMUA peserta** (termasuk HR) dan tidak dapat ditulisi; isi pesan **tetap utuh** dan kembali penuh saat dipulihkan. Tombol **Diskusi** pada Surat Tugas yang utasnya terarsip menjawab "diarsipkan oleh Direktur" (bukan galat samar) — utas **tidak dibuat ulang** diam-diam.
+- **Tidak ada hapus permanen.** "Dihapus" pada permintaan ini diwujudkan sebagai arsip, konsisten dengan seluruh obrolan (pesan tidak pernah di-`DELETE`; dijaga trigger basis data dan retensi 6 bulan).
+- **Tampilan.** Tombol **Kelola penugasan** (Direktur) di atas daftar ruang membuka dialog: daftar semua utas penugasan (aktif lebih dulu) dengan judul penugasan, jumlah peserta/pesan, dan waktu pesan terakhir; filter *Aktif / Terarsip / Semua*, pencarian, tombol **Pilih yang tidak aktif > 30 hari**, dan **Arsipkan / Pulihkan terpilih** (banyak sekaligus, maks. 200). Di dalam utas, menu **Kelola utas → Arsipkan utas**.
+- **Aturan.** Satu permintaan bersifat atomik: bila satu ID bukan utas penugasan, seluruh perubahan dibatalkan (404). Utas yang sudah berstatus tujuan dilewati (`skipped`). Tiap perubahan tercatat di Audit Log (`chat.subject_archive` / `chat.subject_restore`).
+- **API:** `GET /chat/subjects/manage` (daftar kelola) · `PATCH /chat/subjects/archive {ids, archived}`. Uji: `tests/integration/chat-subject-archive.test.ts`, e2e `05zzc-chat-subject-archive`.
+
 Gerbang subjek **meminjam aturan modul asal**: Surat Tugas → penerima tugas atau `assignment:view_all`; proyek/tugas Training → `loadProjectAccess` (hak lihat proyek, sudah memangkas Magang). Keanggotaan tersimpan (`chat_members`) **untuk japri dan kanal terbatas adalah sumber izin**; untuk utas penugasan dan "Umum" hanya untuk belum-dibaca dan preferensi (izinnya dihitung): anggota yang dikeluarkan dari proyek kehilangan akses seketika. Tanpa hak baca → **404** (keberadaan ruang tidak bocor); hak baca tanpa hak tulis → 403. Akses ruang berpusat di `src/server/services/chat/shared.ts` (`resolveAccess`).
 
 ## Cara kerja realtime
@@ -47,6 +68,8 @@ SSE hanya sebagai **bel**: `GET /api/chat/stream` memeriksa tiap 2 detik (satu k
 
 Kirim/baca (muat ke atas), belum-dibaca + penanda "Belum dibaca", **sebut @nama** (token `@[Nama](uuid)`; `@semua` hanya moderator di kanal), balas, **sunting 15 menit** (isi lama disimpan di riwayat), hapus (disembunyikan; isi tersimpan sampai retensi), **kartu rujukan penugasan** (diselesaikan per pembaca: yang tidak berhak hanya melihat "tidak memiliki akses"), moderasi kanal oleh HR/Direktur (alasan wajib, tercatat tanpa isi), **laporkan** pesan (kanal/utas → HR & Direktur; japri tidak), bisukan / mode notifikasi per ruang, **Pemeriksaan Japri** untuk Direktur (`/obrolan/pemeriksaan`).
 
+**Daftar ruang dapat diringkas (26 Nov 2026).** Judul **Kanal / Penugasan / Japri** adalah tombol: klik untuk meringkas atau membuka kelompok itu (panah + jumlah ruang). Bawaan **terbuka semua**. Aturan: (1) kelompok yang diringkas **tetap menampilkan total belum dibaca** pada judulnya (kuning bila ada yang menyebut Anda), sehingga pesan penting tidak tertutup; (2) ruang yang **sedang dibuka tetap tampil** di kelompoknya; (3) **saat mencari**, semua kelompok terbuka dan tombolnya dinonaktifkan sementara; (4) pilihan **diingat per peramban** (`localStorage` kunci `obrolan.collapsed.v1`; bila penyimpanan diblokir, berlaku selama halaman terbuka) — murni kenyamanan tampilan, tidak tersimpan di server dan tidak memengaruhi akses, lencana, atau push. Logika murni: `src/lib/chat/section-collapse.ts`; penyimpanan: `src/components/chat/use-collapsed-sections.ts`.
+
 Isi pesan ditampilkan sebagai **teks biasa** (tanpa HTML/markdown); hanya sebutan dan tautan http(s) yang dibuat berupa elemen, dengan `rel="noopener noreferrer nofollow"`.
 
 ## Push desktop
@@ -55,7 +78,7 @@ Hanya langganan perangkat yang sengaja diaktifkan. Aturan (`shouldPush`): japri/
 
 ## API (`/api/chat/…`, semua memakai pembungkus `route()`)
 
-`GET rooms` · `GET rooms/:id` · `GET|POST rooms/:id/messages` · `POST rooms/:id/read` · `PATCH rooms/:id/prefs` · `POST direct` · `GET directory?q=` · `POST subjects {type,id}` · `GET sync` · `GET refs` · `PATCH|DELETE messages/:id` · `POST messages/:id/report` · `POST messages/:id/moderate` (`chat:moderate`) · `GET|POST channels` (daftar kanal yang dapat dikelola / buat kanal `{name, memberIds?}`) · `PATCH channels/:id {archived}` · `GET|POST channels/:id/members` · `DELETE channels/:id/members/:userId` · `GET audit/rooms` (`chat:audit_access`) · `GET stream` (SSE).
+`GET rooms` · `GET rooms/:id` · `GET|POST rooms/:id/messages` · `POST rooms/:id/read` · `PATCH rooms/:id/prefs` · `POST direct` · `GET directory?q=` · `POST subjects {type,id}` · `GET sync` · `GET refs` · `PATCH|DELETE messages/:id` · `POST messages/:id/report` · `POST messages/:id/moderate` (`chat:moderate`) · `GET|POST channels` (daftar kanal yang dapat dikelola / buat kanal `{name, memberIds?}`) · `PUT /api/settings/chat` (Direktur: sakelar & batas ukuran gambar) · `POST rooms/:id/messages` menerima multipart (`payload` + `image` ≤ 4) · `GET subjects/manage` · `PATCH subjects/archive {ids, archived}` (Direktur: arsip/pulihkan utas penugasan) · `PATCH channels/:id {archived}` · `GET|POST channels/:id/members` · `DELETE channels/:id/members/:userId` · `GET audit/rooms` (`chat:audit_access`) · `GET stream` (SSE).
 
 Izin: `chat:moderate` (HR, Direktur: moderasi pesan, kelola semua kanal terbatas) dan `chat:audit_access` (hanya Direktur). Menulis/membaca obrolan biasa tidak memerlukan izin khusus.
 
@@ -77,12 +100,14 @@ Tabel `chat_rooms`, `chat_members`, `chat_messages`, `chat_mentions`, `chat_mess
 
 ## Yang sengaja belum ada
 
-Lampiran berkas, pencarian pesan, grup privat > 2 orang, ekspor percakapan, pembisuan per-orang oleh moderator (moderasi = menyembunyikan pesan), panggilan suara/video, reaksi emoji, indikator mengetik. Push di iOS hanya bekerja bila portal dipasang ke layar utama (batasan platform, sama dengan notifikasi desktop yang ada).
+Lampiran selain gambar (PDF/dokumen), pencarian pesan, grup privat > 2 orang, ekspor percakapan, pembisuan per-orang oleh moderator (moderasi = menyembunyikan pesan), panggilan suara/video, reaksi emoji, indikator mengetik. Push di iOS hanya bekerja bila portal dipasang ke layar utama (batasan platform, sama dengan notifikasi desktop yang ada).
 
 ## Privasi dan kepatuhan
+
+**Catatan di dalam japri dihapus (26 Nov 2026, keputusan Direktur):** kalimat "Percakapan pribadi. Direktur dapat memeriksa percakapan bila diperlukan; setiap pembukaan tercatat di Audit Log." tidak lagi tampil di ruang japri. Kemampuan Direktur membaca japri (baca-saja) dan pencatatan setiap pembukaan di Audit Log **tidak berubah**. Karena karyawan tidak lagi diingatkan di layar, pastikan pemberitahuannya tetap sampai lewat kebijakan tertulis dan pengumuman (Panduan Pengguna sudah memuatnya).
 
 Isi obrolan karyawan adalah data pribadi. Siapkan **kebijakan tertulis** (tujuan, siapa yang dapat mengakses dan kapan, masa simpan 6 bulan) dan umumkan kepada karyawan; sebaiknya ditinjau penasihat hukum. Sistem menyediakan kontrolnya: japri tertutup bagi HR, akses Direktur tercatat, retensi otomatis, `legalHold` per ruang (belum ada layar; saat ini diset lewat basis data bila diperlukan).
 
 ## Tes
 
-Unit `tests/unit/chat-logic.test.ts`; integrasi `tests/integration/chat.test.ts` (akses/anti-IDOR, urutan di bawah kiriman paralel, idempotensi, belum-dibaca, sebutan, sunting/hapus, moderasi, utas Surat Tugas & Training termasuk kehilangan akses setelah dikeluarkan, kartu rujukan per pembaca, push tidak membanjiri, retensi, penjaga DB) dan `chat-stream.test.ts` (bel SSE, batas aliran, sesi); E2E `tests/e2e/05r-obrolan.spec.ts` (dua peramban saling berkirim + lencana langsung, kanal, pemeriksaan Direktur, tombol Diskusi, polling cadangan saat SSE diblokir).
+Unit `tests/unit/chat-logic.test.ts`; integrasi `tests/integration/chat.test.ts` (akses/anti-IDOR, urutan di bawah kiriman paralel, idempotensi, belum-dibaca, sebutan, sunting/hapus, moderasi, utas Surat Tugas & Training termasuk kehilangan akses setelah dikeluarkan, kartu rujukan per pembaca, push tidak membanjiri, retensi, penjaga DB) dan `chat-stream.test.ts` (bel SSE, batas aliran, sesi); integrasi `tests/integration/chat-subject-archive.test.ts` (hanya Direktur, hilang dari semua peserta + lencana, pulih, bulk atomik, pesan jelas pada "Diskusi", tanpa hapus permanen); Unit `tests/unit/chat-section-collapse.test.ts` (ringkas/buka, pencarian, ruang terbuka, belum dibaca); E2E `tests/e2e/05zza-chat-sections.spec.ts` (tombol judul, lencana saat diringkas, diingat setelah muat ulang, pencarian); E2E `tests/e2e/05r-obrolan.spec.ts` (dua peramban saling berkirim + lencana langsung, kanal, pemeriksaan Direktur, tombol Diskusi, polling cadangan saat SSE diblokir).

@@ -13,7 +13,9 @@ export type RiskFlag =
   | "MOCK_REPORTED" | "STALE_READING" | "FUTURE_READING" | "CLOCK_SKEW" | "MISSING_TELEMETRY" | "ACCURACY_PERFECT" | "COORDS_LOW_PRECISION"
   | "EXACT_CENTER" | "REPEAT_COORDS" | "SHARED_COORDS" | "IMPOSSIBLE_TRAVEL" | "NEW_DEVICE" | "SHARED_DEVICE"
   // Penolakan non-risiko (geofence) — dicatat agar pola percobaan terlihat.
-  | "OUTSIDE_RADIUS" | "LOW_ACCURACY" | "NO_LOCATION" | "INVALID_LOCATION";
+  | "OUTSIDE_RADIUS" | "LOW_ACCURACY" | "NO_LOCATION" | "INVALID_LOCATION"
+  // Pemeriksaan wajah foto absensi (bukan sinyal lokasi, tetapi memakai antrean tinjauan yang sama).
+  | "NO_FACE";
 
 export const RISK_FLAG_LABEL: Record<RiskFlag, string> = {
   MOCK_REPORTED: "Perangkat melaporkan lokasi tiruan",
@@ -33,6 +35,7 @@ export const RISK_FLAG_LABEL: Record<RiskFlag, string> = {
   LOW_ACCURACY: "Akurasi GPS di bawah syarat",
   NO_LOCATION: "Tanpa data lokasi",
   INVALID_LOCATION: "Data lokasi tidak valid",
+  NO_FACE: "Wajah tidak terdeteksi pada foto absensi",
 };
 
 /** Bobot tiap sinyal. */

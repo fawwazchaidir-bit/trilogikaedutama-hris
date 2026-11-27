@@ -52,7 +52,7 @@ test("Budi memulai japri dengan Citra; Citra melihat lencana menyala secara lang
   await dlg.getByLabel("Cari nama").fill("Citra");
   await dlg.getByRole("button", { name: /Citra Dewi/ }).click();
   await expect(b.page.getByRole("heading", { name: "Citra Dewi" })).toBeVisible();
-  await expect(b.page.getByText(/Direktur dapat memeriksa percakapan/)).toBeVisible(); // transparansi privasi japri
+  await expect(b.page.getByText(/Direktur dapat memeriksa percakapan/)).toHaveCount(0); // catatan privasi japri sudah dihapus dari ruang (keputusan Direktur)
   dmRoomId = new URL(b.page.url()).searchParams.get("room")!;
   expect(dmRoomId).toBeTruthy();
   await send(b.page, "Halo Citra, siap berangkat besok? <img src=x onerror=alert(1)>");

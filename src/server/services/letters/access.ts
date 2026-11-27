@@ -1,7 +1,7 @@
 import { signerDisplayTitle } from "@/lib/documents/signer-title";
 import "server-only";
 import type { LetterDocument } from "@prisma/client";
-import { prisma } from "../../db";
+import { prisma, type Db } from "../../db";
 import { lettersEnabled } from "../../env";
 import { Errors } from "../../errors";
 import type { Actor } from "../../actor";
@@ -23,8 +23,8 @@ export function requireLetters(actor?: Pick<Actor, "role">): void {
 export const isDirector = (actor: Pick<Actor, "role">): boolean => actor.role === "SUPER_ADMIN";
 
 /** Fakta seseorang yang menentukan kewenangan surat (peran akun, tingkat jabatan, status magang, aktif). */
-export async function personFacts(userId: string): Promise<(PersonFacts & { name: string; title: string | null; employeeId: string | null; divisionId: string | null; divisionName: string | null }) | null> {
-  const u = await prisma.user.findUnique({
+export async function personFacts(userId: string, db: Db = prisma): Promise<(PersonFacts & { name: string; title: string | null; employeeId: string | null; divisionId: string | null; divisionName: string | null }) | null> {
+  const u = await db.user.findUnique({
     where: { id: userId },
     select: { name: true, role: true, isActive: true, employee: { select: { id: true, fullName: true, position: true, jobLevel: true, employmentStatus: true, isActive: true, divisionId: true, division: { select: { name: true } } } } },
   });

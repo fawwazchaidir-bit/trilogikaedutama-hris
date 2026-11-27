@@ -19,6 +19,7 @@ import { getRunPayslips } from "@/server/services/payslips";
 import { confirmPayrollRules, setSignature, updateAttendancePolicy, updateCompany, updatePayrollRules } from "@/server/services/settings";
 import { renderAssignmentPdf, renderPayslipsPdf, renderReceiptPdf } from "@/server/pdf/render";
 import { addAttendance, addComponent, resetDb, seedFixtures, type Fixtures } from "../helpers/db";
+import { pdfWords, type Word } from "../helpers/pdf-words";
 import { pinNow } from "../helpers/pin-now";
 
 pinNow(); // hari ini = 1 Nov 2026 (WIB)
@@ -219,6 +220,23 @@ describe("Bukti Penerimaan Uang Harian", () => {
     expect(t2).toContain("Rp 6.000.000");
     expect(t2).toContain("Meterai");
     expect(hasWatermark(await renderReceiptPdf(rec.snapshot, true), await renderReceiptPdf(rec.snapshot, false))).toBe(true);
+  });
+
+  it("kop: tagline berada DI ATAS nama lembaga, lalu alamat — pada Bukti Penerimaan dan Surat Tugas (bukan sebaliknya)", async () => {
+    await uploadSignature();
+    const l = await createAssignment(fx.hr, trip());
+    const r = await issueReceipt(fx.hr, { assigneeId: l.assignees[0]!.id, method: "CASH" });
+    const kopOrder = (pdf: Buffer) => {
+      const w = pdfWords(pdf).words.filter((x) => x.page === 1);
+      const top = (text: string): Word => w.filter((x) => x.text === text).sort((a, b) => a.y0 - b.y0)[0]!;
+      return { tagline: top("Light"), name: top("TRILOGIKA"), address: top("Alamat") };
+    };
+    for (const [label, pdf] of [["Bukti Penerimaan", await renderReceiptPdf((await getReceiptForPdf(fx.hr, r.id)).snapshot, false)], ["Surat Tugas", await renderAssignmentPdf((await getAssignmentForPdf(fx.hr, l.id)).snapshot, false)]] as const) {
+      const k = kopOrder(pdf);
+      expect(k.name.y0 - k.tagline.y1, `${label}: tagline di atas nama (jarak ≥ 2 pt, tidak bertumpuk)`).toBeGreaterThanOrEqual(2);
+      expect(k.address.y0 - k.name.y1, `${label}: alamat di bawah nama`).toBeGreaterThanOrEqual(2);
+      expect(k.tagline.x0, `${label}: tagline dan nama rata kiri`).toBeCloseTo(k.name.x0, 0);
+    }
   });
 
   it("tanpa penanda tangan terkonfigurasi: PDF tetap valid dengan ruang tanda tangan kosong", async () => {

@@ -32,8 +32,8 @@ const makeStyles = (t: Tier) => StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", paddingBottom: 8, borderBottomWidth: 2, borderBottomColor: RED },
   logo: { width: t.logo, height: t.logo, marginRight: 12, objectFit: "contain" },
   company: { fontFamily: "Helvetica-Bold", fontSize: t.companyFont },
-  // Tagline diturunkan dari nama lembaga agar proporsional (jarak 4.5 pt, bukan 1 pt).
-  tagline: { color: RED, fontSize: 8.5, marginTop: 4.5 },
+  // Tagline di ATAS nama lembaga (urutan kop resmi); jarak 4.5 pt ke nama agar kotak teks tidak bertumpuk.
+  tagline: { color: RED, fontSize: 8.5, marginBottom: 4.5 },
   meta: { color: MUTED, fontSize: 8, marginTop: 4.5 },
   titleWrap: { alignItems: "center", marginTop: t.titleMT + 2, marginBottom: t.titleMT },
   title: { fontFamily: "Helvetica-Bold", fontSize: t.titleFont, letterSpacing: 2, lineHeight: 1.15 },
@@ -162,8 +162,8 @@ function SlipPage({ item }: { item: PayslipPdfItem }) {
         {/* eslint-disable-next-line jsx-a11y/alt-text -- <Image> milik react-pdf tidak punya atribut alt */}
         {logoSrc && <Image src={logoSrc} style={s.logo} />}
         <View style={{ flex: 1 }}>
-          <Text style={s.company}>{pdfSafe(d.company.name)}</Text>
           {d.company.tagline && <Text style={s.tagline}>{pdfSafe(d.company.tagline)}</Text>}
+          <Text style={s.company}>{pdfSafe(d.company.name)}</Text>
           <Text style={s.meta}>{pdfSafe([d.company.address, d.company.phone, d.company.email].filter(Boolean).join("  |  "))}</Text>
         </View>
       </View>

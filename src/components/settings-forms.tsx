@@ -113,7 +113,7 @@ export function PolicyForm({ s, canEdit }: { s: SettingsDto; canEdit: boolean })
     lateMinutesAfterTolerance: a.lateMinutesAfterTolerance, locationEnabled: a.locationEnabled, locationName: a.locationName ?? "", locationLat: a.locationLat === null ? "" : String(a.locationLat),
     locationLng: a.locationLng === null ? "" : String(a.locationLng), locationRadiusMeters: String(a.locationRadiusMeters), locationMaxAccuracyMeters: String(a.locationMaxAccuracyMeters),
     requestBackdateDays: String(a.requestBackdateDays), annualLeaveQuota: String(s.leave.annualLeaveQuota), leaveMinTenureMonths: String(s.leave.minTenureMonths), allowNegativeLeaveBalance: s.leave.allowNegativeLeaveBalance,
-    locationSpoofMode: a.locationSpoofMode, photoMode: a.photoMode, photoRequireLocation: a.photoRequireLocation, photoRetentionMonths: String(a.photoRetentionMonths),
+    locationSpoofMode: a.locationSpoofMode, photoMode: a.photoMode, photoRequireLocation: a.photoRequireLocation, photoRetentionMonths: String(a.photoRetentionMonths), faceMode: a.faceMode,
   });
   const set = <K extends keyof typeof v>(k: K, x: (typeof v)[K]) => setV((p) => ({ ...p, [k]: x }));
   const d = !canEdit || f.busy;
@@ -121,7 +121,7 @@ export function PolicyForm({ s, canEdit }: { s: SettingsDto; canEdit: boolean })
   return (
     <Card>
       <CardHeader title="Kebijakan absensi & cuti (bawaan)" description="Berlaku untuk seluruh karyawan; kebijakan cuti dapat dikhususkan per karyawan di halaman karyawan. Hanya Super Admin yang dapat mengubah bawaan ini." actions={a.confirmedAt ? <Badge tone="green">Dikonfirmasi {formatDateTime(a.confirmedAt)}</Badge> : <Badge tone="amber">Nilai awal — perlu dikonfirmasi</Badge>} />
-      <form className="grid gap-4 p-5 sm:grid-cols-2" aria-label="Form kebijakan" onSubmit={(e) => { e.preventDefault(); void f.run(() => api("/api/settings/attendance", { method: "PUT", body: { lateMinutesAfterTolerance: v.lateMinutesAfterTolerance, locationEnabled: v.locationEnabled, locationName: v.locationName, locationLat: num(v.locationLat), locationLng: num(v.locationLng), locationRadiusMeters: Number(v.locationRadiusMeters), locationMaxAccuracyMeters: Number(v.locationMaxAccuracyMeters), requestBackdateDays: Number(v.requestBackdateDays), annualLeaveQuota: Number(v.annualLeaveQuota), leaveMinTenureMonths: Number(v.leaveMinTenureMonths), allowNegativeLeaveBalance: v.allowNegativeLeaveBalance, locationSpoofMode: v.locationSpoofMode, attendancePhotoMode: v.photoMode, attendancePhotoRequireLocation: v.photoRequireLocation, attendancePhotoRetentionMonths: Number(v.photoRetentionMonths) } }), "Kebijakan disimpan dan dikonfirmasi."); }}>
+      <form className="grid gap-4 p-5 sm:grid-cols-2" aria-label="Form kebijakan" onSubmit={(e) => { e.preventDefault(); void f.run(() => api("/api/settings/attendance", { method: "PUT", body: { lateMinutesAfterTolerance: v.lateMinutesAfterTolerance, locationEnabled: v.locationEnabled, locationName: v.locationName, locationLat: num(v.locationLat), locationLng: num(v.locationLng), locationRadiusMeters: Number(v.locationRadiusMeters), locationMaxAccuracyMeters: Number(v.locationMaxAccuracyMeters), requestBackdateDays: Number(v.requestBackdateDays), annualLeaveQuota: Number(v.annualLeaveQuota), leaveMinTenureMonths: Number(v.leaveMinTenureMonths), allowNegativeLeaveBalance: v.allowNegativeLeaveBalance, locationSpoofMode: v.locationSpoofMode, attendancePhotoMode: v.photoMode, attendancePhotoRequireLocation: v.photoRequireLocation, attendancePhotoRetentionMonths: Number(v.photoRetentionMonths), attendanceFaceMode: v.faceMode } }), "Kebijakan disimpan dan dikonfirmasi."); }}>
         {f.error && <div className="sm:col-span-2"><Notice tone="danger">{f.error}</Notice></div>}
         <div className="sm:col-span-2">{check("Hitung menit keterlambatan setelah toleransi", v.lateMinutesAfterTolerance, (x) => set("lateMinutesAfterTolerance", x), d, "Nonaktif (default): menit terlambat dihitung dari jam masuk, mis. masuk 08.21 dengan jam 08.00 = 21 menit. Aktif: dihitung dari batas toleransi.")}</div>
         <TextField label="Kuota cuti tahunan bawaan (hari)" type="number" min={0} max={366} disabled={d} value={v.annualLeaveQuota} onChange={(e) => set("annualLeaveQuota", e.target.value)} error={f.fe.annualLeaveQuota} hint="Contoh 12. Bawaan untuk karyawan tanpa kebijakan khusus — kuota tiap karyawan dapat dikhususkan di halaman karyawan." />
@@ -155,6 +155,14 @@ export function PolicyForm({ s, canEdit }: { s: SettingsDto; canEdit: boolean })
             <option value="OPTIONAL">Opsional — boleh melampirkan foto</option>
             <option value="REQUIRED">Wajib pada check-in &amp; check-out (disarankan)</option>
           </SelectField>
+          <SelectField label="Pemeriksaan wajah pada foto" disabled={d || v.photoMode === "OFF"} value={v.faceMode} onChange={(e) => set("faceMode", e.target.value as typeof v.faceMode)}>
+            <option value="OFF">Tidak diperiksa</option>
+            <option value="FLAG">Tandai — foto tanpa wajah diterima, lalu ditinjau HR (disarankan)</option>
+            <option value="BLOCK">Tolak — foto tanpa wajah tidak dapat dikirim</option>
+          </SelectField>
+          {v.photoMode !== "OFF" && v.faceMode !== "OFF" && (
+            <div className="sm:col-span-2"><Notice tone="info">Server hanya memeriksa <strong>ada atau tidaknya wajah</strong> pada foto — <strong>bukan mengenali siapa orangnya</strong> (itu data biometrik). Foto dari foto/layar atau wajah rekan kerja tetap lolos. Kamera belakang untuk dinas luar tetap boleh: foto lokasi tanpa wajah akan ditandai (mode Tandai, karyawan dapat menulis alasan) atau ditolak (mode Tolak). Foto yang ditandai masuk antrean <strong>Tinjauan Lokasi</strong>. Mode Tolak dapat mengunci karyawan yang wajahnya tertutup (masker, helm, cahaya gelap) — mulai dari Tandai dan lihat dulu berapa foto yang ditandai. Pemeriksaan memakai sekitar 100–300 MB memori server setelah dipakai pertama kali (dimuat saat foto pertama diperiksa).</Notice></div>
+          )}
           <div className="self-end">{check("Foto wajib disertai lokasi (izin GPS)", v.photoRequireLocation, (x) => set("photoRequireLocation", x), d || v.photoMode === "OFF", "Bila aktif, absen ditolak jika lokasi tidak terbaca sehingga cap foto selalu memuat koordinat.")}</div>
           <TextField label="Simpan foto absensi (bulan)" type="number" min={0} max={120} disabled={d} value={v.photoRetentionMonths} onChange={(e) => set("photoRetentionMonths", e.target.value)} error={f.fe.attendancePhotoRetentionMonths}
             hint="Foto lebih tua dari ini dihapus otomatis & permanen (dicek tiap 6 jam). Jejak teks cap (waktu, koordinat, nama) tetap tersimpan; foto yang sedang ditinjau/terkonfirmasi tidak dihapus. 0 = simpan selamanya (tidak disarankan)." />
@@ -309,6 +317,23 @@ export function SecurityForm({ s, canEdit }: { s: SettingsDto; canEdit: boolean 
   );
 }
 
+export function ChatSettingsForm({ s, canEdit }: { s: SettingsDto; canEdit: boolean }) {
+  const f = useForm();
+  const [on, setOn] = useState(s.chat.imagesEnabled);
+  const [mb, setMb] = useState(String(s.chat.imageMaxMb));
+  return (
+    <Card>
+      <CardHeader title="Obrolan: gambar" description="Pengaturan global untuk semua peran (termasuk Magang)." actions={s.chat.imagesEnabled ? <Badge tone="green">Kirim gambar aktif</Badge> : <Badge>Kirim gambar mati</Badge>} />
+      <form className="space-y-4 p-5" aria-label="Form gambar obrolan" onSubmit={(e) => { e.preventDefault(); void f.run(() => api("/api/settings/chat", { method: "PUT", body: { chatImagesEnabled: on, chatImageMaxMb: Number(mb) } }), "Pengaturan gambar obrolan disimpan."); }}>
+        {f.error && <Notice tone="danger">{f.error}</Notice>}
+        {check("Izinkan mengirim gambar di Obrolan (japri, kanal, dan utas penugasan)", on, setOn, !canEdit || f.busy, "Hanya JPG, PNG, dan WebP; selalu diproses ulang server menjadi JPEG (data lokasi/EXIF dibuang, diperkecil). Maks. 4 gambar per pesan dan 60 gambar per pengguna per jam. Gambar dihapus permanen bersama isi pesannya sesuai masa simpan Obrolan (bawaan 6 bulan) dan ikut masuk cadangan basis data selama itu — ingatkan karyawan agar tidak mengirim gambar dokumen pribadi atau slip gaji.")}
+        <div className="max-w-xs"><TextField label="Batas ukuran per gambar (MB)" type="number" min={1} max={10} disabled={!canEdit || f.busy || !on} value={mb} onChange={(e) => setMb(e.target.value)} error={f.fe.chatImageMaxMb} hint="Ukuran berkas asli sebelum diproses. 1–10 MB." /></div>
+        {canEdit && <Button type="submit" variant="primary" loading={f.busy}>Simpan</Button>}
+      </form>
+    </Card>
+  );
+}
+
 export function DeliveriesCard({ stats }: { stats: import("@/server/services/delivery-admin").DeliveryStats }) {
   const f = useForm();
   const c = stats.counts;
@@ -316,7 +341,7 @@ export function DeliveriesCard({ stats }: { stats: import("@/server/services/del
   return (
     <Card>
       <CardHeader title="Pengiriman email & WhatsApp" description="Notifikasi dikirim lewat antrean (dicoba ulang otomatis). Konfigurasi SMTP/WhatsApp ada di environment server (lihat docs/DEPLOYMENT.md)."
-        actions={<div className="flex gap-2"><Badge tone={stats.email ? "green" : "gray"}>Email {stats.email ? "siap" : "belum dikonfigurasi"}</Badge><Badge tone={stats.whatsapp ? "green" : "gray"}>WhatsApp {stats.whatsapp ? "siap" : "belum dikonfigurasi"}</Badge></div>} />
+        actions={<div className="flex flex-wrap gap-2"><Badge tone={stats.email ? "green" : "gray"}>Email {stats.email ? "siap" : "belum dikonfigurasi"}</Badge><Badge tone={stats.whatsapp ? "green" : "gray"}>WhatsApp {stats.whatsapp ? "siap" : "belum dikonfigurasi"}</Badge></div>} />
       <div className="space-y-4 p-5 text-sm">
         {f.error && <Notice tone="danger">{f.error}</Notice>}
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">

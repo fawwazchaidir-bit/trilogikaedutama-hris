@@ -41,6 +41,9 @@ dialog { margin: auto; }
 :focus-visible { outline: 2px solid var(--color-brand-600); outline-offset: 2px; }
 
 @media print { .no-print { display: none !important; } }
+/* Tabel dengan batang geser horizontal tambahan yang menempel di tepi bawah layar (HScroll): sembunyikan batang bawaan agar tidak ada dua batang. Gulir sentuh/roda tetap berfungsi. */
+[data-hscroll="proxy"] { scrollbar-width: none; }
+[data-hscroll="proxy"]::-webkit-scrollbar { display: none; }
 
 /*
  * Item grid boleh menyusut: tanpa ini, tabel lebar (min-w-max) di dalam kartu pada grid satu-kolom
@@ -102,6 +105,7 @@ dialog { margin: auto; }
 .letter-paper .ProseMirror td, .letter-paper .ProseMirror th { border: .6pt solid #000; padding: 3pt; vertical-align: top; position: relative; }
 .letter-paper .ProseMirror th { background: #f0f0f0; font-weight: bold; }
 .letter-paper .ProseMirror td > p, .letter-paper .ProseMirror th > p { margin: 0; }
+.letter-paper .ProseMirror.col-resize-hover { cursor: col-resize; }
 .letter-paper .ProseMirror .selectedCell::after { content: ""; position: absolute; inset: 0; background: rgba(140, 29, 45, .15); pointer-events: none; }
 .letter-paper .ProseMirror [data-page-break] { border-top: 1.5px dashed #a8293a; margin: 10pt 0; text-align: center; height: 0; overflow: visible; }
 .letter-paper .ProseMirror [data-page-break]::after { content: "pemisah halaman"; position: relative; top: -.7em; background: #fff; padding: 0 6px; font: 9pt system-ui, sans-serif; color: #a8293a; }

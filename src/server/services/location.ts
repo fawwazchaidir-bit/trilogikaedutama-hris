@@ -11,7 +11,7 @@ import { writeAudit } from "../audit";
 import { dateToIso, isoToDate } from "../json";
 import { getSettings, geoPolicyOf } from "./settings";
 import { notifyUsers } from "./notifications";
-import { photoUrlsFor } from "./attendance-photo";
+import { photoInfoFor } from "./attendance-photo";
 import { distanceMeters, evaluateGeofence, isValidReading } from "@/lib/geo";
 import { assessRisk, blockedMessage, decide, RISK_FLAG_LABEL, type RiskFlag, type RiskReading } from "@/lib/location-risk";
 import { formatDateShort } from "@/lib/format";
@@ -44,8 +44,8 @@ export interface PendingCheck {
   riskScore: number;
   flags: RiskFlag[];
   details: Record<string, string | number | boolean | null>;
-  lat: number;
-  lng: number;
+  lat: number | null;
+  lng: number | null;
   accuracy: number | null;
   distance: number | null;
   ip: string | null;
@@ -148,6 +148,32 @@ export async function evaluatePunchLocation(args: {
   };
 }
 
+/**
+ * Mode "Tandai" untuk foto TANPA WAJAH: temuan digabung ke catatan lokasi yang sama (bila ada) atau dibuat sebagai catatan baru — sehingga memakai antrean Tinjauan,
+ * notifikasi, dan laporan yang sama. Berlaku juga bila absensi berbasis lokasi dimatikan (koordinat kosong). Tidak mengubah skor risiko lokasi.
+ */
+export function withNoFaceFlag(ev: LocationEvaluation, ctx: PunchContext): LocationEvaluation {
+  const c = ev.check;
+  if (c) return { ...ev, check: { ...c, decision: "FLAGGED", flags: c.flags.includes("NO_FACE") ? c.flags : [...c.flags, "NO_FACE"] } };
+  return {
+    ...ev,
+    check: {
+      decision: "FLAGGED", riskScore: 0, flags: ["NO_FACE"], details: {}, lat: ev.reading?.lat ?? null, lng: ev.reading?.lng ?? null, accuracy: ev.reading?.accuracy ?? null,
+      distance: ev.distance, ip: ctx.ip, deviceHash: deviceHashOf(ctx.deviceToken),
+    },
+  };
+}
+
+/** Penolakan karena foto tanpa wajah (mode "Tolak"): dicatat agar pola percobaan terlihat, tanpa antrean tinjauan (karyawan cukup mengambil ulang). */
+export async function recordFaceBlocked(args: { employeeId: string; kind: "CHECK_IN" | "CHECK_OUT"; workDate: string; ctx: PunchContext }): Promise<void> {
+  await prisma.locationCheck.create({
+    data: {
+      employeeId: args.employeeId, kind: args.kind, date: isoToDate(args.workDate), decision: "BLOCKED", riskScore: 0, flags: ["NO_FACE"], details: {},
+      ip: args.ctx.ip, deviceHash: deviceHashOf(args.ctx.deviceToken), reviewStatus: null,
+    },
+  });
+}
+
 /** Simpan hasil evaluasi bersama baris absensinya (satu transaksi). Yang ditandai membuat notifikasi untuk peninjau. */
 export async function persistLocationCheck(
   tx: Prisma.TransactionClient, ev: LocationEvaluation,
@@ -165,8 +191,8 @@ export async function persistLocationCheck(
   if (c.decision === "FLAGGED") {
     const reviewers = await tx.user.findMany({ where: { isActive: true, role: { in: ["HR_ADMIN", "SUPER_ADMIN"] } }, select: { id: true } });
     await notifyUsers(tx, reviewers.map((r) => r.id), {
-      type: "location.flagged", title: "Absensi lokasi perlu ditinjau",
-      body: `${at.employeeName} · ${at.kind === "CHECK_IN" ? "check-in" : "check-out"} ${formatDateShort(at.workDate)} · skor ${c.riskScore}`, href: "/lokasi",
+      type: "location.flagged", title: c.flags.includes("NO_FACE") && c.riskScore === 0 ? "Foto absensi tanpa wajah perlu ditinjau" : "Absensi lokasi perlu ditinjau",
+      body: `${at.employeeName} · ${at.kind === "CHECK_IN" ? "check-in" : "check-out"} ${formatDateShort(at.workDate)} · ${c.flags.includes("NO_FACE") ? "wajah tidak terdeteksi" : `skor ${c.riskScore}`}`, href: "/lokasi",
     });
   }
 }
@@ -188,6 +214,8 @@ export interface LocationCheckDto {
   mapUrl: string | null;
   /** Foto absensi bercap untuk punch ini (bila ada) — bukti utama saat meninjau. */
   photoUrl: string | null;
+  /** Catatan alasan dari karyawan bila wajah tidak terdeteksi pada foto (bila ada). */
+  employeeNote: string | null;
   reviewStatus: "OPEN" | "CLEARED" | "CONFIRMED" | null;
   reviewedBy: string | null;
   reviewedAt: string | null;
@@ -216,7 +244,7 @@ export async function listLocationChecks(actor: Actor, raw: unknown = {}): Promi
     prisma.locationCheck.count({ where }),
     prisma.locationCheck.findMany({ where, include, orderBy: { id: "desc" }, skip: (page - 1) * pageSize, take: pageSize }),
   ]);
-  const photos = await photoUrlsFor(rows.map((r) => ({ attendanceId: r.attendanceId, kind: r.kind })));
+  const photos = await photoInfoFor(rows.map((r) => ({ attendanceId: r.attendanceId, kind: r.kind })));
   const ids = [...new Set(rows.map((r) => r.reviewedById).filter((x): x is string => !!x))];
   const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
   const name = new Map(users.map((u) => [u.id, u.name]));
@@ -225,7 +253,8 @@ export async function listLocationChecks(actor: Actor, raw: unknown = {}): Promi
       id: r.id.toString(), employeeId: r.employeeId, employeeName: r.employee.fullName, employeeNo: r.employee.employeeNo, kind: r.kind, date: dateToIso(r.date),
       decision: r.decision, riskScore: r.riskScore, flags: r.flags.map((c) => ({ code: c as RiskFlag, label: RISK_FLAG_LABEL[c as RiskFlag] ?? c })), distance: r.distance, accuracy: r.accuracy,
       mapUrl: r.lat !== null && r.lng !== null ? `https://www.openstreetmap.org/?mlat=${r.lat}&mlon=${r.lng}#map=18/${r.lat}/${r.lng}` : null,
-      photoUrl: r.attendanceId ? photos.get(`${r.attendanceId}:${r.kind}`) ?? null : null,
+      photoUrl: r.attendanceId ? photos.get(`${r.attendanceId}:${r.kind}`)?.url ?? null : null,
+      employeeNote: r.attendanceId ? photos.get(`${r.attendanceId}:${r.kind}`)?.faceNote ?? null : null,
       reviewStatus: r.reviewStatus, reviewedBy: r.reviewedById ? name.get(r.reviewedById) ?? null : null, reviewedAt: r.reviewedAt?.toISOString() ?? null, reviewNote: r.reviewNote,
       createdAt: r.createdAt.toISOString(),
     })),

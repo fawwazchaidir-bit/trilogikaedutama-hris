@@ -68,7 +68,7 @@ export function EmployeeImport() {
             <div className="flex flex-wrap gap-2 text-sm">{(Object.keys(ACTION) as (keyof typeof ACTION)[]).map((k) => <Badge key={k} tone={ACTION[k][0]}>{ACTION[k][1]}: {preview.counts[k]}</Badge>)}</div>
             {preview.newDivisions.length > 0 && <Notice tone="info">Divisi baru yang akan dibuat: {preview.newDivisions.join(", ")}.</Notice>}
             {preview.unknownColumns.length > 0 && <Notice tone="warn">Kolom tidak dikenali dan diabaikan: {preview.unknownColumns.join(", ")}.</Notice>}
-            <TableWrap className="max-h-96 overflow-y-auto"><Table>
+            <TableWrap className="max-h-96 overflow-y-auto" bar={false}><Table>
               <thead><tr><Th>Baris</Th><Th>No. Induk</Th><Th>Nama</Th><Th>Hasil</Th><Th>Keterangan</Th></tr></thead>
               <tbody>{preview.rows.map((r) => (
                 <tr key={r.line}><Td>{r.line}</Td><Td mono>{r.employeeNo || "—"}</Td><Td>{r.fullName || "—"}</Td><Td><Badge tone={ACTION[r.action][0]}>{ACTION[r.action][1]}</Badge></Td>

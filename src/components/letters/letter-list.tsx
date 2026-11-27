@@ -28,7 +28,7 @@ export function LetterTable({ items, showCreator }: { items: LetterDto[]; showCr
             <tr key={l.id} className="hover:bg-canvas">
               <Td mono>{l.number ?? "—"}</Td>
               <Td><Link href={`/persuratan/${l.id}`} className="font-medium text-brand-700 hover:underline">{l.typeName}</Link><span className="block text-xs text-muted">{LETTER_SERIES_LABEL[l.series]}</span></Td>
-              <Td>{l.subject || <span className="text-muted">—</span>}</Td>
+              <Td>{l.subject ? <div className="min-w-48 max-w-md">{l.subject}</div> : <span className="text-muted">—</span>}</Td>
               {showCreator && <Td>{l.creatorName}</Td>}
               <Td>{l.signerName ?? <span className="text-muted">Belum dipilih</span>}</Td>
               <Td><Badge tone={TONE[l.status]}>{l.statusLabel}</Badge></Td>

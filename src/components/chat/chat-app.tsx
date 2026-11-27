@@ -1,7 +1,7 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { Hash, Link2, Lock, MessageSquarePlus, Plus, Search, Settings2, UserRound } from "lucide-react";
+import { Archive, ChevronDown, Hash, Link2, Lock, MessageSquarePlus, Plus, Search, Settings2, UserRound } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -11,11 +11,14 @@ import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api-client";
 import { cn } from "@/lib/cn";
 import type { ChatDirectoryEntry, ChatRoomDto } from "@/lib/chat/types";
+import { isSectionOpen, sectionUnread, visibleRooms } from "@/lib/chat/section-collapse";
 import { ChatThread } from "./chat-thread";
 import { ChannelMembersDialog, ManageChannelsDialog, NewChannelDialog } from "./channel-dialogs";
+import { ManageSubjectsDialog } from "./subject-dialogs";
 import { useChat } from "./chat-provider";
+import { useCollapsedSections } from "./use-collapsed-sections";
 
-interface Me { userId: string; name: string; photoUrl?: string | null; canModerate: boolean; canAudit: boolean; /** Manajer, Admin/HR, atau Direktur: boleh membuat dan mengelola kanal. */ canCreateChannel: boolean }
+interface Me { userId: string; name: string; photoUrl?: string | null; canModerate: boolean; canAudit: boolean; /** Manajer, Admin/HR, atau Direktur: boleh membuat dan mengelola kanal. */ canCreateChannel: boolean; /** Pengiriman gambar (pengaturan global Direktur). */ images?: { enabled: boolean; maxMb: number } }
 
 const SECTIONS: { kind: ChatRoomDto["kind"]; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { kind: "CHANNEL", label: "Kanal", icon: Hash }, { kind: "SUBJECT", label: "Penugasan", icon: Link2 }, { kind: "DIRECT", label: "Japri", icon: UserRound },
@@ -28,9 +31,12 @@ export function ChatApp({ me, initialRoomId }: { me: Me; initialRoomId: string |
   const toast = useToast();
   const { rooms, ready, connected, refresh } = useChat();
   const [q, setQ] = useState("");
+  const { collapsed, toggle } = useCollapsedSections();
+  const searching = q.trim().length > 0;
   const [newDirect, setNewDirect] = useState(false);
   const [newChannel, setNewChannel] = useState(false);
   const [manage, setManage] = useState(false);
+  const [manageSubjects, setManageSubjects] = useState(false);
   const [membersOf, setMembersOf] = useState<string | null>(null);
   const [extra, setExtra] = useState<ChatRoomDto | null>(null); // ruang yang dibuka lewat tautan tetapi belum ada di daftar (mis. pemeriksaan Direktur)
   const selectedId = sp.get("room") ?? initialRoomId;
@@ -61,6 +67,7 @@ export function ChatApp({ me, initialRoomId }: { me: Me; initialRoomId: string |
             <div className="flex flex-wrap gap-2">
               {me.canCreateChannel && <Button size="sm" onClick={() => setNewChannel(true)} data-testid="channel-new"><Plus className="size-4" />Kanal baru</Button>}
               {me.canCreateChannel && <Button size="sm" onClick={() => setManage(true)} data-testid="channel-manage"><Settings2 className="size-4" />Kelola kanal</Button>}
+              {me.canAudit && <Button size="sm" onClick={() => setManageSubjects(true)} data-testid="subjects-manage"><Archive className="size-3.5" />Kelola penugasan</Button>}
               {me.canAudit && <a href="/obrolan/pemeriksaan" className="inline-flex h-8 items-center gap-1.5 rounded-md border border-brand-200 bg-white px-3 text-sm font-medium text-brand-700 hover:bg-brand-50">Pemeriksaan japri</a>}
             </div>
           )}
@@ -70,11 +77,28 @@ export function ChatApp({ me, initialRoomId }: { me: Me; initialRoomId: string |
           {!ready ? <p className="p-4 text-sm text-muted">Memuat ruang…</p> : SECTIONS.map(({ kind, label, icon: Icon }) => {
             const items = filtered.filter((r) => r.kind === kind);
             if (!items.length && kind !== "DIRECT") return null;
+            // Kelompok dapat diringkas; saat mencari semuanya terbuka. Yang diringkas tetap menampilkan ruang yang sedang dibuka dan total belum dibaca.
+            const isOpen = isSectionOpen(kind, collapsed, searching);
+            const shown = visibleRooms(items, isOpen, selectedId);
+            const sum = sectionUnread(items);
+            const listId = `obrolan-section-${kind.toLowerCase()}`;
             return (
               <div key={kind} className="py-1">
-                <h3 className="px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted">{label}</h3>
-                {items.length === 0 && <p className="px-4 pb-2 text-sm text-muted">Belum ada japri. Mulai dengan tombol “Japri”.</p>}
-                <ul>{items.map((r) => (
+                <h3>
+                  <button type="button" onClick={() => toggle(kind)} disabled={searching} aria-expanded={isOpen} aria-controls={listId} data-testid={`section-toggle-${kind}`}
+                    title={searching ? "Pencarian aktif: semua kelompok ditampilkan" : isOpen ? `Ringkas ${label}` : `Buka ${label}`}
+                    className="flex w-full items-center gap-1.5 px-4 py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-muted hover:bg-canvas enabled:cursor-pointer disabled:cursor-default">
+                    <ChevronDown className={cn("size-3.5 shrink-0 transition-transform", !isOpen && "-rotate-90")} aria-hidden />
+                    <span>{label}</span>
+                    <span className="font-normal normal-case tracking-normal" aria-label={`${items.length} ruang`}>({items.length})</span>
+                    {!isOpen && sum.unread > 0 && (
+                      <span className={cn("ml-auto rounded-full px-1.5 text-[11px] font-semibold normal-case tracking-normal text-white", sum.mention ? "bg-amber-600" : "bg-brand-600")}
+                        aria-label={`${sum.unread} belum dibaca${sum.mention ? ", ada sebutan" : ""}`} data-testid={`section-unread-${kind}`}>{sum.unread}</span>
+                    )}
+                  </button>
+                </h3>
+                {isOpen && items.length === 0 && <p className="px-4 pb-2 text-sm text-muted">Belum ada japri. Mulai dengan tombol “Japri”.</p>}
+                <ul id={listId}>{shown.map((r) => (
                   <li key={r.id}>
                     <button type="button" onClick={() => open(r.id)} aria-current={r.id === selectedId ? "true" : undefined}
                       className={cn("flex w-full items-start gap-2.5 px-4 py-2.5 text-left hover:bg-canvas", r.id === selectedId && "bg-brand-50")}>
@@ -101,6 +125,7 @@ export function ChatApp({ me, initialRoomId }: { me: Me; initialRoomId: string |
       <NewDirectDialog open={newDirect} onClose={() => setNewDirect(false)} onPicked={async (id) => { setNewDirect(false); await refresh(); open(id); }} />
       <NewChannelDialog open={newChannel} onClose={() => setNewChannel(false)} onCreated={async (id) => { setNewChannel(false); await refresh(); open(id); }} />
       <ManageChannelsDialog open={manage} onClose={() => setManage(false)} onChanged={() => void refresh()} onMembers={(id) => setMembersOf(id)} />
+      <ManageSubjectsDialog open={manageSubjects} onClose={() => setManageSubjects(false)} onChanged={() => void refresh()} />
       <ChannelMembersDialog channelId={membersOf} onClose={() => setMembersOf(null)} onChanged={() => void refresh()} />
     </div>
   );

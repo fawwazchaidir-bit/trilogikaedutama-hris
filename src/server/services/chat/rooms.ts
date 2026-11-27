@@ -81,8 +81,8 @@ export async function listRooms(actor: Actor): Promise<ChatRoomDto[]> {
   const titles = await subjectTitles(prisma, ms.filter((m) => m.room.kind === "SUBJECT").map((m) => m.room));
 
   // Pesan terakhir tiap ruang + sebutan yang belum dibaca (dua kueri untuk semua ruang).
-  const last = await prisma.$queryRaw<{ roomId: string; senderId: string; body: string | null; deletedAt: Date | null; purgedAt: Date | null }[]>`
-    SELECT DISTINCT ON ("roomId") "roomId", "senderId", "body", "deletedAt", "purgedAt" FROM chat_messages
+  const last = await prisma.$queryRaw<{ roomId: string; senderId: string; body: string | null; deletedAt: Date | null; purgedAt: Date | null; images: bigint }[]>`
+    SELECT DISTINCT ON ("roomId") "roomId", "senderId", "body", "deletedAt", "purgedAt", (SELECT count(*) FROM chat_attachments a WHERE a."messageId" = chat_messages.id) AS images FROM chat_messages
     WHERE "roomId" IN (${Prisma.join(roomIds.map((id) => Prisma.sql`${id}::uuid`))}) ORDER BY "roomId", "seq" DESC`;
   const mentions = await prisma.$queryRaw<{ roomId: string; n: bigint }[]>`
     SELECT mn."roomId", count(*) AS n FROM chat_mentions mn JOIN chat_members m ON m."roomId" = mn."roomId" AND m."userId" = mn."userId"
@@ -101,7 +101,7 @@ export async function listRooms(actor: Actor): Promise<ChatRoomDto[]> {
   for (const m of ms) {
     const r = m.room;
     const lm = lastBy.get(r.id);
-    const preview = lm ? { senderName: lm.senderId === actor.userId ? "Anda" : senders.get(lm.senderId)?.name ?? "—", text: lm.deletedAt ? "Pesan dihapus" : lm.body ? snippet(lm.body, 70) : "Pesan telah dibersihkan" } : null;
+    const preview = lm ? { senderName: lm.senderId === actor.userId ? "Anda" : senders.get(lm.senderId)?.name ?? "—", text: lm.deletedAt ? "Pesan dihapus" : lm.body ? snippet(lm.body, 70) : lm.purgedAt ? "Pesan telah dibersihkan" : Number(lm.images) > 0 ? "📷 Foto" : "Pesan telah dibersihkan" } : null;
     let title = r.name ?? "Obrolan"; let subtitle: string | null = null; let subject: ChatRoomDto["subject"] = null;
     if (r.kind === "DIRECT") { const o = people.get(otherByRoom.get(r.id) ?? ""); title = o?.name ?? "Pengguna"; subtitle = o && !o.isActive ? "Akun nonaktif" : null; }
     if (r.kind === "SUBJECT") { const t = titles.get(r.id); title = t?.title ?? "Utas penugasan"; subtitle = t?.subtitle ?? null; subject = r.subjectType && r.subjectId ? { type: r.subjectType, id: r.subjectId, href: t?.href ?? null } : null; }
@@ -207,6 +207,7 @@ export async function getOrCreateSubjectRoom(actor: Actor, raw: unknown): Promis
     await lockRoom(tx, `chat:subject:${input.type}:${input.id}`);
     const where = { subjectType_subjectId: { subjectType: input.type, subjectId: input.id } };
     let room = await tx.chatRoom.findUnique({ where });
+    if (room?.archivedAt) throw Errors.conflict("Utas penugasan ini diarsipkan oleh Direktur. Minta Direktur memulihkannya bila diskusi perlu dilanjutkan.");
     let created = false;
     if (!room) { room = await tx.chatRoom.create({ data: { kind: "SUBJECT", subjectType: input.type, subjectId: input.id, createdById: actor.userId } }); created = true; }
     const users = [...new Set([actor.userId, ...(await subjectParticipants(tx, input.type, input.id))])];

@@ -19,7 +19,7 @@ export default async function LocationReviewPage({ searchParams }: { searchParam
   const res = await listLocationChecks(user, { ...filters, page: sp.page });
   return (
     <div className="space-y-4">
-      <PageHeader title="Tinjauan Lokasi" description="Absensi berbasis lokasi yang ditandai atau ditolak karena sinyal risiko (mis. aplikasi lokasi palsu). Skor adalah indikator — bukan bukti kecurangan." />
+      <PageHeader title="Tinjauan Lokasi" description="Absensi yang ditandai atau ditolak: sinyal risiko lokasi (mis. aplikasi lokasi palsu) dan foto absensi tanpa wajah (beserta catatan alasan karyawan). Skor adalah indikator — bukan bukti kecurangan." />
       <Notice tone="info">Aplikasi web tidak dapat memastikan koordinat benar-benar dari GPS. Sinyal yang dinilai: kesegaran pembacaan, akurasi/presisi tidak wajar, titik persis di pusat kantor, koordinat identik dengan pembacaan sebelumnya atau karyawan lain, perpindahan mustahil, perangkat baru/dipakai bergantian, dan jaringan kantor.</Notice>
       <FilterBar action="/lokasi" resetHref="/lokasi">
         <FilterField label="Status tinjauan"><select name="status" defaultValue={sp.status ?? "OPEN"} className={filterInput}><option value="OPEN">Perlu ditinjau</option><option value="CLEARED">Dinyatakan wajar</option><option value="CONFIRMED">Indikasi manipulasi</option><option value="ALL">Semua yang pernah ditinjau</option></select></FilterField>
