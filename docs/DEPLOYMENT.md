@@ -110,6 +110,23 @@ CONFIRM_RESTORE=yes TARGET_URL=… npm run db:restore -- backups/hris_….dump
 - Pemulihan ke versi aplikasi yang lebih lama tidak didukung: jalankan versi aplikasi yang sama atau lebih baru, lalu `npm run db:migrate`.
 - Latihan pemulihan diverifikasi di lingkungan pengembangan: dump 22 tabel (versi Tahap 1; Tahap 2 menambah tabel: pengajuan lembur, catatan lokasi, antrean pengiriman, pemulihan 2FA, tantangan login, token reset) → pulih ke DB kosong → `db:verify` lulus → penimpaan tanpa konfirmasi ditolak.
 
+### Salinan backup di luar server (cron di host)
+
+`npm run db:backup` hanya membuat arsip **di server itu sendiri** — bila disk/server hilang, arsipnya ikut hilang. `scripts/backup-offsite.sh` (`npm run db:backup:offsite`) menyalin arsip **terbaru** ke penyimpanan di luar server, dijalankan **cron di host** (bukan di dalam kontainer; hanya butuh `bash` dan `sha256sum`, plus `rclone`/`rsync` bila dipakai). Semua berkas unggahan (foto, dokumen, gambar obrolan) tersimpan di basis data, jadi satu arsip sudah mencakup semuanya.
+
+```bash
+# host: backup 01.30 (di kontainer tools / npm), salin ke luar 02.00 — keduanya dipantau lewat log
+30 1 * * *  cd /opt/trilogika-hris && BACKUP_PASSPHRASE_FILE=/etc/trilogika/backup.pass npm run -s db:backup >> /var/log/trilogika-hris-backup.log 2>&1
+ 0 2 * * *  cd /opt/trilogika-hris && OFFSITE_TOOL=rclone OFFSITE_DEST=remote:trilogika-backup BACKUP_DIR=/var/backups/trilogika-hris npm run -s db:backup:offsite >> /var/log/trilogika-hris-offsite.log 2>&1
+```
+
+- **Tujuan** (`OFFSITE_TOOL` wajib, tidak ditebak): `rclone` (object storage S3/B2/Drive/SFTP — `rclone config` sekali di host), `rsync` (server lain lewat SSH, kunci tanpa kata sandi), atau `copy` (folder NAS/disk eksternal yang di-mount).
+- **Aturan keras** (kode keluar ≠ 0 = salinan luar TIDAK aman → pantau log/cron): arsip terbaru harus **ada, segar** (`OFFSITE_MAX_AGE_HOURS`, bawaan 36 jam — backup harian yang berhenti terdeteksi, bukan menyalin arsip basi), dan **lolos checksum**; arsip **tidak terenkripsi tidak dikirim keluar** kecuali `OFFSITE_ALLOW_PLAINTEXT=yes` (arsip berisi data pribadi dan gaji — gunakan `BACKUP_PASSPHRASE_FILE`); sesudah disalin, **salinan luar diverifikasi** (rclone `check`, rsync `--checksum`, atau sha256 untuk `copy`).
+- **Retensi di tujuan** `OFFSITE_KEEP_DAYS` (bawaan 90 hari; `0` = jangan hapus; tidak berlaku untuk `rsync`, atur di server tujuan). `OFFSITE_DRY_RUN=yes` hanya memeriksa dan menampilkan rencana.
+- **Frasa sandi dan `DATA_ENCRYPTION_KEY` jangan disalin ke tempat yang sama dengan arsip.** Frasa sandi dipegang Direktur (bagian berikut); tanpa frasa itu arsip luar tidak dapat dipulihkan.
+- **Latih pemulihan dari salinan luar** (bukan dari server) sedikitnya tiap kuartal: unduh arsip + `.sha256`, jalankan `db:restore` ke database kosong lalu `db:verify` (langkah di atas). Salinan yang belum pernah dipulihkan belum terbukti.
+- Diuji otomatis (`tests/unit/backup-offsite.test.ts`): mode `copy` dengan folder sungguhan, dan `rclone`/`rsync` dengan pengganti di PATH; tujuh aturan di atas masing-masing punya mutasi yang tertangkap. Penyedia penyimpanan sungguhan (rclone ke bucket Bapak) **belum** dicoba — jalankan `OFFSITE_DRY_RUN=yes` lalu satu kali nyata saat deploy dan cek berkas di tujuan.
+
 ### Pemegang frasa sandi cadangan: Direktur
 
 Keputusan (15 November 2026): **Direktur (Super Admin) adalah pemegang frasa sandi cadangan.** Aplikasi belum dideploy, jadi ini disiapkan sekarang agar saat deploy tidak ada yang menyimpan frasa di tempat yang salah.
@@ -129,7 +146,7 @@ Keputusan (15 November 2026): **Direktur (Super Admin) adalah pemegang frasa san
 ## Menerapkan pembaruan yang berisi migrasi & memeriksa data lama
 
 Urutan untuk basis data yang **sudah berisi transaksi nyata** (cadangkan lebih dulu):
-1. `npm run db:backup` → salin arsip ke luar server.
+1. `npm run db:backup` → `npm run db:backup:offsite` (salin arsip ke luar server).
 2. `git pull` → `npm ci` → `npm run db:migrate` (maju-saja). Migrasi terbaru yang relevan: `20261110170000` & `20261113120000` (pengaman uang harian), `20261114130000` (garis kop, aditif, bawaan *ada*), `20261114140000` (**menyalakan kewajiban 2FA untuk Direktur & HR** pada instalasi yang sudah ada — pastikan setiap Super Admin/HR siap mengaktifkan 2FA saat masuk berikutnya).
 3. **Audit uang harian (baca-saja):** `DATABASE_URL=… npm run audit:allowance` — tindak lanjuti temuan sebelum penyelesaian akhir berikutnya disetujui/dibayar (lihat [PENYELESAIAN-AKHIR.md](PENYELESAIAN-AKHIR.md)). Baris lama yang tidak dapat dikenali otomatis muncul sebagai `UNLINKED`/`UNLINKED_MATCH` dan perlu pemeriksaan manual; skrip **tidak mengubah apa pun**.
 4. `npm run db:verify`, `npm run check:config`, lalu `npm run build` dan restart.
