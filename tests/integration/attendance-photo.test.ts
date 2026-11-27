@@ -40,7 +40,7 @@ describe("kebijakan foto absensi", () => {
   it("tersimpan, tampil di pengaturan & status hari ini; mode tak dikenal ditolak; tercatat di audit", async () => {
     const dto = (await getSettingsDto(fx.superAdmin)).attendance;
     expect([dto.photoMode, dto.photoRequireLocation]).toEqual(["REQUIRED", true]);
-    expect((await getTodayState(fx.emp1, at("07:00"))).photo).toEqual({ mode: "REQUIRED", requireLocation: true });
+    expect((await getTodayState(fx.emp1, at("07:00"))).photo).toEqual({ mode: "REQUIRED", requireLocation: true, face: "OFF" });   // wajah: bawaan basis data uji = Mati
     expect((await fail(updateAttendancePolicy(fx.superAdmin, policy({ attendancePhotoMode: "SELALU" }))))?.code).toBe("VALIDATION");
     expect(await prisma.auditLog.count({ where: { action: "settings.attendance_policy_update" } })).toBe(1); // yang ditolak tidak tercatat
     await updateAttendancePolicy(fx.superAdmin, policy({ attendancePhotoMode: "OPTIONAL" }));

@@ -11,8 +11,8 @@ import { writeAudit } from "../audit";
 import { dateToIso, isoToDate } from "../json";
 import { computeEmployeePeriod, employeeLite, loadRangeContext } from "./context";
 import { geoPolicyOf, getSettings } from "./settings";
-import { evaluatePunchLocation, locationSchema, persistLocationCheck, type PunchContext } from "./location";
-import { persistPunchPhoto, photoPolicyOf, preparePunchPhoto, type PhotoPolicy } from "./attendance-photo";
+import { evaluatePunchLocation, locationSchema, persistLocationCheck, recordFaceBlocked, withNoFaceFlag, type LocationEvaluation, type PunchContext } from "./location";
+import { checkPhotoFace, persistPunchPhoto, photoPolicyOf, preparePunchPhoto, type PhotoPolicy, type PreparedPhoto } from "./attendance-photo";
 import { isOvernight, OVERNIGHT_CHECKOUT_GRACE_MINUTES, resolveSchedule, shiftWindow, type DayResult, type ScheduleLite } from "@/lib/attendance";
 import { formatClock } from "@/lib/format";
 import { hhmm, isoDate, optionalText, requiredText, uuid } from "@/lib/validation/common";
@@ -21,7 +21,31 @@ import { addDays, monthRange, todayIso, zonedInstant } from "@/lib/time";
 export const punchSchema = z.object({
   note: optionalText(200, "Catatan"),
   location: locationSchema,
+  /** Catatan alasan bila wajah tidak terdeteksi pada foto (mis. dinas luar); diabaikan bila wajah terdeteksi. */
+  faceNote: optionalText(200, "Catatan foto"),
 });
+
+/** Pemeriksaan wajah sebelum mengirim absen (saran di layar; tidak mengikat). Hanya karyawan yang punya data karyawan. */
+export async function checkAttendancePhoto(actor: Actor, raw: Uint8Array | null | undefined): Promise<{ status: "FACE" | "NO_FACE" | "UNCHECKED"; mode: "OFF" | "FLAG" | "BLOCK" }> {
+  requireSelf(actor);
+  return checkPhotoFace(photoPolicyOf(await getSettings()), raw, actor.userId);
+}
+
+/**
+ * Terapkan kebijakan WAJAH pada foto yang sudah diperiksa: BLOCK → tolak (dicatat tanpa antrean tinjauan); FLAG → temuan digabung ke catatan lokasi (antrean Tinjauan).
+ * Foto tanpa pemeriksaan (UNCHECKED: pendeteksi tidak tersedia / mode mati) tidak pernah ditandai atau ditolak.
+ */
+async function applyFacePolicy(args: {
+  policy: PhotoPolicy; photo: PreparedPhoto | null; geo: LocationEvaluation; employeeId: string; kind: "CHECK_IN" | "CHECK_OUT"; workDate: string; ctx: PunchContext;
+}): Promise<LocationEvaluation> {
+  const { policy, photo, geo } = args;
+  if (!photo || policy.face === "OFF" || photo.face.status !== "NO_FACE") return geo;
+  if (policy.face === "BLOCK") {
+    await recordFaceBlocked({ employeeId: args.employeeId, kind: args.kind, workDate: args.workDate, ctx: args.ctx });
+    throw Errors.validation("Wajah tidak terdeteksi pada foto. Ambil ulang foto menghadap kamera dengan cahaya cukup, lalu coba lagi.", { photo: "Wajah tidak terdeteksi" });
+  }
+  return withNoFaceFlag(geo, args.ctx);
+}
 
 export interface TodayState {
   /** Waktu server (ISO) saat state dibuat — dasar jam yang ditampilkan di layar. */
@@ -134,8 +158,10 @@ export async function checkIn(actor: Actor, raw: unknown, now: Date = new Date()
   if (fullDayLeave(day)) {
     throw Errors.validation(`Anda memiliki ${day.status.toLowerCase()} yang disetujui hari ini, sehingga tidak dapat check-in. Hubungi HR bila ingin membatalkannya.`);
   }
-  const geo = await evaluatePunchLocation({ employeeId, employeeName: emp.fullName, kind: "CHECK_IN", workDate: today, now, location: input.location, ctx });
-  const photo = await preparePunchPhoto({ policy: photoPolicyOf(await getSettings()), raw: ctx.photo, kind: "CHECK_IN", at: now, location: input.location, employee: { fullName: emp.fullName, employeeNo: emp.employeeNo } });
+  const policy = photoPolicyOf(await getSettings());
+  const geoEval = await evaluatePunchLocation({ employeeId, employeeName: emp.fullName, kind: "CHECK_IN", workDate: today, now, location: input.location, ctx });
+  const photo = await preparePunchPhoto({ policy, raw: ctx.photo, kind: "CHECK_IN", at: now, location: input.location, employee: { fullName: emp.fullName, employeeNo: emp.employeeNo }, faceNote: input.faceNote });
+  const geo = await applyFacePolicy({ policy, photo, geo: geoEval, employeeId, kind: "CHECK_IN", workDate: today, ctx });
   try {
     await transaction(async (tx) => {
       const a = await tx.attendance.create({
@@ -148,7 +174,7 @@ export async function checkIn(actor: Actor, raw: unknown, now: Date = new Date()
       if (photo) await persistPunchPhoto(tx, actor, photo, { attendanceId: a.id, employeeId });
       await writeAudit(tx, actor, {
         action: "attendance.check_in", entityType: "Attendance", entityId: a.id,
-        summary: `Check-in ${formatClock(now, env().APP_TIMEZONE)}${geo.distance !== null ? ` (${geo.distance} m dari titik lokasi)` : ""}${geo.check?.decision === "FLAGGED" ? ` — lokasi ditandai (skor ${geo.check.riskScore})` : ""}${photo ? " — dengan foto" : ""}`,
+        summary: `Check-in ${formatClock(now, env().APP_TIMEZONE)}${geo.distance !== null ? ` (${geo.distance} m dari titik lokasi)` : ""}${geo.check?.decision === "FLAGGED" && geo.check.riskScore > 0 ? ` — lokasi ditandai (skor ${geo.check.riskScore})` : ""}${photo ? ` — dengan foto${photo.face.status === "NO_FACE" ? " (wajah tidak terdeteksi, ditandai)" : ""}` : ""}`,
       });
     });
   } catch (e) {
@@ -169,10 +195,12 @@ export async function checkOut(actor: Actor, raw: unknown, now: Date = new Date(
   if (!emp.isActive) throw Errors.forbidden("Data karyawan Anda nonaktif.");
   if (!att) throw Errors.validation("Anda belum check-in hari ini.");
   if (att.checkOutAt) throw Errors.conflict(`Anda sudah check-out hari ini pukul ${formatClock(att.checkOutAt, env().APP_TIMEZONE)}.`);
-  const geo = await evaluatePunchLocation({ employeeId, employeeName: emp.fullName, kind: "CHECK_OUT", workDate, now, location: input.location, ctx });
+  const policy = photoPolicyOf(await getSettings());
+  const geoEval = await evaluatePunchLocation({ employeeId, employeeName: emp.fullName, kind: "CHECK_OUT", workDate, now, location: input.location, ctx });
   // Jaga agar check-out selalu setelah check-in (CHECK constraint) walau jam server bergeser.
   const outAt = now.getTime() > att.checkInAt.getTime() ? now : new Date(att.checkInAt.getTime() + 1000);
-  const photo = await preparePunchPhoto({ policy: photoPolicyOf(await getSettings()), raw: ctx.photo, kind: "CHECK_OUT", at: outAt, location: input.location, employee: { fullName: emp.fullName, employeeNo: emp.employeeNo } });
+  const photo = await preparePunchPhoto({ policy, raw: ctx.photo, kind: "CHECK_OUT", at: outAt, location: input.location, employee: { fullName: emp.fullName, employeeNo: emp.employeeNo }, faceNote: input.faceNote });
+  const geo = await applyFacePolicy({ policy, photo, geo: geoEval, employeeId, kind: "CHECK_OUT", workDate, ctx });
   await transaction(async (tx) => {
     const r = await tx.attendance.updateMany({
       where: { id: att.id, checkOutAt: null },
@@ -186,7 +214,7 @@ export async function checkOut(actor: Actor, raw: unknown, now: Date = new Date(
     if (photo) await persistPunchPhoto(tx, actor, photo, { attendanceId: att.id, employeeId });
     await writeAudit(tx, actor, {
       action: "attendance.check_out", entityType: "Attendance", entityId: att.id,
-      summary: `Check-out ${formatClock(outAt, env().APP_TIMEZONE)}${geo.distance !== null ? ` (${geo.distance} m dari titik lokasi)` : ""}${geo.check?.decision === "FLAGGED" ? ` — lokasi ditandai (skor ${geo.check.riskScore})` : ""}${photo ? " — dengan foto" : ""}`,
+      summary: `Check-out ${formatClock(outAt, env().APP_TIMEZONE)}${geo.distance !== null ? ` (${geo.distance} m dari titik lokasi)` : ""}${geo.check?.decision === "FLAGGED" && geo.check.riskScore > 0 ? ` — lokasi ditandai (skor ${geo.check.riskScore})` : ""}${photo ? ` — dengan foto${photo.face.status === "NO_FACE" ? " (wajah tidak terdeteksi, ditandai)" : ""}` : ""}`,
     });
   });
   // Shift malam: check-out dini hari menutup shift kemarin — kembalikan state shift itu (bukan hari baru yang kosong).

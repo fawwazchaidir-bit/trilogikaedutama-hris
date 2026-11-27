@@ -52,6 +52,7 @@ export default async function RecapDetailPage({ params, searchParams }: { params
                     {p.url
                       ? <a href={p.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-brand-700 hover:underline"><Camera className="size-3" />{p.kind === "CHECK_IN" ? "Masuk" : "Pulang"}</a>
                       : <span className="inline-flex items-center gap-1 text-muted" title={`Foto dihapus otomatis (retensi) · ${p.stamp.split("\n").join(" · ")}`}><Camera className="size-3" />{p.kind === "CHECK_IN" ? "Masuk" : "Pulang"} · foto dihapus</span>}
+                    {p.faceStatus === "NO_FACE" && <span className="rounded bg-amber-100 px-1 text-[10px] font-medium text-amber-800" title={p.faceNote ? `Catatan karyawan: ${p.faceNote}` : "Wajah tidak terdeteksi pada foto"}>tanpa wajah</span>}
                     {p.mapUrl && <a href={p.mapUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-muted hover:underline" aria-label={`Lokasi foto ${p.kind === "CHECK_IN" ? "masuk" : "pulang"}`}><MapPin className="size-3" />peta</a>}
                   </span>
                 ))}</span>

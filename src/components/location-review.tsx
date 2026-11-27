@@ -39,7 +39,7 @@ export function LocationReviewTable({ items, canReview, lockedEmployeeIds = [] }
 
   return (
     <>
-      {items.length === 0 ? <EmptyState title="Tidak ada catatan" description="Belum ada absensi lokasi yang ditandai pada filter ini." /> : (
+      {items.length === 0 ? <EmptyState title="Tidak ada catatan" description="Belum ada absensi (lokasi atau foto tanpa wajah) yang ditandai pada filter ini." /> : (
         <TableWrap><Table>
           <thead><tr><Th>Karyawan</Th><Th>Absen</Th><Th align="right">Skor</Th><Th>Sinyal</Th><Th>Keputusan</Th><Th>Tinjauan</Th>{canReview && <Th align="right">Aksi</Th>}</tr></thead>
           <tbody>{items.map((c) => (
@@ -48,6 +48,7 @@ export function LocationReviewTable({ items, canReview, lockedEmployeeIds = [] }
               <Td className="whitespace-nowrap">{c.kind === "CHECK_IN" ? "Check-in" : "Check-out"} · {formatDateShort(c.date)}<span className="block text-xs text-muted">{formatDateTime(c.createdAt)}{c.distance !== null ? ` · ${c.distance} m dari titik` : ""}{c.accuracy !== null ? ` · ±${Math.round(c.accuracy)} m` : ""}</span></Td>
               <Td align="right" className={c.riskScore >= 70 ? "font-semibold text-brand-700" : c.riskScore >= 50 ? "font-semibold text-amber-700" : ""}>{c.riskScore}</Td>
               <Td className="min-w-64"><ul className="list-disc space-y-0.5 pl-4 text-xs">{c.flags.map((f) => <li key={f.code}>{f.label}</li>)}</ul>
+                {c.employeeNote && <p className="mt-1 text-xs" data-testid="employee-note"><b className="font-medium">Catatan karyawan:</b> {c.employeeNote}</p>}
                 <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
                   {c.mapUrl && <a href={c.mapUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-brand-700 hover:underline"><ExternalLink className="size-3" />Lihat titik di peta</a>}
                   {c.photoUrl && <a href={c.photoUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-brand-700 hover:underline"><Camera className="size-3" />Lihat foto absensi</a>}

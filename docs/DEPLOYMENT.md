@@ -110,6 +110,10 @@ CONFIRM_RESTORE=yes TARGET_URL=… npm run db:restore -- backups/hris_….dump
 - Pemulihan ke versi aplikasi yang lebih lama tidak didukung: jalankan versi aplikasi yang sama atau lebih baru, lalu `npm run db:migrate`.
 - Latihan pemulihan diverifikasi di lingkungan pengembangan: dump 22 tabel (versi Tahap 1; Tahap 2 menambah tabel: pengajuan lembur, catatan lokasi, antrean pengiriman, pemulihan 2FA, tantangan login, token reset) → pulih ke DB kosong → `db:verify` lulus → penimpaan tanpa konfirmasi ditolak.
 
+### Pemeriksaan wajah foto absensi (dependensi & memori)
+
+Fitur ini memakai **`@techstark/opencv-js`** (WebAssembly, Apache-2.0, ±14 MB di `node_modules`) dan model YuNet `public/models/face_detection_yunet_2023mar.onnx` (230 KB, MIT; SHA-256 dan lisensi di `public/models/LICENSE-yunet.txt`). **Tanpa biner native dan tanpa jaringan keluar** saat berjalan. Dimuat malas pada foto pertama yang diperiksa (≈0,3 dtk) lalu dipakai ulang: **tambahkan sekitar 100–300 MB memori** pada server; pemeriksaan diserialkan (satu per satu, ±0,1–0,25 dtk per foto). Di server sangat kecil, biarkan mode **Mati**. Build Docker/standalone memuatnya lewat `outputFileTracingIncludes` di `next.config.ts` (diuji: paket & model ikut tersalin dan engine termuat dari folder standalone). Bila pendeteksi gagal dimuat, absensi **tetap berjalan** (status `UNCHECKED`, peringatan satu kali di log: `[face] pemeriksaan wajah gagal…`).
+
 ### Salinan backup di luar server (cron di host)
 
 `npm run db:backup` hanya membuat arsip **di server itu sendiri** — bila disk/server hilang, arsipnya ikut hilang. `scripts/backup-offsite.sh` (`npm run db:backup:offsite`) menyalin arsip **terbaru** ke penyimpanan di luar server, dijalankan **cron di host** (bukan di dalam kontainer; hanya butuh `bash` dan `sha256sum`, plus `rclone`/`rsync` bila dipakai). Semua berkas unggahan (foto, dokumen, gambar obrolan) tersimpan di basis data, jadi satu arsip sudah mencakup semuanya.

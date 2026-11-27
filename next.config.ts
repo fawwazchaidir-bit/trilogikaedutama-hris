@@ -29,7 +29,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   // opentype.js dimuat sebagai paket eksternal (CJS) — build ESM-nya tidak punya ekspor default dan dianalisis ketat oleh Turbopack.
-  serverExternalPackages: ["@react-pdf/renderer", "@prisma/client", "exceljs", "opentype.js"],
+  serverExternalPackages: ["@react-pdf/renderer", "@prisma/client", "exceljs", "opentype.js", "@techstark/opencv-js"],
+  // Deteksi wajah (src/server/face/detect.ts) memuat opencv.js lewat createRequire (tidak terlihat oleh penelusur berkas): sertakan eksplisit di build standalone/Docker.
+  outputFileTracingIncludes: { "/api/attendance/**": ["./node_modules/@techstark/opencv-js/**/*", "./public/models/*.onnx"] },
   async headers() {
     return [
       {

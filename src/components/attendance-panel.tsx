@@ -7,7 +7,7 @@ import { Card, CardHeader, Notice } from "@/components/ui/card";
 import { DayStatusBadge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/toast";
 import { TextAreaField } from "@/components/ui/field";
-import { PhotoCapture } from "@/components/photo-capture";
+import { PhotoCapture, thumbForFaceCheck, type FaceUi } from "@/components/photo-capture";
 import { api, errorMessage } from "@/lib/api-client";
 import { formatDateWithDay, dotTime } from "@/lib/format";
 import type { TodayState } from "@/server/services/attendance";
@@ -49,9 +49,29 @@ export function AttendancePanel({ initial }: { initial: TodayState }) {
   const state = override && override.forServerNow === initial.serverNow ? override.state : initial;
   const [note, setNote] = useState("");
   const [photo, setPhoto] = useState<Blob | null>(null);
+  const [face, setFace] = useState<FaceUi>("idle");
+  const [faceNote, setFaceNote] = useState("");
+  const faceSeq = useRef(0);
   const [busy, setBusy] = useState<"in" | "out" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const clock = useServerClock(state.serverNow, state.timeZone);
+
+  const faceMode = state.photo.mode === "OFF" ? "OFF" : state.photo.face;
+  /** Foto baru/diulang → periksa wajah di server (saran; server memeriksa ulang saat absen). Gagal/terbatas → UNCHECKED, tidak menghalangi. */
+  function pickPhoto(b: Blob | null) {
+    setPhoto(b); setFaceNote(""); const seq = ++faceSeq.current;
+    if (!b || faceMode === "OFF") { setFace("idle"); return; }
+    setFace("checking");
+    void (async () => {
+      try {
+        const form = new FormData(); form.set("photo", await thumbForFaceCheck(b), "cek.jpg");
+        const r = await api<{ status: "FACE" | "NO_FACE" | "UNCHECKED" }>("/api/attendance/photo-check", { form });
+        if (seq === faceSeq.current) setFace(r.status);
+      } catch { if (seq === faceSeq.current) setFace("UNCHECKED"); }
+    })();
+  }
+  const faceBlocked = faceMode === "BLOCK" && face === "NO_FACE";
+  const faceBusy = !!photo && face === "checking";
 
   async function punch(kind: "in" | "out") {
     setBusy(kind);
@@ -61,7 +81,8 @@ export function AttendancePanel({ initial }: { initial: TodayState }) {
       if (photoOn && state.photo.mode === "REQUIRED" && !photo) throw new Error("Ambil foto absensi dulu (tombol Buka kamera), lalu tekan lagi.");
       // Lokasi dibaca bila absensi berbasis lokasi aktif, atau bila ada foto yang harus bercap lokasi (wajib → galat jelas bila gagal; tidak wajib → dicoba saja).
       const location = state.geo.enabled || (photo && state.photo.requireLocation) ? await readLocation() : photo ? await readLocation().catch(() => null) : null;
-      const payload = { note: note.trim() || null, location };
+      if (photo && faceMode === "BLOCK" && face === "NO_FACE") throw new Error("Wajah tidak terdeteksi pada foto. Ambil ulang foto menghadap kamera.");
+      const payload = { note: note.trim() || null, location, faceNote: photo && face === "NO_FACE" ? faceNote.trim() || null : null };
       let next: TodayState;
       if (photo) {
         const form = new FormData();
@@ -73,7 +94,7 @@ export function AttendancePanel({ initial }: { initial: TodayState }) {
       }
       setOverride({ forServerNow: initial.serverNow, state: next });
       setNote("");
-      setPhoto(null);
+      setPhoto(null); setFace("idle"); setFaceNote(""); faceSeq.current++;
       toast.success(kind === "in" ? `Check-in tercatat pukul ${dotTime(next.day.checkInTime ?? "")} WIB.` : `Check-out tercatat pukul ${dotTime(next.day.checkOutTime ?? "")} WIB.`);
       router.refresh();
     } catch (e) {
@@ -121,7 +142,7 @@ export function AttendancePanel({ initial }: { initial: TodayState }) {
         )}
         {state.photo.mode !== "OFF" && (state.canCheckIn || state.canCheckOut) && (
           <div className="space-y-2 rounded-md border border-line p-3">
-            <PhotoCapture value={photo} onChange={setPhoto} required={state.photo.mode === "REQUIRED"} disabled={busy !== null} />
+            <PhotoCapture value={photo} onChange={pickPhoto} required={state.photo.mode === "REQUIRED"} disabled={busy !== null} faceMode={faceMode} face={face} faceNote={faceNote} onFaceNote={setFaceNote} />
             <p className="flex items-start gap-1.5 text-xs text-muted"><MapPin className="mt-0.5 size-3.5 shrink-0" />
               Foto dicap <strong className="mx-0.5 font-medium">waktu server</strong>{state.photo.requireLocation ? " dan koordinat lokasi Anda" : " (dan koordinat bila tersedia)"} oleh server, sehingga cocok untuk dinas luar. Tanpa syarat Wi-Fi/jaringan kantor.
               Browser akan meminta izin kamera{state.photo.requireLocation ? " dan lokasi" : ""}.
@@ -135,8 +156,8 @@ export function AttendancePanel({ initial }: { initial: TodayState }) {
           </p>
         )}
         <div className="grid grid-cols-2 gap-3">
-          <Button variant="primary" className="h-12 text-base" disabled={!state.canCheckIn} loading={busy === "in"} onClick={() => punch("in")}><LogIn className="size-5" />Check-in</Button>
-          <Button className="h-12 text-base" disabled={!state.canCheckOut} loading={busy === "out"} onClick={() => punch("out")}><LogOut className="size-5" />Check-out</Button>
+          <Button variant="primary" className="h-12 text-base" disabled={!state.canCheckIn || faceBlocked || faceBusy} loading={busy === "in"} onClick={() => punch("in")}><LogIn className="size-5" />Check-in</Button>
+          <Button className="h-12 text-base" disabled={!state.canCheckOut || faceBlocked || faceBusy} loading={busy === "out"} onClick={() => punch("out")}><LogOut className="size-5" />Check-out</Button>
         </div>
       </div>
     </Card>

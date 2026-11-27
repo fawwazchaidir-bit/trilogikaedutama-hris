@@ -282,6 +282,23 @@ enum PunchKind {
   CHECK_OUT
 }
 
+/// Pemeriksaan WAJAH pada foto absensi (hanya ada/tidaknya wajah — bukan pengenalan identitas).
+enum FacePolicyMode {
+  /// Tidak diperiksa.
+  OFF
+  /// Foto tanpa wajah tetap diterima tetapi ditandai & masuk antrean Tinjauan (bawaan instalasi baru).
+  FLAG
+  /// Foto tanpa wajah DITOLAK (karyawan diminta mengambil ulang).
+  BLOCK
+}
+
+enum FaceStatus {
+  /// Tidak diperiksa (mode mati, foto lama, atau pendeteksi tidak tersedia saat itu).
+  UNCHECKED
+  FACE
+  NO_FACE
+}
+
 enum AttendancePhotoMode {
   /// Tanpa foto absensi.
   OFF
@@ -1329,6 +1346,8 @@ model CompanySettings {
   attendancePhotoMode            AttendancePhotoMode @default(OFF)
   /// Foto harus disertai koordinat (izin lokasi) agar dapat dicap lokasinya.
   attendancePhotoRequireLocation Boolean             @default(true)
+  /// Pemeriksaan wajah pada foto absensi. Bawaan kolom OFF agar lingkungan uji/dev tidak berubah; instalasi baru lewat prisma/seed.ts menyalakannya (FLAG), dan migrasi 20261127090000 menyalakannya pada instalasi yang sudah ada.
+  attendanceFaceMode             FacePolicyMode      @default(OFF)
   /// Foto absensi yang lebih tua dari ini dihapus otomatis (jejak teks cap tetap). 0 = simpan selamanya (tidak disarankan).
   attendancePhotoRetentionMonths Int                 @default(6)
   /// Super Admin (Direktur) dan HR wajib mengaktifkan 2FA (peran yang diwajibkan: src/lib/two-factor-policy.ts; Karyawan — manajer, staf, magang — tidak pernah diwajibkan).
@@ -1489,6 +1508,12 @@ model AttendancePhoto {
   stamp        String
   /// Waktu foto dihapus oleh retensi; NULL = foto masih ada.
   purgedAt     DateTime?
+  /// Hasil pemeriksaan wajah saat foto diterima (lihat src/server/face/detect.ts). Foto sebelum fitur ini = UNCHECKED.
+  faceStatus   FaceStatus @default(UNCHECKED)
+  faceCount    Int?
+  faceScore    Float?
+  /// Catatan alasan dari karyawan bila wajah tidak terdeteksi (mis. "dinas luar, foto lokasi").
+  faceNote     String?
   createdAt    DateTime  @default(now())
 
   attendance Attendance? @relation(fields: [attendanceId], references: [id], onDelete: SetNull)

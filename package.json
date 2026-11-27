@@ -36,6 +36,7 @@
   "dependencies": {
     "@prisma/client": "^6.19.3",
     "@react-pdf/renderer": "^4.9.0",
+    "@techstark/opencv-js": "5.0.0-release.1",
     "@tiptap/core": "^3.33.0",
     "@tiptap/extension-heading": "^3.33.0",
     "@tiptap/extension-list": "^3.33.0",

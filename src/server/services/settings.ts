@@ -66,7 +66,7 @@ export interface SettingsDto {
   attendance: {
     lateMinutesAfterTolerance: boolean; locationEnabled: boolean; locationName: string | null; locationLat: number | null; locationLng: number | null;
     locationRadiusMeters: number; locationMaxAccuracyMeters: number; requestBackdateDays: number; confirmedAt: string | null;
-    locationSpoofMode: "OFF" | "FLAG" | "BLOCK"; photoMode: "OFF" | "OPTIONAL" | "REQUIRED"; photoRequireLocation: boolean; photoRetentionMonths: number;
+    locationSpoofMode: "OFF" | "FLAG" | "BLOCK"; photoMode: "OFF" | "OPTIONAL" | "REQUIRED"; photoRequireLocation: boolean; photoRetentionMonths: number; faceMode: "OFF" | "FLAG" | "BLOCK";
   };
   leave: { annualLeaveQuota: number; allowNegativeLeaveBalance: boolean; minTenureMonths: number };
   payroll: FullPayrollRules & { confirmedAt: string | null };
@@ -94,7 +94,7 @@ export async function getSettingsDto(actor: Actor): Promise<SettingsDto> {
       locationLat: s.locationLat, locationLng: s.locationLng, locationRadiusMeters: s.locationRadiusMeters,
       locationMaxAccuracyMeters: s.locationMaxAccuracyMeters, requestBackdateDays: s.requestBackdateDays,
       confirmedAt: s.attendancePolicyConfirmedAt?.toISOString() ?? null,
-      locationSpoofMode: s.locationSpoofMode, photoMode: s.attendancePhotoMode, photoRequireLocation: s.attendancePhotoRequireLocation, photoRetentionMonths: s.attendancePhotoRetentionMonths,
+      locationSpoofMode: s.locationSpoofMode, photoMode: s.attendancePhotoMode, photoRequireLocation: s.attendancePhotoRequireLocation, photoRetentionMonths: s.attendancePhotoRetentionMonths, faceMode: s.attendanceFaceMode,
     },
     leave: { annualLeaveQuota: s.annualLeaveQuota, allowNegativeLeaveBalance: s.allowNegativeLeaveBalance, minTenureMonths: s.leaveMinTenureMonths },
     payroll: { ...payrollRulesOf(s), confirmedAt: s.payrollRulesConfirmedAt?.toISOString() ?? null },
@@ -185,6 +185,8 @@ export const attendancePolicySchema = z.object({
   attendancePhotoMode: z.enum(["OFF", "OPTIONAL", "REQUIRED"]).optional(),
   /** Foto harus disertai koordinat (izin lokasi) agar dapat dicap lokasinya. */
   attendancePhotoRequireLocation: z.boolean().optional(),
+  /** Pemeriksaan WAJAH pada foto: OFF = tidak diperiksa, FLAG = tanpa wajah tetap diterima tetapi ditandai untuk tinjauan, BLOCK = ditolak. */
+  attendanceFaceMode: z.enum(["OFF", "FLAG", "BLOCK"]).optional(),
   /** Foto lebih tua dari ini dihapus otomatis (jejak teks cap tetap). 0 = simpan selamanya (tidak disarankan). */
   attendancePhotoRetentionMonths: z.number({ error: "Masa simpan harus berupa angka" }).int("Masa simpan harus bilangan bulat (bulan)").min(0, "Minimal 0 (simpan selamanya)").max(120, "Maksimal 120 bulan").optional(),
 }).superRefine((v, ctx) => {
