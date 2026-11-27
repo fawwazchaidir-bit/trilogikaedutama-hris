@@ -2,7 +2,7 @@
  * Kanal terbatas: hanya anggota yang melihat/membaca/menulis/mendapat notifikasi; "Umum" tetap untuk semua; Manajer, Admin/HR, dan Direktur membuat kanal dan
  * menentukan anggotanya; pengelola dapat menambah/mengeluarkan anggota serta mengarsipkan/memulihkan.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/server/db";
 import { AppError } from "@/server/errors";
@@ -92,10 +92,15 @@ describe("kanal terbatas: orang tanpa akses tidak melihatnya sama sekali", () =>
     await asManager(fx.mgr, fx.mgrEmp);
     const c = await createChannel(fx.hr, { name: "Proyek Rahasia", memberIds: [fx.emp1.userId] });
     await subscribe(fx.emp1); await subscribe(fx.emp2);
+    // Transport lambat (150 ms) membuat balapan pengiriman-latar terjadi SELALU, bukan hanya di CI yang lambat.
+    setTransportsForTest({ push: async (t, m) => { await new Promise((r) => setTimeout(r, 150)); pushes.push({ endpoint: t.endpoint, title: m.title }); } });
     await say(fx.hr, c.id, "@semua rapat jam 9");
     expect(await chatUnreadTotal(fx.emp1)).toBeGreaterThanOrEqual(1);
     expect(await chatUnreadTotal(fx.emp2)).toBe(0);
-    expect(pushes.map((p) => p.endpoint.includes(fx.emp1.userId))).toEqual([true]);   // hanya emp1
+    // Siapa yang diantrekan untuk push ditentukan DI DALAM transaksi kirim (pasti, tanpa menunggu): hanya emp1, bukan non-anggota emp2.
+    expect((await prisma.notificationDelivery.findMany({ where: { channel: "PUSH" }, select: { userId: true } })).map((r) => r.userId)).toEqual([fx.emp1.userId]);
+    // Pengirimannya sendiri berjalan di latar setelah commit (best-effort) → tunggu, jangan menegaskan langsung (gagal di CI yang lambat: push masih kosong).
+    await vi.waitFor(() => expect(pushes.map((p) => p.endpoint.includes(fx.emp1.userId))).toEqual([true]));   // hanya emp1
     const m = await say(fx.hr, c.id, `halo @[Dua](${fx.emp2.userId}) dan @[Satu](${fx.emp1.userId})`);
     expect(await prisma.chatMention.findMany({ where: { messageId: m.id }, select: { userId: true } })).toEqual([{ userId: fx.emp1.userId }]);   // non-anggota tidak ikut disebut
   });
