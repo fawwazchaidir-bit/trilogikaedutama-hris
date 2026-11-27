@@ -1,8 +1,12 @@
 import { cn } from "@/lib/cn";
+import { HScroll } from "./table-scroll";
 
-/** Pembungkus tabel responsif: scroll horizontal di layar sempit tanpa memecah layout halaman. */
-export function TableWrap({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("overflow-x-auto", className)}>{children}</div>;
+/**
+ * Pembungkus tabel responsif: scroll horizontal di layar sempit tanpa memecah layout halaman. Batang geser horizontalnya menempel di tepi bawah layar selama
+ * tabel masih terlihat (tidak hanya di dasar tabel), lihat `HScroll`. `bar={false}` untuk tabel yang sudah dibatasi tingginya sendiri.
+ */
+export function TableWrap({ children, className, bar = true }: { children: React.ReactNode; className?: string; bar?: boolean }) {
+  return <HScroll className={className} bar={bar}>{children}</HScroll>;
 }
 
 export function Table({ children, className }: { children: React.ReactNode; className?: string }) {

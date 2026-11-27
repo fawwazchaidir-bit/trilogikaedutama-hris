@@ -319,6 +319,16 @@ sudah transparan tidak disentuh; bila gambar gagal diproses, gambar asli dipakai
 - **Tab / Shift+Tab pada paragraf**: **di mana pun kursor berada** dalam paragraf (bukan hanya di awal), Tab menambah lekukan paragraf **1,25 cm** (maks. 6,25 cm) dan Shift+Tab menguranginya — atribut `indent` yang sama dengan yang dicetak PDF. Di dalam **tabel** Tab pindah sel (baris baru di sel terakhir) dan di dalam **daftar** Tab menjadikan butir bersarang, seperti biasa. **Esc lalu Tab** keluar dari editor ke kontrol berikutnya (jalan keluar bagi pengguna papan ketik/pembaca layar); Esc tidak mengubah isi dokumen.
 - Diuji: unit `tests/unit/documents-table-ops.test.ts`, e2e `05zzb-letter-table-editor` (sisip/hapus/gabung/pisah, tarik batas, Tab/Shift+Tab/Esc, simpan otomatis lalu muat ulang).
 
+### Daftar surat di layar sempit: geser horizontal (27 Nov 2026)
+
+Keluhan: tab **Surat saya / Perlu tanda tangan / Semua surat** sulit digeser ke kiri-kanan karena batang gesernya baru terlihat di dasar halaman. Dua penyebab, keduanya diperbaiki:
+
+1. **Kepala halaman melebar.** Deretan tombol (Tanda tangan saya, Register, Dasbor, Pengaturan, Buat surat) berada dalam satu baris tanpa pembungkusan, sehingga di ponsel (±320 px) halaman melebar menjadi ±525 px, tab "Semua surat" terpotong di tepi kanan, dan batang geser *halaman* ada di dasar halaman. Kini deretan tombol **membungkus** ke baris berikutnya (pola yang sama pada Pengaturan Notifikasi/Email dan kartu Kebijakan Cuti). Baris tab sendiri dapat **digeser di tempat** (`overflow-x-auto`, tab satu baris) dan tidak pernah melebarkan halaman.
+2. **Batang geser tabel di dasar tabel.** Tabel yang lebih lebar dari area (`TableWrap`, 63 tempat) memakai batang geser bawaan yang baru terlihat setelah menggulir ke bawah daftar panjang. Kini `TableWrap` (`src/components/ui/table-scroll.tsx`, `HScroll`) menambahkan **batang geser kedua yang menempel di tepi bawah layar** (`position: sticky`) selama tabelnya masih terlihat, **tersinkron dua arah** dengan tabel (batang ↔ tabel ↔ roda mendatar/sentuh); batang bawaan disembunyikan saat batang tambahan aktif (tidak ada dua batang). Bila tabel muat, batang tambahan tersembunyi dan tampilan tidak berubah. Tanpa JavaScript, tabel tetap dapat digeser dengan batang bawaan. `bar={false}` untuk tabel yang tingginya sudah dibatasi sendiri (pratinjau impor karyawan). Batang tidak menempel bila tabel berada di dalam kontainer `overflow: hidden/auto` lain (tetap di dasar tabel seperti semula).
+3. **Kolom Perihal membungkus** (lebar 12–28 rem) alih-alih memanjang satu baris, sehingga di layar desktop biasa tabel hampir selalu muat tanpa perlu digeser.
+
+Diuji di browser sungguhan (`tests/e2e/05zzd-letters-hscroll.spec.ts`): batang di dalam layar sementara dasar tabel di luar layar + sinkron dua arah, Perihal membungkus, baris tab di 320 px satu baris + halaman tidak melebar + semua tab terjangkau. Tiga mutasi tertangkap (pembungkus Perihal, geser baris tab, penyembunyi batang bawaan).
+
 ### Penerbitan serentak pada pool koneksi kecil (27 Nov 2026)
 
 Persetujuan surat dalam satu seri/tahun diserialkan oleh kunci advisory. Dahulu, selagi menunggu kunci, transaksi tetap memegang satu koneksi dan transaksi aktif membuka koneksi kedua untuk merender PDF; pada pool kecil

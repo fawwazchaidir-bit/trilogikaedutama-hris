@@ -316,7 +316,7 @@ export function DeliveriesCard({ stats }: { stats: import("@/server/services/del
   return (
     <Card>
       <CardHeader title="Pengiriman email & WhatsApp" description="Notifikasi dikirim lewat antrean (dicoba ulang otomatis). Konfigurasi SMTP/WhatsApp ada di environment server (lihat docs/DEPLOYMENT.md)."
-        actions={<div className="flex gap-2"><Badge tone={stats.email ? "green" : "gray"}>Email {stats.email ? "siap" : "belum dikonfigurasi"}</Badge><Badge tone={stats.whatsapp ? "green" : "gray"}>WhatsApp {stats.whatsapp ? "siap" : "belum dikonfigurasi"}</Badge></div>} />
+        actions={<div className="flex flex-wrap gap-2"><Badge tone={stats.email ? "green" : "gray"}>Email {stats.email ? "siap" : "belum dikonfigurasi"}</Badge><Badge tone={stats.whatsapp ? "green" : "gray"}>WhatsApp {stats.whatsapp ? "siap" : "belum dikonfigurasi"}</Badge></div>} />
       <div className="space-y-4 p-5 text-sm">
         {f.error && <Notice tone="danger">{f.error}</Notice>}
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">

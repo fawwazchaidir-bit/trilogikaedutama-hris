@@ -41,6 +41,9 @@ dialog { margin: auto; }
 :focus-visible { outline: 2px solid var(--color-brand-600); outline-offset: 2px; }
 
 @media print { .no-print { display: none !important; } }
+/* Tabel dengan batang geser horizontal tambahan yang menempel di tepi bawah layar (HScroll): sembunyikan batang bawaan agar tidak ada dua batang. Gulir sentuh/roda tetap berfungsi. */
+[data-hscroll="proxy"] { scrollbar-width: none; }
+[data-hscroll="proxy"]::-webkit-scrollbar { display: none; }
 
 /*
  * Item grid boleh menyusut: tanpa ini, tabel lebar (min-w-max) di dalam kartu pada grid satu-kolom
