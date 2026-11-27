@@ -317,6 +317,23 @@ export function SecurityForm({ s, canEdit }: { s: SettingsDto; canEdit: boolean 
   );
 }
 
+export function ChatSettingsForm({ s, canEdit }: { s: SettingsDto; canEdit: boolean }) {
+  const f = useForm();
+  const [on, setOn] = useState(s.chat.imagesEnabled);
+  const [mb, setMb] = useState(String(s.chat.imageMaxMb));
+  return (
+    <Card>
+      <CardHeader title="Obrolan: gambar" description="Pengaturan global untuk semua peran (termasuk Magang)." actions={s.chat.imagesEnabled ? <Badge tone="green">Kirim gambar aktif</Badge> : <Badge>Kirim gambar mati</Badge>} />
+      <form className="space-y-4 p-5" aria-label="Form gambar obrolan" onSubmit={(e) => { e.preventDefault(); void f.run(() => api("/api/settings/chat", { method: "PUT", body: { chatImagesEnabled: on, chatImageMaxMb: Number(mb) } }), "Pengaturan gambar obrolan disimpan."); }}>
+        {f.error && <Notice tone="danger">{f.error}</Notice>}
+        {check("Izinkan mengirim gambar di Obrolan (japri, kanal, dan utas penugasan)", on, setOn, !canEdit || f.busy, "Hanya JPG, PNG, dan WebP; selalu diproses ulang server menjadi JPEG (data lokasi/EXIF dibuang, diperkecil). Maks. 4 gambar per pesan dan 60 gambar per pengguna per jam. Gambar dihapus permanen bersama isi pesannya sesuai masa simpan Obrolan (bawaan 6 bulan) dan ikut masuk cadangan basis data selama itu — ingatkan karyawan agar tidak mengirim gambar dokumen pribadi atau slip gaji.")}
+        <div className="max-w-xs"><TextField label="Batas ukuran per gambar (MB)" type="number" min={1} max={10} disabled={!canEdit || f.busy || !on} value={mb} onChange={(e) => setMb(e.target.value)} error={f.fe.chatImageMaxMb} hint="Ukuran berkas asli sebelum diproses. 1–10 MB." /></div>
+        {canEdit && <Button type="submit" variant="primary" loading={f.busy}>Simpan</Button>}
+      </form>
+    </Card>
+  );
+}
+
 export function DeliveriesCard({ stats }: { stats: import("@/server/services/delivery-admin").DeliveryStats }) {
   const f = useForm();
   const c = stats.counts;

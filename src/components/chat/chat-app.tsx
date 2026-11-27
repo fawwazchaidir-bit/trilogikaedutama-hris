@@ -18,7 +18,7 @@ import { ManageSubjectsDialog } from "./subject-dialogs";
 import { useChat } from "./chat-provider";
 import { useCollapsedSections } from "./use-collapsed-sections";
 
-interface Me { userId: string; name: string; photoUrl?: string | null; canModerate: boolean; canAudit: boolean; /** Manajer, Admin/HR, atau Direktur: boleh membuat dan mengelola kanal. */ canCreateChannel: boolean }
+interface Me { userId: string; name: string; photoUrl?: string | null; canModerate: boolean; canAudit: boolean; /** Manajer, Admin/HR, atau Direktur: boleh membuat dan mengelola kanal. */ canCreateChannel: boolean; /** Pengiriman gambar (pengaturan global Direktur). */ images?: { enabled: boolean; maxMb: number } }
 
 const SECTIONS: { kind: ChatRoomDto["kind"]; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { kind: "CHANNEL", label: "Kanal", icon: Hash }, { kind: "SUBJECT", label: "Penugasan", icon: Link2 }, { kind: "DIRECT", label: "Japri", icon: UserRound },

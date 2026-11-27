@@ -16,6 +16,8 @@ import {
 import { canEditMessage, dedupeRefs, isUuid, normalizeBody, parseMentions, snippet } from "@/lib/chat/logic";
 import { assertChatEnabled, assertUuidOr404, ensureMember, loadPeople, loadRoom, resolveAccess, subjectAccess, type Db, type Who } from "./shared";
 import { enqueueChatPush } from "./push";
+import { assertCanSendImages, processChatImage, type ProcessedImage } from "./images";
+import { storeFile } from "../files";
 import { processDeliveries } from "../../notify/deliveries";
 import { liveTaskWhere } from "../training/shared";
 
@@ -35,9 +37,9 @@ export const messagesQuery = z.object({
   limit: z.coerce.number().int().min(1).max(CHAT_LIMITS.pageSize).optional(),
 });
 
-function cleanBody(raw: string): string {
+function cleanBody(raw: string, allowEmpty = false): string {
   const body = normalizeBody(raw);
-  if (!body) throw Errors.validation("Isi pesan wajib diisi.", { body: "Wajib diisi" });
+  if (!body && !allowEmpty) throw Errors.validation("Isi pesan wajib diisi.", { body: "Wajib diisi" });
   if (body.length > CHAT_LIMITS.maxBody) throw Errors.validation(`Pesan maksimal ${CHAT_LIMITS.maxBody} karakter.`, { body: "Terlalu panjang" });
   return body;
 }
@@ -105,6 +107,7 @@ async function toDtos(db: Db, actor: Actor, rows: ChatMessage[]): Promise<ChatMe
   const mine = await db.chatMention.findMany({ where: { userId: actor.userId, messageId: { in: rows.map((r) => r.id) } }, select: { messageId: true } });
   const mentioned = new Set(mine.map((m) => m.messageId));
   const replyBy = new Map(replies.map((r) => [r.id, r]));
+  const atts = await db.chatAttachment.findMany({ where: { messageId: { in: rows.map((r) => r.id) } }, orderBy: { position: "asc" }, select: { id: true, messageId: true, fileId: true, width: true, height: true } });
   const out: ChatMessageDto[] = [];
   for (const r of rows) {
     const deleted = !!r.deletedAt;
@@ -117,6 +120,8 @@ async function toDtos(db: Db, actor: Actor, rows: ChatMessage[]): Promise<ChatMe
       mine: r.senderId === actor.userId, edited: !!r.editedAt, createdAt: r.createdAt.toISOString(),
       replyTo: reply ? { id: reply.id, senderName: people.get(reply.senderId)?.name ?? "—", snippet: reply.deletedAt ? "Pesan dihapus" : reply.body ? snippet(reply.body, 60) : "—" } : null,
       refs, mentionedMe: mentioned.has(r.id),
+      images: deleted || purged ? [] : atts.filter((a) => a.messageId === r.id && a.fileId).map((a) => ({ id: a.id, url: `/api/files/${a.fileId}`, width: a.width, height: a.height })),
+      imagesPurged: !deleted && atts.some((a) => a.messageId === r.id && !a.fileId),
     });
   }
   return out;
@@ -169,14 +174,22 @@ async function eligibleMentionIds(tx: Tx, room: ChatRoom, sender: Actor, ids: st
   return ok;
 }
 
-export async function sendMessage(actor: Actor, roomId: string, raw: unknown): Promise<ChatMessageDto> {
+/** Kirim pesan. `images` = byte mentah gambar (opsional; maks. 4): diperiksa, diproses ulang jadi JPEG, dan disimpan satu transaksi dengan pesannya. Pesan boleh berisi gambar saja. */
+export async function sendMessage(actor: Actor, roomId: string, raw: unknown, images: Uint8Array[] = []): Promise<ChatMessageDto> {
   assertChatEnabled();
   const input = parseInput(sendSchema, raw);
-  const body = cleanBody(input.body);
+  const body = cleanBody(input.body, images.length > 0);
   const refs = dedupeRefs((input.refs ?? []) as ChatRef[]);
   const parsed = parseMentions(body);
   if (parsed.userIds.length > CHAT_LIMITS.maxMentions) throw Errors.validation(`Maksimal ${CHAT_LIMITS.maxMentions} sebutan per pesan.`, { body: "Terlalu banyak sebutan" });
   await takeSendToken(actor.userId);
+  // Gambar diproses SEBELUM transaksi (pengolahan gambar tidak boleh menahan transaksi basis data).
+  let processed: ProcessedImage[] = [];
+  if (images.length > 0) {
+    const s = await assertCanSendImages(actor, images.length);
+    processed = [];
+    for (const img of images) processed.push(await processChatImage(img, s.maxMb));
+  }
 
   let pushed = 0;
   const msg = await transaction(async (tx) => {
@@ -196,6 +209,10 @@ export async function sendMessage(actor: Actor, roomId: string, raw: unknown): P
     const created = await tx.chatMessage.create({
       data: { roomId, seq, senderId: actor.userId, body, clientMsgId: input.clientMsgId, replyToId: input.replyToId ?? null, refs: refs.length ? (refs as unknown as Prisma.InputJsonValue) : Prisma.JsonNull },
     });
+    for (const [i, p] of processed.entries()) {
+      const f = await storeFile(actor, "CHAT_IMAGE", { name: `obrolan-${seq}-${i + 1}.jpg`, bytes: p.jpeg }, tx);
+      await tx.chatAttachment.create({ data: { messageId: created.id, roomId, senderId: actor.userId, fileId: f.id, width: p.width, height: p.height, size: p.jpeg.byteLength, position: i } });
+    }
     const mentionIds = await eligibleMentionIds(tx, room, actor, parsed.userIds);
     if (mentionIds.length) await tx.chatMention.createMany({ data: mentionIds.map((userId) => ({ messageId: created.id, userId, roomId, seq })), skipDuplicates: true });
     await tx.chatMember.update({ where: { roomId_userId: { roomId, userId: actor.userId } }, data: { lastReadSeq: seq, lastActiveAt: new Date() } });

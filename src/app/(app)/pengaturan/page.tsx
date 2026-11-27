@@ -7,7 +7,8 @@ import { Card, CardHeader, Notice, PageHeader } from "@/components/ui/card";
 import { getDeliveryStats } from "@/server/services/delivery-admin";
 import { checkLettersReadiness } from "@/server/services/letters/readiness";
 import { LettersReadinessCard } from "@/components/letters-readiness-card";
-import { CompanyForm, DeliveriesCard, LogoCard, PayrollRulesForm, PolicyForm, SecurityForm, SignatureCard, StatutoryForm } from "@/components/settings-forms";
+import { ChatSettingsForm, CompanyForm, DeliveriesCard, LogoCard, PayrollRulesForm, PolicyForm, SecurityForm, SignatureCard, StatutoryForm } from "@/components/settings-forms";
+import { chatEnabled } from "@/server/env";
 
 export const metadata: Metadata = { title: "Pengaturan" };
 export const dynamic = "force-dynamic";
@@ -28,6 +29,7 @@ export default async function SettingsPage() {
       <SignatureCard signatureUrl={s.slip.signer.signatureUrl} signerName={s.slip.signer.name} canEdit={sa} />
       <PolicyForm s={s} canEdit={sa} />
       <SecurityForm s={s} canEdit={sa} />
+      {chatEnabled() && <ChatSettingsForm s={s} canEdit={sa} />}
       {sa && (
         <Card>
           <CardHeader title="Notifikasi per peran" description="Tentukan jenis notifikasi apa yang tampil di desktop dan jenis apa yang dikirim ke email untuk Karyawan, Admin/HR, dan Direktur." actions={<Link href="/pengaturan/notifikasi" data-testid="link-notifikasi-per-peran" className="inline-flex h-10 items-center rounded-md border border-line bg-white px-4 text-sm font-medium text-ink shadow-sm hover:bg-canvas">Atur notifikasi per peran</Link>} />

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Link2, Paperclip, Send, X } from "lucide-react";
+import { ArrowLeft, ImagePlus, Link2, Paperclip, Send, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/card";
@@ -12,7 +12,7 @@ import { api, errorMessage } from "@/lib/api-client";
 import { cn } from "@/lib/cn";
 import { canEditMessage } from "@/lib/chat/logic";
 import { Avatar } from "@/components/ui/avatar";
-import { CHAT_LIMITS, type ChatDirectoryEntry, type ChatMessageDto, type ChatRefCardDto, type ChatRoomDto } from "@/lib/chat/types";
+import { CHAT_LIMITS, type ChatDirectoryEntry, type ChatImageDto, type ChatMessageDto, type ChatRefCardDto, type ChatRoomDto } from "@/lib/chat/types";
 import { MessageText } from "./message-text";
 import { useChat } from "./chat-provider";
 import { ChannelMembersDialog } from "./channel-dialogs";
@@ -22,8 +22,8 @@ const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("id-ID", { hour
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: TZ });
 const dayKey = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: TZ });
 
-interface Pending { clientMsgId: string; body: string; refs: ChatRefCardDto[]; replyToId: string | null; status: "sending" | "failed"; error?: string }
-interface Me { userId: string; name: string; photoUrl?: string | null; canModerate: boolean; /** Direktur: boleh mengarsipkan utas penugasan. */ canAudit?: boolean }
+interface Pending { clientMsgId: string; body: string; files: File[]; refs: ChatRefCardDto[]; replyToId: string | null; status: "sending" | "failed"; error?: string }
+interface Me { userId: string; name: string; photoUrl?: string | null; canModerate: boolean; /** Direktur: boleh mengarsipkan utas penugasan. */ canAudit?: boolean; /** Pengiriman gambar (pengaturan global Direktur). */ images?: { enabled: boolean; maxMb: number } }
 interface Page { items: ChatMessageDto[]; hasMore: boolean; lastSeq: number }
 
 /** Gabungkan pesan server berdasarkan id (yang baru menimpa yang lama) dan urutkan menurut nomor urut. */
@@ -59,6 +59,11 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
   const [membersOpen, setMembersOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [files, setFiles] = useState<File[]>([]);
+  const [lightbox, setLightbox] = useState<{ img: ChatImageDto; by: string } | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const previews = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
+  useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews]);
   const scroller = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
@@ -157,25 +162,43 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
   /** "@Nama" yang dipilih dari saran → token `@[Nama](uuid)` yang dipahami server. */
   const withTokens = useCallback((s: string) => Object.keys(mentionMap).sort((a, b) => b.length - a.length).reduce((acc, name) => acc.split(`@${name}`).join(`@[${name}](${mentionMap[name]})`), s), [mentionMap]);
 
+  /** Tambah gambar dari tombol, tempel (Ctrl+V), atau seret-lepas. Hanya JPG/PNG/WebP, ≤ batas ukuran, ≤ 4 per pesan. */
+  function addFiles(list: FileList | File[] | null | undefined) {
+    const cfg = me.images;
+    if (!cfg?.enabled || !list || editing) return;
+    const next = [...files];
+    for (const f of Array.from(list)) {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(f.type)) { toast.error(`“${f.name}” bukan gambar JPG, PNG, atau WebP.`); continue; }
+      if (f.size > cfg.maxMb * 1024 * 1024) { toast.error(`“${f.name}” lebih dari ${cfg.maxMb} MB.`); continue; }
+      if (next.length >= CHAT_LIMITS.maxImagesPerMessage) { toast.error(`Maksimal ${CHAT_LIMITS.maxImagesPerMessage} gambar per pesan.`); break; }
+      next.push(f);
+    }
+    setFiles(next);
+  }
+
   async function send() {
     const body = text.trim();
-    if (!body || !room.canPost) return;
+    if ((!body && files.length === 0) || !room.canPost) return;
     if (editing) {
+      if (!body) return;
       setBusy(true);
       try { const u = await api<ChatMessageDto>(`/api/chat/messages/${editing.id}`, { method: "PATCH", body: { body: withTokens(body) } }); setMessages((cur) => merge(cur, [u])); setEditing(null); setText(""); void refresh(); }
       catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
       return;
     }
     const clientMsgId = crypto.randomUUID();
-    const p: Pending = { clientMsgId, body, refs, replyToId: replyTo?.id ?? null, status: "sending" };
+    const p: Pending = { clientMsgId, body, files, refs, replyToId: replyTo?.id ?? null, status: "sending" };
     stick.current = true;
-    setOutbox((o) => [...o, p]); setText(""); setRefs([]); setReplyTo(null);
+    setOutbox((o) => [...o, p]); setText(""); setRefs([]); setReplyTo(null); setFiles([]);
     await deliver(p, withTokens(body));
   }
 
   async function deliver(p: Pending, wire: string) {
     try {
-      const dto = await api<ChatMessageDto>(base, { body: { body: wire, clientMsgId: p.clientMsgId, ...(p.replyToId ? { replyToId: p.replyToId } : {}), ...(p.refs.length ? { refs: p.refs.map((r) => ({ type: r.type, id: r.id })) } : {}) } });
+      const payload = { body: wire, clientMsgId: p.clientMsgId, ...(p.replyToId ? { replyToId: p.replyToId } : {}), ...(p.refs.length ? { refs: p.refs.map((r) => ({ type: r.type, id: r.id })) } : {}) };
+      const dto = p.files.length
+        ? await api<ChatMessageDto>(base, { form: (() => { const f = new FormData(); f.set("payload", JSON.stringify(payload)); p.files.forEach((x) => f.append("image", x, x.name)); return f; })() })
+        : await api<ChatMessageDto>(base, { body: payload });
       setMessages((cur) => merge(cur, [dto])); setOutbox((o) => o.filter((x) => x.clientMsgId !== p.clientMsgId)); void refresh();
     } catch (e) { setOutbox((o) => o.map((x) => (x.clientMsgId === p.clientMsgId ? { ...x, status: "failed", error: errorMessage(e) } : x))); }
   }
@@ -286,8 +309,19 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
                 {m.deleted || m.purged ? (
                   <p className="text-sm italic text-muted">{m.purged ? "Isi pesan telah dibersihkan sesuai masa simpan." : m.hiddenByModerator ? "Pesan disembunyikan oleh moderator." : "Pesan dihapus."}</p>
                 ) : (
-                  <p className={cn("whitespace-pre-wrap break-words text-sm text-ink", m.mentionedMe && "rounded bg-amber-50 px-1 ring-1 ring-amber-200")}><MessageText body={m.body ?? ""} meId={me.userId} />{m.edited && <span className="ml-1 text-xs text-muted">(diedit)</span>}</p>
+                  <p hidden={!(m.body ?? "") && !m.edited} className={cn("whitespace-pre-wrap break-words text-sm text-ink", m.mentionedMe && "rounded bg-amber-50 px-1 ring-1 ring-amber-200")}><MessageText body={m.body ?? ""} meId={me.userId} />{m.edited && <span className="ml-1 text-xs text-muted">(diedit)</span>}</p>
                 )}
+                {m.images.length > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-1.5" data-testid="chat-images">
+                    {m.images.map((img) => (
+                      <button key={img.id} type="button" onClick={() => setLightbox({ img, by: m.senderName })} aria-label={`Perbesar gambar dari ${m.senderName}`} className="overflow-hidden rounded-md border border-line focus:outline-none focus:ring-2 focus:ring-brand-200">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={img.url} alt={`Gambar dari ${m.senderName}`} width={img.width} height={img.height} loading="lazy" draggable={false} className="max-h-56 w-auto max-w-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {m.imagesPurged && <p className="mt-1 text-xs italic text-muted">Gambar telah dibersihkan sesuai masa simpan.</p>}
                 {m.refs.length > 0 && <div className="mt-1 flex flex-wrap gap-1.5">{m.refs.map((c) => <RefCard key={`${c.type}${c.id}`} r={c} small />)}</div>}
               </div>
               {!m.deleted && !m.purged && !room.auditView && (
@@ -308,7 +342,8 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
           <article key={p.clientMsgId} className="mt-3 flex gap-2.5 opacity-80">
             <div className="w-8 shrink-0"><Avatar name={me.name} photoUrl={me.photoUrl} size="sm" /></div>
             <div className="min-w-0 flex-1">
-              <p className="whitespace-pre-wrap break-words text-sm text-ink">{p.body}</p>
+              {p.body && <p className="whitespace-pre-wrap break-words text-sm text-ink">{p.body}</p>}
+              {p.files.length > 0 && <p className="text-xs text-muted">📷 {p.files.length} gambar</p>}
               {p.refs.length > 0 && <div className="mt-1 flex flex-wrap gap-1.5">{p.refs.map((c) => <RefCard key={c.id} r={c} small />)}</div>}
               {p.status === "sending" ? <p className="text-xs text-muted">Mengirim…</p> : <p className="text-xs text-brand-700" role="alert">Gagal terkirim: {p.error} <button type="button" className="font-medium underline" onClick={() => retry(p)}>Coba lagi</button></p>}
             </div>
@@ -317,7 +352,7 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
       </div>
 
       {room.canPost && !room.auditView ? (
-        <footer className="border-t border-line p-3">
+        <footer className="border-t border-line p-3" onDragOver={(e) => { if (me.images?.enabled && e.dataTransfer.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { if (me.images?.enabled && e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } }}>
           {(replyTo || editing) && (
             <div className="mb-2 flex items-center gap-2 rounded-md bg-canvas px-3 py-1.5 text-xs text-ink-soft">
               <span className="min-w-0 flex-1 truncate">{editing ? "Menyunting pesan" : `Membalas ${replyTo!.senderName}: ${(replyTo!.body ?? "").slice(0, 80)}`}</span>
@@ -325,6 +360,17 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
             </div>
           )}
           {refs.length > 0 && <div className="mb-2 flex flex-wrap gap-1.5">{refs.map((r) => <span key={r.id} className="inline-flex items-center gap-1"><RefCard r={r} small /><button type="button" aria-label="Lepas rujukan" onClick={() => setRefs((c) => c.filter((x) => x.id !== r.id))}><X className="size-3.5 text-muted" /></button></span>)}</div>}
+          {files.length > 0 && (
+            <div className="mb-2 flex flex-wrap gap-2" data-testid="chat-image-previews">
+              {files.map((f, i) => (
+                <span key={`${f.name}${i}`} className="relative inline-block">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={previews[i]} alt={`Pratinjau ${f.name}`} className="size-16 rounded-md border border-line object-cover" />
+                  <button type="button" aria-label={`Lepas gambar ${f.name}`} onClick={() => setFiles((c) => c.filter((_, j) => j !== i))} className="absolute -right-1.5 -top-1.5 rounded-full bg-ink p-0.5 text-white"><X className="size-3" /></button>
+                </span>
+              ))}
+            </div>
+          )}
           <div className="relative flex items-end gap-2">
             {suggest.length > 0 && (
               <ul role="listbox" aria-label="Sebut karyawan" className="absolute bottom-full left-0 z-20 mb-1 max-h-56 w-72 overflow-auto rounded-md border border-line bg-white py-1 shadow-lg">
@@ -340,16 +386,23 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
               </div>
             )}
             <Button size="sm" aria-label="Sisipkan penugasan" aria-expanded={refOpen} onClick={() => void openRefs()} disabled={!!editing}><Paperclip className="size-4" />Penugasan</Button>
+            {me.images?.enabled && (
+              <>
+                <Button size="sm" aria-label="Lampirkan gambar" onClick={() => fileInput.current?.click()} disabled={!!editing || files.length >= CHAT_LIMITS.maxImagesPerMessage}><ImagePlus className="size-4" />Gambar</Button>
+                <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" data-testid="chat-image-input" aria-label="Pilih gambar" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+              </>
+            )}
             <textarea
               ref={textRef} value={text} rows={1} maxLength={CHAT_LIMITS.maxBody} placeholder={editing ? "Sunting pesan…" : "Tulis pesan… (Enter kirim, Shift+Enter baris baru, @ untuk menyebut)"} aria-label="Tulis pesan"
               onChange={(e) => { setText(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`; }}
+              onPaste={(e) => { const imgs = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/")); if (imgs.length && me.images?.enabled) { e.preventDefault(); addFiles(imgs); } }}
               onKeyDown={(e) => {
                 if (e.key === "Escape") { setSuggest([]); setRefOpen(false); if (editing) { setEditing(null); setText(""); } }
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
               }}
               className="max-h-40 min-h-10 flex-1 resize-none rounded-md border border-line bg-white px-3 py-2 text-sm focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200"
             />
-            <Button variant="primary" onClick={() => void send()} loading={busy} disabled={!text.trim()} aria-label={editing ? "Simpan sunting" : "Kirim pesan"}><Send className="size-4" />{editing ? "Simpan" : "Kirim"}</Button>
+            <Button variant="primary" onClick={() => void send()} loading={busy} disabled={!text.trim() && (files.length === 0 || !!editing)} aria-label={editing ? "Simpan sunting" : "Kirim pesan"}><Send className="size-4" />{editing ? "Simpan" : "Kirim"}</Button>
           </div>
         </footer>
       ) : (
@@ -361,6 +414,12 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
         description={dialog?.kind === "moderate" ? "Pesan disembunyikan dari semua pembaca. Pelaku dan alasan tercatat di Audit Log." : "HR dan Direktur akan menerima laporan ini."}
         footer={<><Button onClick={() => setDialog(null)} disabled={busy}>Batal</Button><Button variant="primary" loading={busy} disabled={dialog?.kind === "moderate" && reason.trim().length < 3} onClick={() => void confirmDialog()}>{dialog?.kind === "moderate" ? "Sembunyikan" : "Kirim laporan"}</Button></>}>
         <TextAreaField label={dialog?.kind === "moderate" ? "Alasan (wajib)" : "Alasan (opsional)"} rows={3} maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </Dialog>
+      <Dialog open={!!lightbox} onClose={() => setLightbox(null)} size="xl" title={lightbox ? `Gambar dari ${lightbox.by}` : ""}>
+        {lightbox && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={lightbox.img.url} alt={`Gambar dari ${lightbox.by}`} data-testid="chat-lightbox-image" className="mx-auto max-h-[75vh] w-auto max-w-full rounded-md" />
+        )}
       </Dialog>
       <ChannelMembersDialog channelId={membersOpen ? room.id : null} onClose={() => setMembersOpen(false)} onChanged={() => void refresh()} />
     </section>

@@ -23,6 +23,10 @@ export const CHAT_LIMITS = {
   /** Membuat japri baru (per pengguna per menit). */
   newDirectPerMinute: 10,
   pageSize: 50,
+  /** Gambar per pesan, batas kirim gambar per pengguna per jam, dan sisi terpanjang gambar tersimpan (px). */
+  maxImagesPerMessage: 4,
+  imagesPerHour: 60,
+  imageMaxSide: 1600,
   /** Jeda minimum antar push untuk ruang yang sama ke penerima yang sama (kecuali disebut). */
   pushGapSeconds: 60,
   /** Penerima yang baru saja melihat ruang tidak diberi push. */
@@ -56,7 +60,12 @@ export interface ChatMessageDto {
   replyTo: { id: string; senderName: string; snippet: string } | null;
   refs: ChatRefCardDto[];
   mentionedMe: boolean;
+  /** Gambar pada pesan (url hanya dapat dibuka oleh yang berhak membaca ruangnya). `imagesPurged`: ada gambar yang sudah dihapus retensi. */
+  images: ChatImageDto[];
+  imagesPurged: boolean;
 }
+
+export interface ChatImageDto { id: string; url: string; width: number; height: number }
 
 export interface ChatRoomDto {
   id: string; kind: ChatRoomKindValue; title: string; subtitle: string | null;

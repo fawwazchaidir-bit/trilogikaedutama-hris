@@ -69,6 +69,8 @@ export interface SettingsDto {
     locationSpoofMode: "OFF" | "FLAG" | "BLOCK"; photoMode: "OFF" | "OPTIONAL" | "REQUIRED"; photoRequireLocation: boolean; photoRetentionMonths: number; faceMode: "OFF" | "FLAG" | "BLOCK";
   };
   leave: { annualLeaveQuota: number; allowNegativeLeaveBalance: boolean; minTenureMonths: number };
+  /** Obrolan: kirim gambar (pengaturan global Direktur). */
+  chat: { imagesEnabled: boolean; imageMaxMb: number };
   payroll: FullPayrollRules & { confirmedAt: string | null };
   statutory: StatutoryConfig;
   security: { twoFactorRequiredForAdmins: boolean };
@@ -97,6 +99,7 @@ export async function getSettingsDto(actor: Actor): Promise<SettingsDto> {
       locationSpoofMode: s.locationSpoofMode, photoMode: s.attendancePhotoMode, photoRequireLocation: s.attendancePhotoRequireLocation, photoRetentionMonths: s.attendancePhotoRetentionMonths, faceMode: s.attendanceFaceMode,
     },
     leave: { annualLeaveQuota: s.annualLeaveQuota, allowNegativeLeaveBalance: s.allowNegativeLeaveBalance, minTenureMonths: s.leaveMinTenureMonths },
+    chat: { imagesEnabled: s.chatImagesEnabled, imageMaxMb: s.chatImageMaxMb },
     payroll: { ...payrollRulesOf(s), confirmedAt: s.payrollRulesConfirmedAt?.toISOString() ?? null },
     statutory: statutoryConfigOf(s),
     security: { twoFactorRequiredForAdmins: s.twoFactorRequiredForAdmins },
@@ -194,6 +197,26 @@ export const attendancePolicySchema = z.object({
     ctx.addIssue({ code: "custom", path: ["locationLat"], message: "Isi titik lokasi (lintang & bujur) sebelum mengaktifkan absensi berbasis lokasi" });
   }
 });
+
+export const chatSettingsSchema = z.object({
+  chatImagesEnabled: z.boolean({ error: "Pilihan wajib diisi" }),
+  chatImageMaxMb: z.number({ error: "Batas ukuran harus berupa angka" }).int("Batas ukuran harus bilangan bulat (MB)").min(1, "Minimal 1 MB").max(10, "Maksimal 10 MB"),
+});
+
+/** Obrolan: nyalakan/matikan pengiriman gambar untuk SEMUA peran (global) dan atur batas ukuran. Hanya Direktur; tercatat di Audit Log. */
+export async function updateChatSettings(actor: Actor, raw: unknown): Promise<void> {
+  assertCan(actor, "settings:manage");
+  const input = parseInput(chatSettingsSchema, raw);
+  await transaction(async (tx) => {
+    const before = await tx.companySettings.findUniqueOrThrow({ where: { id: 1 } });
+    await tx.companySettings.update({ where: { id: 1 }, data: input });
+    await writeAudit(tx, actor, {
+      action: "settings.chat_update", entityType: "CompanySettings", entityId: "1",
+      summary: `Obrolan: gambar ${input.chatImagesEnabled ? "DINYALAKAN" : "dimatikan"} (maks. ${input.chatImageMaxMb} MB per gambar)`,
+      before: { chatImagesEnabled: before.chatImagesEnabled, chatImageMaxMb: before.chatImageMaxMb }, after: input,
+    });
+  });
+}
 
 export async function updateAttendancePolicy(actor: Actor, raw: unknown): Promise<void> {
   assertCan(actor, "settings:manage");

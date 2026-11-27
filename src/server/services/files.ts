@@ -4,11 +4,12 @@ import { prisma, type Db } from "../db";
 import { env, lettersEnabled, trainingEnabled } from "../env";
 import { canReadLetterPdf } from "./letters/access";
 import { canReadTrainingFile } from "./training/document-access";
+import { canReadChatImage } from "./chat/images";
 import { Errors } from "../errors";
 import { writeAudit } from "../audit";
 import { actorCan, type Actor } from "../actor";
 
-export type FileKind = "LOGO" | "EMPLOYEE_PHOTO" | "LEAVE_ATTACHMENT" | "ATTENDANCE_PHOTO" | "SIGNATURE" | "DOCUMENT" | "TRAINING_DOCUMENT" | "LETTER_PDF" | "LETTER_SIGNATURE" | "LETTER_ATTACHMENT" | "LETTER_EVIDENCE";
+export type FileKind = "LOGO" | "EMPLOYEE_PHOTO" | "LEAVE_ATTACHMENT" | "ATTENDANCE_PHOTO" | "SIGNATURE" | "DOCUMENT" | "TRAINING_DOCUMENT" | "LETTER_PDF" | "LETTER_SIGNATURE" | "CHAT_IMAGE" | "LETTER_ATTACHMENT" | "LETTER_EVIDENCE";
 
 /** Tipe yang diizinkan, diverifikasi dari MAGIC BYTES (bukan dari ekstensi / Content-Type kiriman klien). SVG sengaja ditolak (risiko XSS). */
 const SIGNATURES: { mime: string; ext: string; test: (b: Uint8Array) => boolean }[] = [
@@ -37,6 +38,8 @@ const ALLOWED: Record<FileKind, string[]> = {
   LETTER_ATTACHMENT: ["application/pdf"],
   // Bukti Deal penawaran (PO / persetujuan klien): PDF atau JPG.
   LETTER_EVIDENCE: ["application/pdf", "image/jpeg"],
+  // Gambar Obrolan: hanya JPEG hasil proses ulang server (lihat services/chat/images.ts); tidak pernah byte mentah dari klien.
+  CHAT_IMAGE: ["image/jpeg"],
 };
 
 export function sniffMime(bytes: Uint8Array): { mime: string; ext: string } | null {
@@ -96,6 +99,7 @@ export async function storeFile(
  *  - LEAVE_ATTACHMENT: peninjau pengajuan (leave:view_all) atau pengunggahnya.
  *  - ATTENDANCE_PHOTO: peninjau absensi (attendance:view_all) atau karyawan pemilik foto itu; pembukaan oleh peninjau dicatat di audit.
  *  - TRAINING_DOCUMENT: anggota/pemantau proyek yang berwenang (lihat assertCanReadTrainingFile); dokumen yang disembunyikan tidak dapat dibuka siapa pun.
+ *  - CHAT_IMAGE: hanya yang berhak MEMBACA ruang obrolannya (anggota / pemeriksa Direktur); gambar pada pesan yang dihapus/disembunyikan atau sudah dibersihkan retensi tidak dapat dibuka siapa pun.
  *  - DOCUMENT: pengelola dokumen (document:view_all) atau karyawan pemilik dokumen (yang belum diarsipkan); pembukaan oleh pengelola dicatat di audit.
  * Karyawan TIDAK dapat membuka berkas milik karyawan lain.
  */
@@ -120,6 +124,7 @@ export async function readFileForActor(actor: Actor, id: string) {
   if (file.kind === "TRAINING_DOCUMENT") {
     ok = await canReadTrainingFile(actor, id);
   }
+  if (file.kind === "CHAT_IMAGE") ok = await canReadChatImage(actor, id);
   if (file.kind === "LETTER_PDF" || file.kind === "LETTER_ATTACHMENT" || file.kind === "LETTER_EVIDENCE") ok = await canReadLetterPdf(actor, id);
   if (file.kind === "LETTER_SIGNATURE") ok = actor.role === "SUPER_ADMIN" || (await prisma.letterSigner.count({ where: { userId: actor.userId, signatureFileId: id } })) > 0;
   if (file.kind === "DOCUMENT") {

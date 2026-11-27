@@ -32,6 +32,17 @@ Rancangan dan pertimbangannya ada di dokumen rancangan teknis (PDF) yang disetuj
 - **Kanal lama** (dibuat sebelum aturan ini) tetap berisi anggota yang sudah ada; akun baru tidak otomatis masuk ke kanal selain "Umum", dan pengelola dapat menyesuaikan anggotanya.
 - **Tampilan**: tombol **Kanal baru** (nama + pemilih anggota) dan **Kelola kanal** (daftar kanal yang dapat dikelola, tombol *Anggota*, *Arsipkan*, *Pulihkan*) di atas daftar ruang bagi Manajer/HR/Direktur; menu di header kanal (*Kelola anggota* / *Lihat anggota*, *Arsipkan kanal*); kanal terbatas bertanda gembok.
 
+### Gambar di Obrolan (27 Nov 2026)
+
+- **Pengaturan global oleh Direktur** (Pengaturan → *Obrolan: gambar*): sakelar Aktif/Mati untuk **semua peran, termasuk Magang**, dan batas ukuran per gambar (1–10 MB, bawaan 5). **Bawaan MATI** (privasi); perubahan tercatat di Audit Log (`settings.chat_update`). Tidak ada pengaturan per kanal.
+- **Jenis berkas:** hanya **JPG, PNG, WebP**, dicek dari **isi berkas** (bukan ekstensi). SVG, GIF, PDF, dan lainnya ditolak. Gambar **selalu diproses ulang di server menjadi JPEG**: EXIF/GPS dibuang, orientasi diterapkan, diperkecil (sisi terpanjang ≤ 1600 px), latar transparan menjadi putih. Berkas berbahaya yang menyamar tidak lolos; gambar rusak ditolak dengan pesan jelas.
+- **Cara kirim:** tombol **Gambar**, tempel dari papan klip (**Ctrl+V**), atau seret-lepas ke kotak tulis. Maks. **4 gambar per pesan** (dengan atau tanpa keterangan teks; pesan boleh berisi gambar saja) dan **60 gambar per pengguna per jam**. Satu permintaan multipart (`payload` + `image`); gambar dan pesan disimpan **satu transaksi**, kirim ulang (`clientMsgId` sama) tidak menggandakan.
+- **Tampilan:** thumbnail di pesan, klik untuk memperbesar. Pratinjau daftar ruang "📷 Foto". Push desktop tidak menampilkan gambar (tetap tanpa isi pesan).
+- **Akses:** gambar dibuka lewat `/api/files/:id` (kind `CHAT_IMAGE`, `private, no-store`) **hanya oleh yang berhak membaca ruangnya** (anggota; Direktur untuk pemeriksaan japri, tercatat). HR tidak dapat membuka gambar japri; non-anggota kanal terbatas ditolak. **Pesan yang dihapus pengirim atau disembunyikan moderator → gambarnya tidak dapat dibuka siapa pun.**
+- **Retensi:** gambar ikut masa simpan pesan (bawaan 6 bulan): saat pesan dibersihkan, **berkas dihapus permanen** dan baris `chat_attachments` menyisakan jejak (ukuran, waktu, `purgedAt`); tampil "Gambar telah dibersihkan sesuai masa simpan". Ruang `legalHold` ditahan.
+- **Privasi:** gambar tersimpan di basis data sehingga **ikut cadangan** selama masa simpan, sama seperti catatan foto absensi. Ingatkan karyawan agar tidak mengirim gambar dokumen pribadi atau slip gaji di kanal.
+- Diuji: `tests/integration/chat-images.test.ts` (14: pengaturan, jenis berkas, EXIF/orientasi/ukuran, batas per pesan & per jam, idempotensi, Magang, akses japri/kanal, dihapus/disembunyikan, retensi, parser multipart) dan e2e `05rr-chat-images`; 7 mutasi tertangkap.
+
 ### Arsip utas penugasan (27 Nov 2026)
 
 Penugasan yang sudah lewat meninggalkan tumpukan utas di daftar **Penugasan**. **Hanya Direktur** (izin `chat:audit_access`) yang dapat merapikannya:
@@ -67,7 +78,7 @@ Hanya langganan perangkat yang sengaja diaktifkan. Aturan (`shouldPush`): japri/
 
 ## API (`/api/chat/…`, semua memakai pembungkus `route()`)
 
-`GET rooms` · `GET rooms/:id` · `GET|POST rooms/:id/messages` · `POST rooms/:id/read` · `PATCH rooms/:id/prefs` · `POST direct` · `GET directory?q=` · `POST subjects {type,id}` · `GET sync` · `GET refs` · `PATCH|DELETE messages/:id` · `POST messages/:id/report` · `POST messages/:id/moderate` (`chat:moderate`) · `GET|POST channels` (daftar kanal yang dapat dikelola / buat kanal `{name, memberIds?}`) · `GET subjects/manage` · `PATCH subjects/archive {ids, archived}` (Direktur: arsip/pulihkan utas penugasan) · `PATCH channels/:id {archived}` · `GET|POST channels/:id/members` · `DELETE channels/:id/members/:userId` · `GET audit/rooms` (`chat:audit_access`) · `GET stream` (SSE).
+`GET rooms` · `GET rooms/:id` · `GET|POST rooms/:id/messages` · `POST rooms/:id/read` · `PATCH rooms/:id/prefs` · `POST direct` · `GET directory?q=` · `POST subjects {type,id}` · `GET sync` · `GET refs` · `PATCH|DELETE messages/:id` · `POST messages/:id/report` · `POST messages/:id/moderate` (`chat:moderate`) · `GET|POST channels` (daftar kanal yang dapat dikelola / buat kanal `{name, memberIds?}`) · `PUT /api/settings/chat` (Direktur: sakelar & batas ukuran gambar) · `POST rooms/:id/messages` menerima multipart (`payload` + `image` ≤ 4) · `GET subjects/manage` · `PATCH subjects/archive {ids, archived}` (Direktur: arsip/pulihkan utas penugasan) · `PATCH channels/:id {archived}` · `GET|POST channels/:id/members` · `DELETE channels/:id/members/:userId` · `GET audit/rooms` (`chat:audit_access`) · `GET stream` (SSE).
 
 Izin: `chat:moderate` (HR, Direktur: moderasi pesan, kelola semua kanal terbatas) dan `chat:audit_access` (hanya Direktur). Menulis/membaca obrolan biasa tidak memerlukan izin khusus.
 
@@ -89,7 +100,7 @@ Tabel `chat_rooms`, `chat_members`, `chat_messages`, `chat_mentions`, `chat_mess
 
 ## Yang sengaja belum ada
 
-Lampiran berkas, pencarian pesan, grup privat > 2 orang, ekspor percakapan, pembisuan per-orang oleh moderator (moderasi = menyembunyikan pesan), panggilan suara/video, reaksi emoji, indikator mengetik. Push di iOS hanya bekerja bila portal dipasang ke layar utama (batasan platform, sama dengan notifikasi desktop yang ada).
+Lampiran selain gambar (PDF/dokumen), pencarian pesan, grup privat > 2 orang, ekspor percakapan, pembisuan per-orang oleh moderator (moderasi = menyembunyikan pesan), panggilan suara/video, reaksi emoji, indikator mengetik. Push di iOS hanya bekerja bila portal dipasang ke layar utama (batasan platform, sama dengan notifikasi desktop yang ada).
 
 ## Privasi dan kepatuhan
 
