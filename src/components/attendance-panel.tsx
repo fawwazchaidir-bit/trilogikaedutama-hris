@@ -144,8 +144,11 @@ export function AttendancePanel({ initial }: { initial: TodayState }) {
           <div className="space-y-2 rounded-md border border-line p-3">
             <PhotoCapture value={photo} onChange={pickPhoto} required={state.photo.mode === "REQUIRED"} disabled={busy !== null} faceMode={faceMode} face={face} faceNote={faceNote} onFaceNote={setFaceNote} />
             <p className="flex items-start gap-1.5 text-xs text-muted"><MapPin className="mt-0.5 size-3.5 shrink-0" />
-              Foto dicap <strong className="mx-0.5 font-medium">waktu server</strong>{state.photo.requireLocation ? " dan koordinat lokasi Anda" : " (dan koordinat bila tersedia)"} oleh server, sehingga cocok untuk dinas luar. Tanpa syarat Wi-Fi/jaringan kantor.
-              Browser akan meminta izin kamera{state.photo.requireLocation ? " dan lokasi" : ""}.
+              {/* Satu <span>: tanpa pembungkus, tiap potongan teks/<strong> menjadi kolom flex sendiri dan kalimatnya terpecah-pecah. */}
+              <span>
+                Foto dicap <strong className="mx-0.5 font-medium">waktu server</strong>{state.photo.requireLocation ? " dan koordinat lokasi Anda" : " (dan koordinat bila tersedia)"} oleh server, sehingga cocok untuk dinas luar. Tanpa syarat Wi-Fi/jaringan kantor.
+                Browser akan meminta izin kamera{state.photo.requireLocation ? " dan lokasi" : ""}.
+              </span>
             </p>
           </div>
         )}
