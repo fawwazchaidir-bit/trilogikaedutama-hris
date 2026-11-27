@@ -185,7 +185,7 @@ Temuan audit visual (Bukti Visual Audit Persuratan) yang diperbaiki di renderer 
 5. **Tabel sel gabungan sampai tepi.** Lebar sel dihitung dari indeks **kolom** (colspan dan rowspan, `src/lib/documents/table-grid.ts`), bukan indeks sel dalam baris; sel
    rowspan menempati kolomnya di baris-baris berikutnya (penampung kosong, garis bawah hanya di baris terakhir); baris bergerigi diisi sel kosong; `colWidths` yang tidak cocok
    dengan jumlah kolom (mis. kolom ditambah di editor) → lebar rata. **Tabel yang ditempel dari Word** diuji di editor sungguhan (e2e `05z`): colspan/rowspan terbaca, tersimpan,
-   dan PDF-nya rata kanan. Belum ada tombol "gabung sel" di toolbar editor (penggabungan hanya lewat tempel).
+   dan PDF-nya rata kanan. Tombol gabung/pisah sel kini ada di toolbar (27 Nov 2026, lihat "Editor tabel dan Tab").
 
 **Format.** Alamat tujuan ringkas: `Yth. {penerima pertama}` (awalan tidak tebal) pada satu baris, baris berikutnya, lalu `di tempat` (tempat bawaan "Tempat" ditulis huruf kecil; kota
 yang diketik dipertahankan, mis. `di Yogyakarta`). Salam baku `Dengan hormat,` (huruf kapital hanya di awal): jenis bawaan yang masih memakai `Dengan Hormat,` dirapikan otomatis
@@ -311,6 +311,13 @@ Karena cap kini menimpa tanda tangan, **cap berlatar putih pekat** (JPG, atau PN
 `src/server/pdf/stamp-ink.ts` mengubah putih pada cap yang belum transparan menjadi transparan ("color to alpha": tinta tetap tampak sama di atas kertas putih). Berkas cap yang tersimpan **tidak diubah**; cap yang
 sudah transparan tidak disentuh; bila gambar gagal diproses, gambar asli dipakai (PDF tidak gagal karena cap). Tetap disarankan mengunggah **PNG berlatar transparan**. Diuji pada piksel hasil render
 (`tests/unit/documents-stamp.test.ts`): cap di atas tanda tangan, dan cap berlatar putih tidak menutupi tanda tangan.
+
+### Editor tabel dan Tab (27 Nov 2026)
+
+- **Tombol tabel** (muncul bila kursor di dalam tabel): sisip baris di atas/bawah, sisip kolom di kiri/kanan, **hapus baris**, **hapus kolom**, **gabung sel**, **pisah sel**, hapus tabel. Maks. **12 kolom**; baris/kolom terakhir tidak dapat dihapus (hapus tabel saja). PDF sudah mendukung `colspan`/`rowspan`, jadi hasil gabung sel tercetak sama dengan di editor.
+- **Ubah lebar kolom**: tarik garis batas antarkolom (kursor berubah `col-resize`). Lebar disimpan sebagai **persen** (`colWidths`, jumlah 100) — atribut yang **sama** dengan yang dipakai PDF, sehingga editor ≈ PDF. Tiap kolom minimal 5 %; menyisip/menghapus kolom menjaga lebar kolom lain (kolom baru mengambil bagian yang wajar, sisanya diskalakan). Logika murni di `src/lib/documents/table-ops.ts`; perilaku editor di `editor-behaviors.ts`.
+- **Tab / Shift+Tab pada paragraf**: **di mana pun kursor berada** dalam paragraf (bukan hanya di awal), Tab menambah lekukan paragraf **1,25 cm** (maks. 6,25 cm) dan Shift+Tab menguranginya — atribut `indent` yang sama dengan yang dicetak PDF. Di dalam **tabel** Tab pindah sel (baris baru di sel terakhir) dan di dalam **daftar** Tab menjadikan butir bersarang, seperti biasa. **Esc lalu Tab** keluar dari editor ke kontrol berikutnya (jalan keluar bagi pengguna papan ketik/pembaca layar); Esc tidak mengubah isi dokumen.
+- Diuji: unit `tests/unit/documents-table-ops.test.ts`, e2e `05zzb-letter-table-editor` (sisip/hapus/gabung/pisah, tarik batas, Tab/Shift+Tab/Esc, simpan otomatis lalu muat ulang).
 
 ### Penerbitan serentak pada pool koneksi kecil (27 Nov 2026)
 

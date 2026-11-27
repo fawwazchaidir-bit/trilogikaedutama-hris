@@ -5,6 +5,7 @@ import { OrderedList } from "@tiptap/extension-list";
 import TextAlign from "@tiptap/extension-text-align";
 import { Table, TableKit } from "@tiptap/extension-table";
 import StarterKit from "@tiptap/starter-kit";
+import { ColumnResize, TabIndent, tableRender } from "./editor-behaviors";
 
 /**
  * Himpunan ekstensi TipTap untuk editor surat. SATU-SATUNYA sumber skema editor: `getSchema(documentExtensions)` harus
@@ -36,6 +37,8 @@ const OList = OrderedList.extend({
 
 const Tbl = Table.extend({
   addAttributes() { return { ...this.parent?.(), colWidths: attr<number[] | null>(null), header: attr(false) }; },
+  // <colgroup> berlebar persen dari `colWidths`: lebar kolom di editor sama dengan di PDF.
+  renderHTML: tableRender,
 });
 
 const LabelBlock = Node.create({
@@ -89,7 +92,9 @@ export const documentExtensions: Extensions = [
   }),
   Para, Head, OList,
   TextAlign.configure({ types: ["paragraph", "heading"], alignments: ["left", "center", "right", "justify"] }),
-  Tbl.configure({ resizable: false }),
+  // View: null → tanpa NodeView bawaan TipTap (TableView menulis lebar kolom dalam piksel dan mengabaikan renderHTML); tabel disajikan oleh `tableRender` (persen). Resize bawaan mati: diganti ColumnResize.
+  Tbl.configure({ resizable: false, View: null }),
   TableKit.configure({ table: false }),
   LabelBlock, LabelRow, DiktumList, DiktumItem, OptionalBlock, PageBreak, Variable,
+  TabIndent, ColumnResize,
 ];
