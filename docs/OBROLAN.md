@@ -19,14 +19,15 @@ Rancangan dan pertimbangannya ada di dokumen rancangan teknis (PDF) yang disetuj
 |---|---|---|---|
 | **Japri** | dua orang itu; Direktur (baca-saja, tercatat) | keduanya, selama keduanya aktif | satu japri per pasangan (kunci unik; pembuatan diserialkan, lihat bawah) |
 | **Kanal "Umum"** | semua akun aktif | semua akun aktif | dibuat otomatis; tidak dapat diarsipkan; keanggotaan tidak diatur |
-| **Kanal terbatas** | **hanya anggota** (pembuat + yang ditambahkan) | anggota (kecuali kanal diarsipkan) | dibuat Manajer/HR/Direktur; orang tanpa akses **tidak melihat kanalnya sama sekali** (tidak di daftar, sinkron, lencana, push, atau pencarian; 404 bila dibuka lewat tautan) |
+| **Kanal terbatas** | **hanya anggota** (pembuat + yang ditambahkan); Direktur dapat memeriksa (baca-saja, tercatat; tidak menjadi anggota) | anggota (kecuali kanal diarsipkan) | dibuat Manajer/HR/Direktur; orang tanpa akses **tidak melihat kanalnya sama sekali** (tidak di daftar, sinkron, lencana, push, atau pencarian; 404 bila dibuka lewat tautan) |
 | **Utas penugasan** | siapa pun yang lolos gerbang subjek | penerima tugas / anggota proyek / pemegang kelola; Pemantau baca-saja; surat dibatalkan atau proyek final = baca-saja | dibuka dari tombol **Diskusi** |
 
 ### Kanal terbatas (17 Nov 2026)
 
 - **Membuat:** karyawan berlevel **Manajer**, **Admin/HR**, dan **Direktur** (Supervisor dan Staf tidak). Pembuat memilih **anggota awal** dari direktori dan otomatis menjadi anggota.
 - **Mengelola** (tambah/keluarkan anggota, arsipkan/pulihkan): **Admin/HR dan Direktur** atas semua kanal terbatas; **Manajer atas kanal yang ia buat sendiri** (dan hanya selama masih berlevel Manajer). Pembuat tidak dapat dikeluarkan. Anggota biasa hanya dapat melihat daftar anggota.
-- **Admin/HR dan Direktur yang bukan anggota** mengelola kanal lewat **Kelola kanal** tetapi **tidak membaca isinya**; bila perlu membaca (mis. menindaklanjuti laporan), mereka menambahkan diri sendiri — tindakan itu tercatat di Audit Log (`chat.channel_member_add`).
+- **Admin/HR yang bukan anggota** mengelola kanal lewat **Kelola kanal** tetapi **tidak membaca isinya**; bila perlu membaca (mis. menindaklanjuti laporan), HR menambahkan diri sendiri — tindakan itu tercatat di Audit Log (`chat.channel_member_add`) dan terlihat sebagai anggota.
+- **Pemeriksaan oleh Direktur (1 Des 2026):** Direktur (`chat:audit_access`) dapat **membaca kanal terbatas mana pun tanpa ditambahkan sebagai anggota** — dari **Pemeriksaan Obrolan** (bagian *Kanal terbatas*; kanal diarsipkan juga). Tampilannya **baca-saja** (tanpa kotak tulis, tanpa lapor/moderasi), **tidak mengubah daftar anggota, status baca, lencana, atau push siapa pun, dan tidak ada pemberitahuan kepada anggota maupun pembuat kanal**. Yang tercatat hanya di **Audit Log**: `chat.channel_audit_read` (siapa, kanal apa, kapan; **tanpa isi pesan**), paling banyak sekali per kanal per 24 jam. Kanal "Umum" tidak termasuk (sudah terbuka untuk semua). Direktur yang sudah menjadi anggota membaca seperti biasa (tidak dicatat sebagai pemeriksaan). Gambar pada kanal itu ikut dapat dibuka (aturan yang sama dengan pemeriksaan japri).
 - **Anggota baru** dapat membaca riwayat kanal tanpa tumpukan lencana lama. **Anggota yang dikeluarkan** langsung kehilangan akses (daftar, baca, tulis, push). Sebutan (`@nama`) hanya menjangkau anggota; `@semua` (moderator) hanya anggota.
 - **Arsip**: kanal hilang dari daftar semua anggota dan tidak dapat ditulisi; dapat **dipulihkan** dari *Kelola kanal* (bagian "Diarsipkan"). Tidak ada hapus permanen (pesan tidak pernah dihapus).
 - **Kanal lama** (dibuat sebelum aturan ini) tetap berisi anggota yang sudah ada; akun baru tidak otomatis masuk ke kanal selain "Umum", dan pengelola dapat menyesuaikan anggotanya.
@@ -34,13 +35,26 @@ Rancangan dan pertimbangannya ada di dokumen rancangan teknis (PDF) yang disetuj
 
 ### Gambar di Obrolan (27 Nov 2026)
 
-- **Pengaturan global oleh Direktur** (Pengaturan → *Obrolan: gambar*): sakelar Aktif/Mati untuk **semua peran, termasuk Magang**, dan batas ukuran per gambar (1–10 MB, bawaan 5). **Bawaan MATI** (privasi); perubahan tercatat di Audit Log (`settings.chat_update`). Tidak ada pengaturan per kanal.
+- **Pengaturan global oleh Direktur** (Pengaturan → *Obrolan: gambar dan berkas*): sakelar Aktif/Mati untuk **semua peran, termasuk Magang**, dan batas ukuran per gambar (1–10 MB, bawaan 5). **Bawaan MATI** (privasi); perubahan tercatat di Audit Log (`settings.chat_update`). Tidak ada pengaturan per kanal.
 - **Jenis berkas:** hanya **JPG, PNG, WebP**, dicek dari **isi berkas** (bukan ekstensi). SVG, GIF, PDF, dan lainnya ditolak. Gambar **selalu diproses ulang di server menjadi JPEG**: EXIF/GPS dibuang, orientasi diterapkan, diperkecil (sisi terpanjang ≤ 1600 px), latar transparan menjadi putih. Berkas berbahaya yang menyamar tidak lolos; gambar rusak ditolak dengan pesan jelas.
 - **Cara kirim:** tombol **Gambar**, tempel dari papan klip (**Ctrl+V**), atau seret-lepas ke kotak tulis. Maks. **4 gambar per pesan** (dengan atau tanpa keterangan teks; pesan boleh berisi gambar saja) dan **60 gambar per pengguna per jam**. Satu permintaan multipart (`payload` + `image`); gambar dan pesan disimpan **satu transaksi**, kirim ulang (`clientMsgId` sama) tidak menggandakan.
 - **Tampilan:** thumbnail di pesan, klik untuk memperbesar. Pratinjau daftar ruang "📷 Foto". Push desktop tidak menampilkan gambar (tetap tanpa isi pesan).
-- **Akses:** gambar dibuka lewat `/api/files/:id` (kind `CHAT_IMAGE`, `private, no-store`) **hanya oleh yang berhak membaca ruangnya** (anggota; Direktur untuk pemeriksaan japri, tercatat). HR tidak dapat membuka gambar japri; non-anggota kanal terbatas ditolak. **Pesan yang dihapus pengirim atau disembunyikan moderator → gambarnya tidak dapat dibuka siapa pun.**
+- **Akses:** gambar dibuka lewat `/api/files/:id` (kind `CHAT_IMAGE`, `private, no-store`) **hanya oleh yang berhak membaca ruangnya** (anggota; Direktur untuk pemeriksaan japri/kanal terbatas, tercatat). HR tidak dapat membuka gambar japri; non-anggota kanal terbatas ditolak. **Pesan yang dihapus pengirim atau disembunyikan moderator → gambarnya tidak dapat dibuka siapa pun.**
 - **Retensi:** gambar ikut masa simpan pesan (bawaan 6 bulan): saat pesan dibersihkan, **berkas dihapus permanen** dan baris `chat_attachments` menyisakan jejak (ukuran, waktu, `purgedAt`); tampil "Gambar telah dibersihkan sesuai masa simpan". Ruang `legalHold` ditahan.
 - **Privasi:** gambar tersimpan di basis data sehingga **ikut cadangan** selama masa simpan, sama seperti catatan foto absensi. Ingatkan karyawan agar tidak mengirim gambar dokumen pribadi atau slip gaji di kanal.
+
+### Berkas di Obrolan (1 Des 2026)
+
+Berkas (PDF, dokumen kantor, CSV, teks) dikirim lewat tombol **Gambar/berkas** yang sama dengan gambar dan **memakai sakelar global yang sama** (Pengaturan → *Obrolan: gambar dan berkas*; bawaan **mati**; semua peran termasuk Magang).
+
+- **Jenis diizinkan** — ditentukan dari **isi berkas**, bukan ekstensi atau Content-Type: **PDF**, **Word (.docx)**, **Excel (.xlsx)**, **PowerPoint (.pptx)** berformat OOXML **tanpa makro**, serta **CSV** dan **TXT** (UTF-8 bersih; ekstensinya `.csv`/`.txt`).
+- **Ditolak:** program/skrip yang dapat dijalankan, arsip (ZIP/RAR/7z), SVG/HTML, Office lama (.doc/.xls/.ppt), format bermakro (.docm/.xlsm/.pptm; juga `vbaProject.bin` / `macroEnabled` di dalam .docx dll.), berkas rusak atau kosong, dan teks biner bernama `.txt`. Pemeriksa hanya **mendaftar isi paket OOXML** (tanpa mengekstrak; menolak > 5.000 entri atau > 200 MB terurai).
+- **Batas:** **5 MB per berkas** (tetap; batas 1–10 MB pada pengaturan hanya untuk gambar); **4 lampiran per pesan, gambar + berkas digabung**; 60 lampiran per pengguna per jam (digabung).
+- **Nama:** nama tampil dirapikan (jalur folder, karakter kontrol, dan pembalik arah teks dibuang; ekstensi dipaksa sesuai hasil deteksi sehingga `fatura‮gpj.exe` tidak menyamar).
+- **Akses & unduhan:** `/api/files/:id` (kind `CHAT_FILE`), aturan sama dengan gambar (hanya yang berhak membaca ruangnya; pesan dihapus/disembunyikan/dibersihkan → tak dapat dibuka). **Selalu `Content-Disposition: attachment`** + `nosniff` + CSP sandbox + `private, no-store`: tidak pernah dirender di dalam portal.
+- **Retensi:** ikut pesan (bawaan 6 bulan) — berkas dihapus permanen, jejak (nama, ukuran, waktu) tetap; ikut cadangan basis data selama masa simpan.
+- **Batas yang diakui:** **tidak ada pemindai virus**. Hanya jenis berkas yang diperiksa; isi PDF/Office yang sah tetap bisa memuat tautan atau konten menipu, dan sel CSV berawalan `=`/`+`/`-`/`@` dapat dieksekusi sebagai rumus bila dibuka di Excel. Ingatkan karyawan untuk memperlakukannya seperti berkas dari pihak luar.
+
 - Diuji: `tests/integration/chat-images.test.ts` (14: pengaturan, jenis berkas, EXIF/orientasi/ukuran, batas per pesan & per jam, idempotensi, Magang, akses japri/kanal, dihapus/disembunyikan, retensi, parser multipart) dan e2e `05rr-chat-images`; 7 mutasi tertangkap.
 
 ### Arsip utas penugasan (27 Nov 2026)
@@ -100,7 +114,7 @@ Tabel `chat_rooms`, `chat_members`, `chat_messages`, `chat_mentions`, `chat_mess
 
 ## Yang sengaja belum ada
 
-Lampiran selain gambar (PDF/dokumen), pencarian pesan, grup privat > 2 orang, ekspor percakapan, pembisuan per-orang oleh moderator (moderasi = menyembunyikan pesan), panggilan suara/video, reaksi emoji, indikator mengetik. Push di iOS hanya bekerja bila portal dipasang ke layar utama (batasan platform, sama dengan notifikasi desktop yang ada).
+Pemindai virus untuk berkas, pencarian pesan, grup privat > 2 orang, ekspor percakapan, pembisuan per-orang oleh moderator (moderasi = menyembunyikan pesan), panggilan suara/video, reaksi emoji, indikator mengetik. Push di iOS hanya bekerja bila portal dipasang ke layar utama (batasan platform, sama dengan notifikasi desktop yang ada).
 
 ## Privasi dan kepatuhan
 

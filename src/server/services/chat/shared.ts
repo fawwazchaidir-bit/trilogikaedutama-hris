@@ -79,7 +79,9 @@ export async function resolveAccess(db: Db, who: Who, room: ChatRoom): Promise<R
       // Kanal terbatas: keanggotaan menentukan. "Umum" terbuka bagi semua akun aktif (pemanggil sudah terautentikasi).
       if (!isGeneralChannel(room)) {
         const member = await db.chatMember.findUnique({ where: { roomId_userId: { roomId: room.id, userId: who.userId } }, select: { userId: true } });
-        if (!member) return NO_ACCESS;
+        // Bukan anggota: hanya Direktur (chat:audit_access) yang boleh MEMERIKSA isinya — baca-saja, tanpa ditambahkan sebagai anggota, tanpa pemberitahuan
+        // kepada anggota; pembukaan dicatat di Audit Log oleh pemanggil (listMessages). Admin/HR yang bukan anggota tetap tidak dapat membaca.
+        if (!member) return can(who.role, "chat:audit_access") ? { canRead: true, canPost: false, auditView: true } : NO_ACCESS;
       }
       return { canRead: true, canPost: !room.archivedAt, auditView: false };
     }

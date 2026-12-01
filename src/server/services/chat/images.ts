@@ -13,7 +13,7 @@ import { loadRoom } from "./shared";
  *  - Hanya JPG, PNG, WebP (diperiksa dari ISI berkas, bukan ekstensi/Content-Type). SVG, GIF, PDF, dan lainnya ditolak.
  *  - SELALU diproses ulang di server menjadi JPEG: EXIF/GPS dibuang, orientasi diterapkan, diperkecil (sisi terpanjang ≤ 1600 px). Berkas berbahaya yang menyamar tidak lolos.
  *  - Dibuka hanya oleh yang berhak MEMBACA ruangnya; gambar pada pesan yang dihapus/disembunyikan atau sudah dibersihkan retensi tidak dapat dibuka siapa pun.
- *  - Batas kirim: 4 gambar per pesan dan 60 gambar per pengguna per jam.
+ *  - Batas kirim: 4 lampiran (gambar + berkas) per pesan dan 60 per pengguna per jam. Berkas (PDF/Office/CSV/TXT, maks. 5 MB) memakai sakelar yang sama; lihat lib/chat/file-sniff.ts.
  */
 export interface ChatImageSettings { enabled: boolean; maxMb: number }
 
@@ -50,17 +50,17 @@ export async function processChatImage(raw: Uint8Array, maxMb: number): Promise<
   }
 }
 
-/** Pemeriksaan sebelum memproses: fitur menyala, jumlah per pesan, dan kuota per jam. */
-export async function assertCanSendImages(actor: Actor, count: number): Promise<ChatImageSettings> {
+/** Pemeriksaan sebelum memproses: fitur menyala, jumlah lampiran (gambar + berkas) per pesan, dan kuota per jam. */
+export async function assertCanSendAttachments(actor: Actor, count: number): Promise<ChatImageSettings> {
   const s = await chatImageSettings();
-  if (!s.enabled) throw Errors.validation("Pengiriman gambar di Obrolan sedang dimatikan oleh Direktur.", { images: "Dimatikan" });
-  if (count > CHAT_LIMITS.maxImagesPerMessage) throw Errors.validation(`Maksimal ${CHAT_LIMITS.maxImagesPerMessage} gambar per pesan.`, { images: "Terlalu banyak gambar" });
+  if (!s.enabled) throw Errors.validation("Pengiriman gambar dan berkas di Obrolan sedang dimatikan oleh Direktur.", { images: "Dimatikan" });
+  if (count > CHAT_LIMITS.maxImagesPerMessage) throw Errors.validation(`Maksimal ${CHAT_LIMITS.maxImagesPerMessage} lampiran per pesan.`, { images: "Terlalu banyak lampiran" });
   const sent = await prisma.chatAttachment.count({ where: { senderId: actor.userId, createdAt: { gt: new Date(Date.now() - 3_600_000) } } });
-  if (sent + count > CHAT_LIMITS.imagesPerHour) throw Errors.rateLimited(`Batas kirim gambar ${CHAT_LIMITS.imagesPerHour} per jam tercapai. Coba lagi nanti.`, { retryAfterSeconds: 600 });
+  if (sent + count > CHAT_LIMITS.imagesPerHour) throw Errors.rateLimited(`Batas kirim lampiran ${CHAT_LIMITS.imagesPerHour} per jam tercapai. Coba lagi nanti.`, { retryAfterSeconds: 600 });
   return s;
 }
 
-/** Hak membuka gambar: pesan masih tampil (tidak dihapus/dibersihkan) dan pelaku berhak membaca ruangnya. Tanpa hak baca → ditolak (bukan 404 ruang). */
+/** Hak membuka gambar/berkas lampiran: pesan masih tampil (tidak dihapus/dibersihkan) dan pelaku berhak membaca ruangnya. Tanpa hak baca → ditolak (bukan 404 ruang). */
 export async function canReadChatImage(actor: Actor, fileId: string): Promise<boolean> {
   const a = await prisma.chatAttachment.findUnique({ where: { fileId }, select: { message: { select: { roomId: true, deletedAt: true, purgedAt: true } } } });
   if (!a || a.message.deletedAt || a.message.purgedAt) return false;

@@ -5,11 +5,12 @@ import { env, lettersEnabled, trainingEnabled } from "../env";
 import { canReadLetterPdf } from "./letters/access";
 import { canReadTrainingFile } from "./training/document-access";
 import { canReadChatImage } from "./chat/images";
+import { CHAT_FILE_LABEL, CHAT_FILE_MAX_BYTES, CHAT_FILE_MIMES, displayFileName, sniffChatFile } from "@/lib/chat/file-sniff";
 import { Errors } from "../errors";
 import { writeAudit } from "../audit";
 import { actorCan, type Actor } from "../actor";
 
-export type FileKind = "LOGO" | "EMPLOYEE_PHOTO" | "LEAVE_ATTACHMENT" | "ATTENDANCE_PHOTO" | "SIGNATURE" | "DOCUMENT" | "TRAINING_DOCUMENT" | "LETTER_PDF" | "LETTER_SIGNATURE" | "CHAT_IMAGE" | "LETTER_ATTACHMENT" | "LETTER_EVIDENCE";
+export type FileKind = "LOGO" | "EMPLOYEE_PHOTO" | "LEAVE_ATTACHMENT" | "ATTENDANCE_PHOTO" | "SIGNATURE" | "DOCUMENT" | "TRAINING_DOCUMENT" | "LETTER_PDF" | "LETTER_SIGNATURE" | "CHAT_IMAGE" | "CHAT_FILE" | "LETTER_ATTACHMENT" | "LETTER_EVIDENCE";
 
 /** Tipe yang diizinkan, diverifikasi dari MAGIC BYTES (bukan dari ekstensi / Content-Type kiriman klien). SVG sengaja ditolak (risiko XSS). */
 const SIGNATURES: { mime: string; ext: string; test: (b: Uint8Array) => boolean }[] = [
@@ -40,6 +41,8 @@ const ALLOWED: Record<FileKind, string[]> = {
   LETTER_EVIDENCE: ["application/pdf", "image/jpeg"],
   // Gambar Obrolan: hanya JPEG hasil proses ulang server (lihat services/chat/images.ts); tidak pernah byte mentah dari klien.
   CHAT_IMAGE: ["image/jpeg"],
+  // Berkas Obrolan: jenis ditentukan sniffChatFile (PDF/Word/Excel/PowerPoint tanpa makro, CSV, TXT); daftar ini hanya untuk pesan galat.
+  CHAT_FILE: [...CHAT_FILE_MIMES],
 };
 
 export function sniffMime(bytes: Uint8Array): { mime: string; ext: string } | null {
@@ -67,6 +70,18 @@ export async function storeFile(
   if (kind === "DOCUMENT" && !actorCan(actor, "document:manage")) throw Errors.forbidden();
   if ((kind === "LETTER_PDF" || kind === "LETTER_SIGNATURE" || kind === "LETTER_ATTACHMENT" || kind === "LETTER_EVIDENCE") && !lettersEnabled()) throw Errors.notFound("Halaman");
   if (kind === "TRAINING_DOCUMENT" && !trainingEnabled()) throw Errors.notFound("Halaman");
+  if (kind === "CHAT_FILE") {
+    // Berkas Obrolan: batas tetap 5 MB; jenis dari ISI berkas (bukan ekstensi); nama tampil dirapikan.
+    if (input.bytes.byteLength === 0) throw Errors.validation("File kosong.");
+    if (input.bytes.byteLength > CHAT_FILE_MAX_BYTES) throw Errors.validation("Ukuran berkas maksimal 5 MB.");
+    const t = sniffChatFile(input.bytes, input.name);
+    if (!t) throw Errors.validation(`Jenis berkas tidak diizinkan. Gunakan: ${Object.values(CHAT_FILE_LABEL).join(", ")}. Berkas bermakro, arsip (ZIP/RAR), dan yang dapat dijalankan ditolak.`);
+    const buf = Buffer.from(input.bytes);
+    return tx.storedFile.create({
+      data: { kind, originalName: displayFileName(input.name, t.ext), mimeType: t.mime, size: buf.byteLength, sha256: createHash("sha256").update(buf).digest("hex"), data: buf, uploadedById: actor.userId },
+      select: { id: true, mimeType: true, size: true },
+    });
+  }
   const maxMb = kind === "DOCUMENT" || kind === "TRAINING_DOCUMENT" || kind === "LETTER_ATTACHMENT" || kind === "LETTER_EVIDENCE" || kind === "LETTER_PDF" ? env().MAX_DOCUMENT_UPLOAD_MB : env().MAX_UPLOAD_MB;
   const maxBytes = maxMb * 1024 * 1024;
   if (input.bytes.byteLength === 0) throw Errors.validation("File kosong.");
@@ -99,7 +114,7 @@ export async function storeFile(
  *  - LEAVE_ATTACHMENT: peninjau pengajuan (leave:view_all) atau pengunggahnya.
  *  - ATTENDANCE_PHOTO: peninjau absensi (attendance:view_all) atau karyawan pemilik foto itu; pembukaan oleh peninjau dicatat di audit.
  *  - TRAINING_DOCUMENT: anggota/pemantau proyek yang berwenang (lihat assertCanReadTrainingFile); dokumen yang disembunyikan tidak dapat dibuka siapa pun.
- *  - CHAT_IMAGE: hanya yang berhak MEMBACA ruang obrolannya (anggota / pemeriksa Direktur); gambar pada pesan yang dihapus/disembunyikan atau sudah dibersihkan retensi tidak dapat dibuka siapa pun.
+ *  - CHAT_IMAGE / CHAT_FILE: hanya yang berhak MEMBACA ruang obrolannya (anggota / pemeriksa Direktur); gambar pada pesan yang dihapus/disembunyikan atau sudah dibersihkan retensi tidak dapat dibuka siapa pun.
  *  - DOCUMENT: pengelola dokumen (document:view_all) atau karyawan pemilik dokumen (yang belum diarsipkan); pembukaan oleh pengelola dicatat di audit.
  * Karyawan TIDAK dapat membuka berkas milik karyawan lain.
  */
@@ -124,7 +139,7 @@ export async function readFileForActor(actor: Actor, id: string) {
   if (file.kind === "TRAINING_DOCUMENT") {
     ok = await canReadTrainingFile(actor, id);
   }
-  if (file.kind === "CHAT_IMAGE") ok = await canReadChatImage(actor, id);
+  if (file.kind === "CHAT_IMAGE" || file.kind === "CHAT_FILE") ok = await canReadChatImage(actor, id);
   if (file.kind === "LETTER_PDF" || file.kind === "LETTER_ATTACHMENT" || file.kind === "LETTER_EVIDENCE") ok = await canReadLetterPdf(actor, id);
   if (file.kind === "LETTER_SIGNATURE") ok = actor.role === "SUPER_ADMIN" || (await prisma.letterSigner.count({ where: { userId: actor.userId, signatureFileId: id } })) > 0;
   if (file.kind === "DOCUMENT") {

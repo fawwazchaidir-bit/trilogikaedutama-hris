@@ -7,6 +7,7 @@ import { prisma } from "@/server/db";
 import { AppError } from "@/server/errors";
 import { isoToDate } from "@/server/json";
 import { addDays, isoWeekday, todayIso } from "@/lib/time";
+import { formatLetterNumber } from "@/lib/assignment";
 import { addAttendance, resetDb } from "../helpers/db";
 import { seedTraining, type TrainingFixtures } from "../helpers/training";
 import { cancelAssignment, createAssignment } from "@/server/services/assignments";
@@ -84,7 +85,7 @@ describe("ketersediaan tim", () => {
     await seedWeek();
     const hr = await getTeamAvailability(fx.hr, { from: D(), days: 5 });
     expect(hr.canSeeNumbers).toBe(true);
-    expect(cell(hr, AYU).duty).toEqual({ destination: "Surakarta", number: "001/ST/XI/2026" });
+    expect(cell(hr, AYU).duty).toEqual({ destination: "Surakarta", number: formatLetterNumber(1, "ST", TODAY()) });   // bulan Romawi mengikuti tanggal terbit (hari ini), bukan teks tetap
     expect(cell(hr, BUDI).duty?.destination).toBe("Surakarta");
     expect(cell(hr, CITRA)).toMatchObject({ leave: "CUTI", half: false, duty: null });
     expect(cell(hr, BUDI, D2()).leave).toBe("IZIN_SAKIT"); // sakit tidak dibuka alasannya

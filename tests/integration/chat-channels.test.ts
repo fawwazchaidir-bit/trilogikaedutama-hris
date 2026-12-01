@@ -13,7 +13,7 @@ import { seedTraining, type TrainingFixtures } from "../helpers/training";
 import { setTransportsForTest } from "@/server/notify/transports";
 import { chatUnreadTotal, getRoom, getSync, listRooms } from "@/server/services/chat/rooms";
 import { listMessages, sendMessage } from "@/server/services/chat/messages";
-import { healChannelMembers } from "@/server/services/chat/admin";
+import { healChannelMembers, listRestrictedChannelsForAudit, reportMessage } from "@/server/services/chat/admin";
 import { addChannelMembers, createChannel, listChannelMembers, listChannelsAdmin, removeChannelMember, setChannelArchived } from "@/server/services/chat/channels";
 import { makeEmployee, makeUser } from "../helpers/db";
 
@@ -69,7 +69,7 @@ describe("siapa boleh membuat kanal", () => {
 });
 
 describe("kanal terbatas: orang tanpa akses tidak melihatnya sama sekali", () => {
-  it("anggota melihat, membaca, dan menulis; non-anggota (termasuk HR dan Direktur) tidak melihat dalam daftar/sinkron/lencana dan mendapat 404 di mana pun", async () => {
+  it("anggota melihat, membaca, dan menulis; non-anggota (termasuk HR) tidak melihat dalam daftar/sinkron/lencana dan mendapat 404 di mana pun; Direktur tidak melihatnya di daftar tetapi dapat memeriksanya (lihat blok pemeriksaan)", async () => {
     await asManager(fx.mgr, fx.mgrEmp);
     const c = await createChannel(fx.mgr, { name: "Rahasia Tim", memberIds: [fx.emp1.userId] });
     await say(fx.mgr, c.id, "rencana internal");
@@ -79,7 +79,7 @@ describe("kanal terbatas: orang tanpa akses tidak melihatnya sama sekali", () =>
     const mine = (await listRooms(fx.emp1)).find((r) => r.id === c.id)!;
     expect(mine).toMatchObject({ restricted: true, memberCount: 2, canManage: false, subtitle: "Kanal terbatas · 2 anggota" });
     expect((await listRooms(fx.mgr)).find((r) => r.id === c.id)).toMatchObject({ canManage: true });
-    for (const outsider of [fx.emp2, fx.emp3, fx.loner, fx.hr, fx.superAdmin]) {
+    for (const outsider of [fx.emp2, fx.emp3, fx.loner, fx.hr]) {
       expect(await titles(outsider), outsider.name).not.toContain("Rahasia Tim");
       expect((await getSync(outsider)).rooms.some((r) => r.id === c.id)).toBe(false);
       expect(await fail(listMessages(outsider, c.id))).toMatchObject(NOT_FOUND);
@@ -221,5 +221,68 @@ describe("arsip dan pulihkan", () => {
     expect(all.find((c) => c.id === theirs.id)).toMatchObject({ archived: true, canManage: true, createdByName: fx.hr.name });
     expect(all.find((c) => c.id === mine.id)).toMatchObject({ archived: false, members: 1 });
     expect((await listChannelsAdmin(fx.superAdmin)).length).toBe(3);
+  });
+});
+
+describe("pemeriksaan kanal terbatas oleh Direktur", () => {
+  const setup = async () => {
+    await asManager(fx.mgr, fx.mgrEmp);
+    const c = await createChannel(fx.mgr, { name: "Rahasia Tim", memberIds: [fx.emp1.userId] });
+    await say(fx.mgr, c.id, "Isi kanal yang tidak boleh masuk audit");
+    return c;
+  };
+  it("Direktur membaca isi kanal tanpa menjadi anggota, baca-saja; tidak masuk daftar/lencana/sinkron dirinya", async () => {
+    const c = await setup();
+    const before = { members: await prisma.chatMember.count({ where: { roomId: c.id } }), notifs: await prisma.notification.count(), deliveries: await prisma.notificationDelivery.count() };
+    const page = await listMessages(fx.superAdmin, c.id);
+    expect(page.items.map((m) => m.body)).toEqual(["Isi kanal yang tidak boleh masuk audit"]);
+    expect(await getRoom(fx.superAdmin, c.id)).toMatchObject({ auditView: true, kind: "CHANNEL", title: "Rahasia Tim", canPost: false, canManage: false, restricted: true, memberCount: 2 });
+    expect(await fail(say(fx.superAdmin, c.id, "Direktur menulis"))).toMatchObject(FORBIDDEN);
+    expect(await fail(reportMessage(fx.superAdmin, page.items[0]!.id, {}))).toMatchObject(FORBIDDEN);
+    // Tidak ditambahkan sebagai anggota, tidak mengubah anggota lain, dan TIDAK ada pemberitahuan/push ke siapa pun.
+    expect(await prisma.chatMember.count({ where: { roomId: c.id } })).toBe(before.members);
+    expect(await prisma.chatMember.count({ where: { roomId: c.id, userId: fx.superAdmin.userId } })).toBe(0);
+    expect(await prisma.notification.count()).toBe(before.notifs);
+    expect(await prisma.notificationDelivery.count()).toBe(before.deliveries);
+    expect(pushes).toHaveLength(0);
+    expect(await titles(fx.superAdmin)).not.toContain("Rahasia Tim");
+    expect((await getSync(fx.superAdmin)).rooms.some((r) => r.id === c.id)).toBe(false);
+    expect(await chatUnreadTotal(fx.superAdmin)).toBe(0);
+  });
+  it("Audit Log: satu catatan per kanal per 24 jam, tanpa isi pesan; membuka sebagai anggota tidak dicatat", async () => {
+    const c = await setup();
+    await listMessages(fx.superAdmin, c.id); await listMessages(fx.superAdmin, c.id);
+    const rows = await prisma.auditLog.findMany({ where: { action: "chat.channel_audit_read" } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ actorId: fx.superAdmin.userId, entityId: c.id });
+    expect(JSON.stringify(rows, (_k, v) => (typeof v === "bigint" ? v.toString() : v))).not.toContain("tidak boleh masuk audit");
+    expect(rows[0]!.summary).toContain("Rahasia Tim");
+    await listMessages(fx.emp1, c.id);                                  // anggota biasa: bukan pemeriksaan
+    expect(await audit("chat.channel_audit_read")).toBe(1);
+    // Direktur yang MENJADI anggota (mis. pembuat) membaca seperti biasa — tidak dicatat sebagai pemeriksaan.
+    const own = await createChannel(fx.superAdmin, { name: "Kanal Direksi" });
+    await listMessages(fx.superAdmin, own.id);
+    expect(await audit("chat.channel_audit_read")).toBe(1);
+  });
+  it("hanya Direktur: HR, Manajer pembuat lain, dan karyawan non-anggota tetap 404; kanal Umum tidak termasuk pemeriksaan", async () => {
+    const c = await setup();
+    for (const who of [fx.hr, fx.emp2, fx.emp3, fx.loner]) {
+      expect(await fail(listMessages(who, c.id)), who.name).toMatchObject(NOT_FOUND);
+      expect(await fail(getRoom(who, c.id)), who.name).toMatchObject(NOT_FOUND);
+      expect(await fail(listRestrictedChannelsForAudit(who)), who.name).toMatchObject(FORBIDDEN);
+    }
+    const audited = await listRestrictedChannelsForAudit(fx.superAdmin);
+    expect(audited.map((a) => a.name)).toEqual(["Rahasia Tim"]);
+    expect(audited[0]).toMatchObject({ archived: false, members: 2, messages: 1 });
+    expect((await listRestrictedChannelsForAudit(fx.superAdmin, { q: "rahasia" })).length).toBe(1);
+    expect((await listRestrictedChannelsForAudit(fx.superAdmin, { q: "tidak-ada" })).length).toBe(0);
+  });
+  it("kanal diarsipkan tetap dapat diperiksa (baca-saja); kanal milik Direktur sendiri tidak muncul di daftar pemeriksaan", async () => {
+    const c = await setup();
+    await setChannelArchived(fx.mgr, c.id, { archived: true });
+    expect((await listMessages(fx.superAdmin, c.id)).items).toHaveLength(1);
+    expect((await listRestrictedChannelsForAudit(fx.superAdmin)).find((a) => a.id === c.id)).toMatchObject({ archived: true });
+    await createChannel(fx.superAdmin, { name: "Kanal Direksi" });
+    expect((await listRestrictedChannelsForAudit(fx.superAdmin)).map((a) => a.name)).not.toContain("Kanal Direksi");
   });
 });

@@ -40,7 +40,8 @@ export async function reportMessage(actor: Actor, messageId: string, raw: unknow
   await transaction(async (tx) => {
     const msg = await tx.chatMessage.findUnique({ where: { id: messageId }, select: { id: true, roomId: true, senderId: true } });
     if (!msg) throw Errors.notFound("Pesan");
-    const { room } = await loadRoom(tx, actor, msg.roomId, "read");
+    const { room, access } = await loadRoom(tx, actor, msg.roomId, "read");
+    if (access.auditView) throw Errors.forbidden("Pembukaan untuk pemeriksaan bersifat baca-saja.");
     if (room.kind === "DIRECT") throw Errors.validation("Pesan japri tidak dapat dilaporkan ke HR.", { messageId: "Tidak berlaku" });
     if (msg.senderId === actor.userId) throw Errors.validation("Anda tidak dapat melaporkan pesan sendiri.", { messageId: "Tidak berlaku" });
     const people = await loadPeople(tx, [msg.senderId]);
@@ -65,6 +66,20 @@ export async function listDirectRoomsForAudit(actor: Actor, raw: unknown = {}): 
   const out = rooms.filter((r) => r.lastSeq > BigInt(0)).map((r) => ({ id: r.id, participants: r.members.map((m) => people.get(m.userId)?.name ?? "—"), lastMessageAt: r.lastMessageAt?.toISOString() ?? null, messages: Number(r.lastSeq) }));
   const needle = q?.toLowerCase();
   return needle ? out.filter((r) => r.participants.some((n) => n.toLowerCase().includes(needle))) : out;
+}
+
+export interface AuditChannelDto { id: string; name: string; archived: boolean; members: number; lastMessageAt: string | null; messages: number }
+
+/** Kanal terbatas yang BUKAN milik Direktur untuk diperiksa (`chat:audit_access`). Tidak menambah siapa pun sebagai anggota; pembukaan isi dicatat di Audit Log oleh `listMessages`. */
+export async function listRestrictedChannelsForAudit(actor: Actor, raw: unknown = {}): Promise<AuditChannelDto[]> {
+  assertChatEnabled(); assertCan(actor, "chat:audit_access");
+  const { q } = parseInput(z.object({ q: z.string().trim().max(60).optional() }), raw);
+  const rooms = await prisma.chatRoom.findMany({
+    where: { kind: "CHANNEL", slug: { not: GENERAL_SLUG }, members: { none: { userId: actor.userId } }, ...(q ? { name: { contains: q, mode: "insensitive" as const } } : {}) },
+    include: { _count: { select: { members: true } } },
+    orderBy: [{ lastMessageAt: { sort: "desc", nulls: "last" } }, { name: "asc" }], take: 200,
+  });
+  return rooms.map((r) => ({ id: r.id, name: r.name ?? "", archived: !!r.archivedAt, members: r._count.members, lastMessageAt: r.lastMessageAt?.toISOString() ?? null, messages: Number(r.lastSeq) }));
 }
 
 /** Jaring pengaman: setiap akun aktif menjadi anggota kanal "Umum" (idempoten; dipakai pekerja). Kanal terbatas TIDAK pernah ditambah otomatis. */
