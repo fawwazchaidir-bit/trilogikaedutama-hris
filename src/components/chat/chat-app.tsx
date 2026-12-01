@@ -68,7 +68,7 @@ export function ChatApp({ me, initialRoomId }: { me: Me; initialRoomId: string |
               {me.canCreateChannel && <Button size="sm" onClick={() => setNewChannel(true)} data-testid="channel-new"><Plus className="size-4" />Kanal baru</Button>}
               {me.canCreateChannel && <Button size="sm" onClick={() => setManage(true)} data-testid="channel-manage"><Settings2 className="size-4" />Kelola kanal</Button>}
               {me.canAudit && <Button size="sm" onClick={() => setManageSubjects(true)} data-testid="subjects-manage"><Archive className="size-3.5" />Kelola penugasan</Button>}
-              {me.canAudit && <a href="/obrolan/pemeriksaan" className="inline-flex h-8 items-center gap-1.5 rounded-md border border-brand-200 bg-white px-3 text-sm font-medium text-brand-700 hover:bg-brand-50">Pemeriksaan japri</a>}
+              {me.canAudit && <a href="/obrolan/pemeriksaan" className="inline-flex h-8 items-center gap-1.5 rounded-md border border-brand-200 bg-white px-3 text-sm font-medium text-brand-700 hover:bg-brand-50">Pemeriksaan obrolan</a>}
             </div>
           )}
           <p className="text-xs text-muted" aria-live="polite">{connected ? "Terhubung langsung" : ready ? "Memuat ulang berkala (8 dtk)" : "Memuat…"}</p>

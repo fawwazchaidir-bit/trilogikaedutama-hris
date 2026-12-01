@@ -167,3 +167,22 @@ test("HR mengelola kanal Manajer tanpa menjadi anggota: tidak ada di daftar ruan
   await expect(h.page.getByTestId("archived-channels").getByText(`#${NAME}`)).toBeVisible();   // dibiarkan diarsipkan: tidak mengganggu spesifikasi lain
   await h.close();
 });
+
+test("Direktur memeriksa kanal terbatas tanpa ditambahkan sebagai anggota: baca-saja, tidak ada pemberitahuan, tercatat di Audit Log", async ({ browser }) => {
+  const d = await as(browser, USERS.pimpinan);
+  await expect(sidebar(d.page).getByRole("button", { name: new RegExp(NAME) })).toHaveCount(0);     // bukan anggota → tidak ada di daftar ruangnya
+  await d.page.goto("/obrolan/pemeriksaan");
+  await expect(d.page.getByRole("heading", { name: "Pemeriksaan Obrolan" })).toBeVisible();
+  await d.page.getByRole("link", { name: new RegExp(`# ${NAME}`) }).click();
+  await expect(d.page.getByText(/Anda membuka kanal terbatas ini sebagai Direktur untuk pemeriksaan/)).toBeVisible();
+  await expect(d.page.getByRole("log", { name: "Pesan" }).getByText("Rapat tim jam 10 di ruang A")).toBeVisible();
+  await expect(d.page.getByLabel("Tulis pesan")).toHaveCount(0);                                  // baca-saja
+  const post = await d.page.request.post(`/api/chat/rooms/${roomId}/messages`, { data: { body: "Direktur menulis", clientMsgId: crypto.randomUUID() }, headers: { origin: base } });
+  expect(post.status()).toBe(403);
+  await d.page.goto("/audit-log");
+  await expect(d.page.getByText(new RegExp(`Direktur membuka kanal terbatas "${NAME}" untuk pemeriksaan`)).first()).toBeVisible();
+  await d.close();
+  // Tidak ditambahkan sebagai anggota: pengelola (HR) tetap melihat jumlah anggota yang sama dan Direktur tidak ada di dalamnya.
+  const members = await (await hr.get(`/api/chat/channels/${roomId}/members`)).json();
+  expect(JSON.stringify(members)).not.toContain("Rudi Hartono");
+});

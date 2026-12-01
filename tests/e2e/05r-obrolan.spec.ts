@@ -92,7 +92,7 @@ test("kanal publik: pesan Citra terlihat oleh karyawan lain; HR tidak dapat memb
   expect((await hr.get("/api/chat/audit/rooms")).status()).toBe(403);
   const d = await as(browser, USERS.pimpinan);
   await d.page.goto("/obrolan/pemeriksaan");
-  await expect(d.page.getByRole("heading", { name: "Pemeriksaan Japri" })).toBeVisible();
+  await expect(d.page.getByRole("heading", { name: "Pemeriksaan Obrolan" })).toBeVisible();
   await d.page.getByRole("link", { name: /Budi Santoso ↔ Citra Dewi|Citra Dewi ↔ Budi Santoso/ }).click();
   await expect(d.page.getByText(/Anda membuka japri karyawan sebagai Direktur/)).toBeVisible();
   await expect(log(d.page).getByText("Halo Citra, siap berangkat besok?")).toBeVisible();

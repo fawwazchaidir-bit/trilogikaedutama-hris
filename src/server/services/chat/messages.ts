@@ -127,11 +127,16 @@ async function toDtos(db: Db, actor: Actor, rows: ChatMessage[]): Promise<ChatMe
   return out;
 }
 
-/** Direktur membuka japri orang lain: dicatat di Audit Log (tanpa isi pesan), paling banyak sekali per ruang per 24 jam. */
+/** Direktur membuka japri orang lain ATAU kanal terbatas yang bukan miliknya: dicatat di Audit Log (tanpa isi pesan), paling banyak sekali per ruang per 24 jam. Tidak ada pemberitahuan ke siapa pun. */
 async function auditDirectorRead(actor: Actor, room: ChatRoom): Promise<void> {
+  const action = room.kind === "CHANNEL" ? "chat.channel_audit_read" : "chat.direct_audit_read";
   const since = new Date(Date.now() - 24 * 3_600_000);
-  const recent = await prisma.auditLog.findFirst({ where: { actorId: actor.userId, action: "chat.direct_audit_read", entityId: room.id, createdAt: { gt: since } }, select: { id: true } });
+  const recent = await prisma.auditLog.findFirst({ where: { actorId: actor.userId, action, entityId: room.id, createdAt: { gt: since } }, select: { id: true } });
   if (recent) return;
+  if (room.kind === "CHANNEL") {
+    await writeAudit(prisma, actor, { action, entityType: "ChatRoom", entityId: room.id, summary: `Direktur membuka kanal terbatas "${room.name}" untuk pemeriksaan (baca-saja; isi pesan tidak dicatat)` });
+    return;
+  }
   const members = await prisma.chatMember.findMany({ where: { roomId: room.id }, select: { userId: true } });
   const people = await loadPeople(prisma, members.map((m) => m.userId));
   await writeAudit(prisma, actor, { action: "chat.direct_audit_read", entityType: "ChatRoom", entityId: room.id, summary: `Direktur membuka japri ${members.map((m) => people.get(m.userId)?.name ?? "—").join(" ↔ ")} untuk pemeriksaan` });

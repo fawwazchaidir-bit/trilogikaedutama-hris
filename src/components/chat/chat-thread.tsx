@@ -288,7 +288,7 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
           ]} />
         )}
       </header>
-      {room.auditView && <div className="px-3 pt-2"><Notice tone="warn">Anda membuka japri karyawan sebagai Direktur untuk pemeriksaan. Tampilan ini baca-saja dan pembukaannya tercatat di Audit Log.</Notice></div>}
+      {room.auditView && <div className="px-3 pt-2"><Notice tone="warn">{room.kind === "CHANNEL" ? "Anda membuka kanal terbatas ini sebagai Direktur untuk pemeriksaan; Anda bukan anggotanya." : "Anda membuka japri karyawan sebagai Direktur untuk pemeriksaan."} Tampilan ini baca-saja dan pembukaannya tercatat di Audit Log.</Notice></div>}
       {room.archived && <div className="px-3 pt-2"><Notice>Ruang ini diarsipkan: dapat dibaca tetapi tidak dapat ditulisi.</Notice></div>}
 
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-3 py-3" role="log" aria-live="polite" aria-label="Pesan">

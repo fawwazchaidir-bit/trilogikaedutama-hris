@@ -124,8 +124,10 @@ export async function getRoom(actor: Actor, roomId: string): Promise<ChatRoomDto
   const { room, access } = await loadRoom(prisma, actor, roomId);
   if (access.auditView) {
     const members = await prisma.chatMember.findMany({ where: { roomId }, select: { userId: true } });
+    const base = { id: room.id, subject: null, lastSeq: Number(room.lastSeq), rev: Number(room.rev), lastMessageAt: room.lastMessageAt?.toISOString() ?? null, preview: null, unread: 0, mentionUnread: 0, notifyMode: "NONE" as const, mutedUntil: null, canPost: false, archived: !!room.archivedAt, auditView: true, canManage: false };
+    if (room.kind === "CHANNEL") return { ...base, kind: room.kind, title: room.name ?? "", subtitle: "Kanal terbatas (pemeriksaan Direktur)", restricted: true, memberCount: members.length };
     const people = await loadPeople(prisma, members.map((m) => m.userId));
-    return { id: room.id, kind: room.kind, title: members.map((m) => people.get(m.userId)?.name ?? "—").join(" ↔ "), subtitle: "Japri karyawan (pemeriksaan Direktur)", subject: null, lastSeq: Number(room.lastSeq), rev: Number(room.rev), lastMessageAt: room.lastMessageAt?.toISOString() ?? null, preview: null, unread: 0, mentionUnread: 0, notifyMode: "NONE", mutedUntil: null, canPost: false, archived: !!room.archivedAt, auditView: true, restricted: false, memberCount: null, canManage: false };
+    return { ...base, kind: room.kind, title: members.map((m) => people.get(m.userId)?.name ?? "—").join(" ↔ "), subtitle: "Japri karyawan (pemeriksaan Direktur)", restricted: false, memberCount: null };
   }
   const rooms = await listRooms(actor);
   const found = rooms.find((r) => r.id === roomId);
@@ -239,7 +241,7 @@ const prefsSchema = z.object({
 export async function updateRoomPrefs(actor: Actor, roomId: string, raw: unknown): Promise<void> {
   const input = parseInput(prefsSchema, raw);
   const { room, access } = await loadRoom(prisma, actor, roomId);
-  if (access.auditView) throw Errors.forbidden("Pembukaan japri untuk pemeriksaan bersifat baca-saja.");
+  if (access.auditView) throw Errors.forbidden("Pembukaan untuk pemeriksaan bersifat baca-saja.");
   await ensureMember(prisma, room, actor.userId);
   await prisma.chatMember.update({
     where: { roomId_userId: { roomId, userId: actor.userId } },
