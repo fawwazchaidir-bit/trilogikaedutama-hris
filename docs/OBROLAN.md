@@ -35,13 +35,26 @@ Rancangan dan pertimbangannya ada di dokumen rancangan teknis (PDF) yang disetuj
 
 ### Gambar di Obrolan (27 Nov 2026)
 
-- **Pengaturan global oleh Direktur** (Pengaturan → *Obrolan: gambar*): sakelar Aktif/Mati untuk **semua peran, termasuk Magang**, dan batas ukuran per gambar (1–10 MB, bawaan 5). **Bawaan MATI** (privasi); perubahan tercatat di Audit Log (`settings.chat_update`). Tidak ada pengaturan per kanal.
+- **Pengaturan global oleh Direktur** (Pengaturan → *Obrolan: gambar dan berkas*): sakelar Aktif/Mati untuk **semua peran, termasuk Magang**, dan batas ukuran per gambar (1–10 MB, bawaan 5). **Bawaan MATI** (privasi); perubahan tercatat di Audit Log (`settings.chat_update`). Tidak ada pengaturan per kanal.
 - **Jenis berkas:** hanya **JPG, PNG, WebP**, dicek dari **isi berkas** (bukan ekstensi). SVG, GIF, PDF, dan lainnya ditolak. Gambar **selalu diproses ulang di server menjadi JPEG**: EXIF/GPS dibuang, orientasi diterapkan, diperkecil (sisi terpanjang ≤ 1600 px), latar transparan menjadi putih. Berkas berbahaya yang menyamar tidak lolos; gambar rusak ditolak dengan pesan jelas.
 - **Cara kirim:** tombol **Gambar**, tempel dari papan klip (**Ctrl+V**), atau seret-lepas ke kotak tulis. Maks. **4 gambar per pesan** (dengan atau tanpa keterangan teks; pesan boleh berisi gambar saja) dan **60 gambar per pengguna per jam**. Satu permintaan multipart (`payload` + `image`); gambar dan pesan disimpan **satu transaksi**, kirim ulang (`clientMsgId` sama) tidak menggandakan.
 - **Tampilan:** thumbnail di pesan, klik untuk memperbesar. Pratinjau daftar ruang "📷 Foto". Push desktop tidak menampilkan gambar (tetap tanpa isi pesan).
 - **Akses:** gambar dibuka lewat `/api/files/:id` (kind `CHAT_IMAGE`, `private, no-store`) **hanya oleh yang berhak membaca ruangnya** (anggota; Direktur untuk pemeriksaan japri/kanal terbatas, tercatat). HR tidak dapat membuka gambar japri; non-anggota kanal terbatas ditolak. **Pesan yang dihapus pengirim atau disembunyikan moderator → gambarnya tidak dapat dibuka siapa pun.**
 - **Retensi:** gambar ikut masa simpan pesan (bawaan 6 bulan): saat pesan dibersihkan, **berkas dihapus permanen** dan baris `chat_attachments` menyisakan jejak (ukuran, waktu, `purgedAt`); tampil "Gambar telah dibersihkan sesuai masa simpan". Ruang `legalHold` ditahan.
 - **Privasi:** gambar tersimpan di basis data sehingga **ikut cadangan** selama masa simpan, sama seperti catatan foto absensi. Ingatkan karyawan agar tidak mengirim gambar dokumen pribadi atau slip gaji di kanal.
+
+### Berkas di Obrolan (1 Des 2026)
+
+Berkas (PDF, dokumen kantor, CSV, teks) dikirim lewat tombol **Gambar/berkas** yang sama dengan gambar dan **memakai sakelar global yang sama** (Pengaturan → *Obrolan: gambar dan berkas*; bawaan **mati**; semua peran termasuk Magang).
+
+- **Jenis diizinkan** — ditentukan dari **isi berkas**, bukan ekstensi atau Content-Type: **PDF**, **Word (.docx)**, **Excel (.xlsx)**, **PowerPoint (.pptx)** berformat OOXML **tanpa makro**, serta **CSV** dan **TXT** (UTF-8 bersih; ekstensinya `.csv`/`.txt`).
+- **Ditolak:** program/skrip yang dapat dijalankan, arsip (ZIP/RAR/7z), SVG/HTML, Office lama (.doc/.xls/.ppt), format bermakro (.docm/.xlsm/.pptm; juga `vbaProject.bin` / `macroEnabled` di dalam .docx dll.), berkas rusak atau kosong, dan teks biner bernama `.txt`. Pemeriksa hanya **mendaftar isi paket OOXML** (tanpa mengekstrak; menolak > 5.000 entri atau > 200 MB terurai).
+- **Batas:** **5 MB per berkas** (tetap; batas 1–10 MB pada pengaturan hanya untuk gambar); **4 lampiran per pesan, gambar + berkas digabung**; 60 lampiran per pengguna per jam (digabung).
+- **Nama:** nama tampil dirapikan (jalur folder, karakter kontrol, dan pembalik arah teks dibuang; ekstensi dipaksa sesuai hasil deteksi sehingga `fatura‮gpj.exe` tidak menyamar).
+- **Akses & unduhan:** `/api/files/:id` (kind `CHAT_FILE`), aturan sama dengan gambar (hanya yang berhak membaca ruangnya; pesan dihapus/disembunyikan/dibersihkan → tak dapat dibuka). **Selalu `Content-Disposition: attachment`** + `nosniff` + CSP sandbox + `private, no-store`: tidak pernah dirender di dalam portal.
+- **Retensi:** ikut pesan (bawaan 6 bulan) — berkas dihapus permanen, jejak (nama, ukuran, waktu) tetap; ikut cadangan basis data selama masa simpan.
+- **Batas yang diakui:** **tidak ada pemindai virus**. Hanya jenis berkas yang diperiksa; isi PDF/Office yang sah tetap bisa memuat tautan atau konten menipu, dan sel CSV berawalan `=`/`+`/`-`/`@` dapat dieksekusi sebagai rumus bila dibuka di Excel. Ingatkan karyawan untuk memperlakukannya seperti berkas dari pihak luar.
+
 - Diuji: `tests/integration/chat-images.test.ts` (14: pengaturan, jenis berkas, EXIF/orientasi/ukuran, batas per pesan & per jam, idempotensi, Magang, akses japri/kanal, dihapus/disembunyikan, retensi, parser multipart) dan e2e `05rr-chat-images`; 7 mutasi tertangkap.
 
 ### Arsip utas penugasan (27 Nov 2026)
@@ -101,7 +114,7 @@ Tabel `chat_rooms`, `chat_members`, `chat_messages`, `chat_mentions`, `chat_mess
 
 ## Yang sengaja belum ada
 
-Lampiran selain gambar (PDF/dokumen), pencarian pesan, grup privat > 2 orang, ekspor percakapan, pembisuan per-orang oleh moderator (moderasi = menyembunyikan pesan), panggilan suara/video, reaksi emoji, indikator mengetik. Push di iOS hanya bekerja bila portal dipasang ke layar utama (batasan platform, sama dengan notifikasi desktop yang ada).
+Pemindai virus untuk berkas, pencarian pesan, grup privat > 2 orang, ekspor percakapan, pembisuan per-orang oleh moderator (moderasi = menyembunyikan pesan), panggilan suara/video, reaksi emoji, indikator mengetik. Push di iOS hanya bekerja bila portal dipasang ke layar utama (batasan platform, sama dengan notifikasi desktop yang ada).
 
 ## Privasi dan kepatuhan
 

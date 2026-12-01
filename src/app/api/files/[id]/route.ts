@@ -13,7 +13,7 @@ export const GET = route<{ id: string }>(async ({ actor, params }) => {
       "Content-Type": file.mimeType,
       "Content-Length": String(file.size),
       // Lampiran diunduh (bukan dirender inline di origin kita); logo/foto boleh inline.
-      "Content-Disposition": `${isPdf || file.kind === "LEAVE_ATTACHMENT" || file.kind === "TRAINING_DOCUMENT" ? "attachment" : "inline"}; filename="${file.originalName}"`,
+      "Content-Disposition": `${isPdf || file.kind === "LEAVE_ATTACHMENT" || file.kind === "TRAINING_DOCUMENT" || file.kind === "CHAT_FILE" ? "attachment" : "inline"}; filename="${file.originalName.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(file.originalName)}`,
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'none'; sandbox",
       // Logo & foto profil boleh disimpan cache pribadi 1 jam; berkas sensitif (foto absensi berwajah, lampiran cuti/sakit) TIDAK PERNAH.

@@ -186,6 +186,13 @@ enum FileKind {
   LETTER_EVIDENCE
   /// Gambar yang dikirim di Obrolan (JPEG hasil proses ulang server: EXIF dibuang, diperkecil); dibuka hanya oleh yang berhak membaca ruangnya.
   CHAT_IMAGE
+  /// Berkas yang dikirim di Obrolan (PDF, Word/Excel/PowerPoint tanpa makro, CSV, TXT; maks. 5 MB); selalu diunduh, dibuka hanya oleh yang berhak membaca ruangnya.
+  CHAT_FILE
+}
+
+enum ChatAttachmentKind {
+  IMAGE
+  FILE
 }
 
 enum LateDeductionMode {
@@ -1500,12 +1507,12 @@ model OvertimeRequest {
 /// Catatan penilaian lokasi untuk setiap check-in/out saat absensi berbasis lokasi aktif (termasuk yang ditolak).
 /// Foto absensi (check-in/out) yang sudah DICAP server: waktu server + koordinat + nama. Append-only (bukti).
 model AttendancePhoto {
-  id           String    @id @default(uuid()) @db.Uuid
-  attendanceId String?   @db.Uuid
-  employeeId   String    @db.Uuid
+  id           String     @id @default(uuid()) @db.Uuid
+  attendanceId String?    @db.Uuid
+  employeeId   String     @db.Uuid
   kind         PunchKind
   /// NULL setelah foto dihapus oleh retensi (jejak teks cap tetap ada).
-  fileId       String?   @unique @db.Uuid
+  fileId       String?    @unique @db.Uuid
   /// Waktu server yang tercetak pada foto (sama dengan waktu check-in/out yang dicatat).
   capturedAt   DateTime
   lat          Float?
@@ -1521,7 +1528,7 @@ model AttendancePhoto {
   faceScore    Float?
   /// Catatan alasan dari karyawan bila wajah tidak terdeteksi (mis. "dinas luar, foto lokasi").
   faceNote     String?
-  createdAt    DateTime  @default(now())
+  createdAt    DateTime   @default(now())
 
   attendance Attendance? @relation(fields: [attendanceId], references: [id], onDelete: SetNull)
   employee   Employee    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
@@ -2928,7 +2935,7 @@ model ChatMessage {
   purgedAt     DateTime?
   createdAt    DateTime        @default(now())
 
-  room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  room        ChatRoom         @relation(fields: [roomId], references: [id], onDelete: Restrict)
   attachments ChatAttachment[]
 
   @@unique([roomId, seq])
@@ -2940,16 +2947,21 @@ model ChatMessage {
 
 /// Gambar pada pesan Obrolan. Berkas ada di stored_files (CHAT_IMAGE); setelah retensi `fileId` NULL dan `purgedAt` terisi (jejak ukuran tetap).
 model ChatAttachment {
-  id        String    @id @default(uuid()) @db.Uuid
-  messageId String    @db.Uuid
-  roomId    String    @db.Uuid
-  senderId  String    @db.Uuid
-  fileId    String?   @unique @db.Uuid
-  width     Int
-  height    Int
+  id        String             @id @default(uuid()) @db.Uuid
+  messageId String             @db.Uuid
+  roomId    String             @db.Uuid
+  senderId  String             @db.Uuid
+  fileId    String?            @unique @db.Uuid
+  kind      ChatAttachmentKind @default(IMAGE)
+  /// Gambar: lebar/tinggi. Berkas: kosong.
+  width     Int?
+  height    Int?
+  /// Berkas: nama tampil (sudah dirapikan) dan jenis isi; kosong untuk gambar.
+  fileName  String?
+  mimeType  String?
   size      Int
-  position  Int       @default(0)
-  createdAt DateTime  @default(now())
+  position  Int                @default(0)
+  createdAt DateTime           @default(now())
   purgedAt  DateTime?
 
   message ChatMessage @relation(fields: [messageId], references: [id], onDelete: Restrict)

@@ -16,8 +16,10 @@ import {
 import { canEditMessage, dedupeRefs, isUuid, normalizeBody, parseMentions, snippet } from "@/lib/chat/logic";
 import { assertChatEnabled, assertUuidOr404, ensureMember, loadPeople, loadRoom, resolveAccess, subjectAccess, type Db, type Who } from "./shared";
 import { enqueueChatPush } from "./push";
-import { assertCanSendImages, processChatImage, type ProcessedImage } from "./images";
+import { assertCanSendAttachments, processChatImage, type ProcessedImage } from "./images";
+import type { ChatUpload } from "@/lib/chat/types";
 import { storeFile } from "../files";
+import { CHAT_FILE_MAX_BYTES, displayFileName, sniffChatFile } from "@/lib/chat/file-sniff";
 import { processDeliveries } from "../../notify/deliveries";
 import { liveTaskWhere } from "../training/shared";
 
@@ -107,7 +109,7 @@ async function toDtos(db: Db, actor: Actor, rows: ChatMessage[]): Promise<ChatMe
   const mine = await db.chatMention.findMany({ where: { userId: actor.userId, messageId: { in: rows.map((r) => r.id) } }, select: { messageId: true } });
   const mentioned = new Set(mine.map((m) => m.messageId));
   const replyBy = new Map(replies.map((r) => [r.id, r]));
-  const atts = await db.chatAttachment.findMany({ where: { messageId: { in: rows.map((r) => r.id) } }, orderBy: { position: "asc" }, select: { id: true, messageId: true, fileId: true, width: true, height: true } });
+  const atts = await db.chatAttachment.findMany({ where: { messageId: { in: rows.map((r) => r.id) } }, orderBy: { position: "asc" }, select: { id: true, messageId: true, fileId: true, kind: true, width: true, height: true, fileName: true, mimeType: true, size: true } });
   const out: ChatMessageDto[] = [];
   for (const r of rows) {
     const deleted = !!r.deletedAt;
@@ -120,8 +122,10 @@ async function toDtos(db: Db, actor: Actor, rows: ChatMessage[]): Promise<ChatMe
       mine: r.senderId === actor.userId, edited: !!r.editedAt, createdAt: r.createdAt.toISOString(),
       replyTo: reply ? { id: reply.id, senderName: people.get(reply.senderId)?.name ?? "—", snippet: reply.deletedAt ? "Pesan dihapus" : reply.body ? snippet(reply.body, 60) : "—" } : null,
       refs, mentionedMe: mentioned.has(r.id),
-      images: deleted || purged ? [] : atts.filter((a) => a.messageId === r.id && a.fileId).map((a) => ({ id: a.id, url: `/api/files/${a.fileId}`, width: a.width, height: a.height })),
-      imagesPurged: !deleted && atts.some((a) => a.messageId === r.id && !a.fileId),
+      images: deleted || purged ? [] : atts.filter((a) => a.messageId === r.id && a.kind === "IMAGE" && a.fileId && a.width && a.height).map((a) => ({ id: a.id, url: `/api/files/${a.fileId}`, width: a.width!, height: a.height! })),
+      imagesPurged: !deleted && atts.some((a) => a.messageId === r.id && a.kind === "IMAGE" && !a.fileId),
+      files: deleted || purged ? [] : atts.filter((a) => a.messageId === r.id && a.kind === "FILE" && a.fileId).map((a) => ({ id: a.id, url: `/api/files/${a.fileId}`, name: a.fileName ?? "berkas", mimeType: a.mimeType ?? "application/octet-stream", size: a.size })),
+      filesPurged: !deleted && atts.some((a) => a.messageId === r.id && a.kind === "FILE" && !a.fileId),
     });
   }
   return out;
@@ -180,20 +184,26 @@ async function eligibleMentionIds(tx: Tx, room: ChatRoom, sender: Actor, ids: st
 }
 
 /** Kirim pesan. `images` = byte mentah gambar (opsional; maks. 4): diperiksa, diproses ulang jadi JPEG, dan disimpan satu transaksi dengan pesannya. Pesan boleh berisi gambar saja. */
-export async function sendMessage(actor: Actor, roomId: string, raw: unknown, images: Uint8Array[] = []): Promise<ChatMessageDto> {
+export async function sendMessage(actor: Actor, roomId: string, raw: unknown, images: Uint8Array[] = [], files: ChatUpload[] = []): Promise<ChatMessageDto> {
   assertChatEnabled();
   const input = parseInput(sendSchema, raw);
-  const body = cleanBody(input.body, images.length > 0);
+  const body = cleanBody(input.body, images.length + files.length > 0);
   const refs = dedupeRefs((input.refs ?? []) as ChatRef[]);
   const parsed = parseMentions(body);
   if (parsed.userIds.length > CHAT_LIMITS.maxMentions) throw Errors.validation(`Maksimal ${CHAT_LIMITS.maxMentions} sebutan per pesan.`, { body: "Terlalu banyak sebutan" });
   await takeSendToken(actor.userId);
-  // Gambar diproses SEBELUM transaksi (pengolahan gambar tidak boleh menahan transaksi basis data).
-  let processed: ProcessedImage[] = [];
-  if (images.length > 0) {
-    const s = await assertCanSendImages(actor, images.length);
-    processed = [];
+  // Gambar diproses dan berkas diperiksa SEBELUM transaksi (pengolahan tidak boleh menahan transaksi basis data).
+  const processed: ProcessedImage[] = [];
+  const checkedFiles: { name: string; bytes: Uint8Array }[] = [];
+  if (images.length + files.length > 0) {
+    const s = await assertCanSendAttachments(actor, images.length + files.length);
     for (const img of images) processed.push(await processChatImage(img, s.maxMb));
+    for (const f of files) {
+      const t = sniffChatFile(f.bytes, f.name);
+      if (f.bytes.byteLength > CHAT_FILE_MAX_BYTES) throw Errors.validation("Ukuran berkas maksimal 5 MB.", { files: "Berkas terlalu besar" });
+      if (!t) throw Errors.validation(`Jenis berkas "${displayFileName(f.name, "").replace(/\.$/, "")}" tidak diizinkan. Gunakan PDF, Word, Excel, PowerPoint (tanpa makro), CSV, atau TXT.`, { files: "Jenis berkas tidak diizinkan" });
+      checkedFiles.push(f);
+    }
   }
 
   let pushed = 0;
@@ -217,6 +227,11 @@ export async function sendMessage(actor: Actor, roomId: string, raw: unknown, im
     for (const [i, p] of processed.entries()) {
       const f = await storeFile(actor, "CHAT_IMAGE", { name: `obrolan-${seq}-${i + 1}.jpg`, bytes: p.jpeg }, tx);
       await tx.chatAttachment.create({ data: { messageId: created.id, roomId, senderId: actor.userId, fileId: f.id, width: p.width, height: p.height, size: p.jpeg.byteLength, position: i } });
+    }
+    for (const [j, up] of checkedFiles.entries()) {
+      const f = await storeFile(actor, "CHAT_FILE", { name: up.name, bytes: up.bytes }, tx);
+      const row = await tx.storedFile.findUniqueOrThrow({ where: { id: f.id }, select: { originalName: true } });
+      await tx.chatAttachment.create({ data: { messageId: created.id, roomId, senderId: actor.userId, kind: "FILE", fileId: f.id, fileName: row.originalName, mimeType: f.mimeType, size: f.size, position: processed.length + j } });
     }
     const mentionIds = await eligibleMentionIds(tx, room, actor, parsed.userIds);
     if (mentionIds.length) await tx.chatMention.createMany({ data: mentionIds.map((userId) => ({ messageId: created.id, userId, roomId, seq })), skipDuplicates: true });

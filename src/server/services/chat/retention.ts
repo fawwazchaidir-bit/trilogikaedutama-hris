@@ -15,13 +15,13 @@ export async function purgeExpiredMessages(now: Date = new Date()): Promise<{ pu
     WHERE "createdAt" < ${cutoff} AND "purgedAt" IS NULL AND "body" IS NOT NULL
       AND "roomId" NOT IN (SELECT id FROM chat_rooms WHERE "legalHold")`;
   await prisma.$executeRaw`DELETE FROM chat_message_revisions r USING chat_messages m WHERE m.id = r."messageId" AND m."purgedAt" IS NOT NULL`;
-  // Gambar pada pesan yang sudah dibersihkan ikut dihapus PERMANEN (berkas dihapus; jejak ukuran & waktu tetap di chat_attachments).
+  // Gambar dan berkas pada pesan yang sudah dibersihkan ikut dihapus PERMANEN (berkas dihapus; jejak ukuran & waktu tetap di chat_attachments).
   const files = await prisma.chatAttachment.findMany({ where: { fileId: { not: null }, message: { purgedAt: { not: null } } }, select: { fileId: true } });
   const ids = files.map((f) => f.fileId!).filter(Boolean);
   if (ids.length) {
     await prisma.$transaction([
       prisma.chatAttachment.updateMany({ where: { fileId: { in: ids } }, data: { fileId: null, purgedAt: now } }),
-      prisma.storedFile.deleteMany({ where: { id: { in: ids }, kind: "CHAT_IMAGE" } }),
+      prisma.storedFile.deleteMany({ where: { id: { in: ids }, kind: { in: ["CHAT_IMAGE", "CHAT_FILE"] } } }),
     ]);
   }
   return { purged: Number(purged), months };

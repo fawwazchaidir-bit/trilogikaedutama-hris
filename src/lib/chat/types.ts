@@ -24,6 +24,7 @@ export const CHAT_LIMITS = {
   newDirectPerMinute: 10,
   pageSize: 50,
   /** Gambar per pesan, batas kirim gambar per pengguna per jam, dan sisi terpanjang gambar tersimpan (px). */
+  /** Lampiran (gambar + berkas digabung) per pesan dan per pengguna per jam. */
   maxImagesPerMessage: 4,
   imagesPerHour: 60,
   imageMaxSide: 1600,
@@ -63,9 +64,15 @@ export interface ChatMessageDto {
   /** Gambar pada pesan (url hanya dapat dibuka oleh yang berhak membaca ruangnya). `imagesPurged`: ada gambar yang sudah dihapus retensi. */
   images: ChatImageDto[];
   imagesPurged: boolean;
+  /** Berkas (PDF/Office/CSV/TXT) pada pesan; selalu diunduh, tidak dibuka inline. `filesPurged`: ada berkas yang sudah dihapus retensi. */
+  files: ChatFileDto[];
+  filesPurged: boolean;
 }
 
 export interface ChatImageDto { id: string; url: string; width: number; height: number }
+/** Berkas mentah dari klien (diperiksa isinya oleh server). */
+export interface ChatUpload { name: string; bytes: Uint8Array }
+export interface ChatFileDto { id: string; url: string; name: string; mimeType: string; size: number }
 
 export interface ChatRoomDto {
   id: string; kind: ChatRoomKindValue; title: string; subtitle: string | null;
