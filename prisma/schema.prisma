@@ -565,6 +565,9 @@ model LetterDocument {
   pdfSha256          String?
   snapshot           Json?
   issuedById         String?           @db.Uuid
+  /// Draf yang dibuang pembuatnya (soft delete): hanya dari Draf yang belum bernomor; tidak tampil, tidak dapat dibuka, tidak dapat dipulihkan.
+  discardedAt        DateTime?
+  discardedById      String?           @db.Uuid
 
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
@@ -576,6 +579,7 @@ model LetterDocument {
   @@unique([series, seqYear, seqNo])
   @@index([creatorId, status])
   @@index([signerId, status])
+  @@index([discardedAt])
   @@map("letter_documents")
 }
 

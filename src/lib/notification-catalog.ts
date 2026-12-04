@@ -107,6 +107,7 @@ export const NOTIF_TYPES: readonly NotifTypeDef[] = [
   d("letter.returned", "surat", "Surat dikembalikan untuk revisi", "Penandatangan meminta perbaikan pada surat Anda."),
   d("letter.rejected", "surat", "Surat ditolak penandatangan", "Penandatangan menolak surat Anda."),
   d("letter.cancelled", "surat", "Surat dibatalkan", "Surat terbit Anda dibatalkan; hentikan pemakaian salinan lama."),
+  d("letter.discarded", "surat", "Draf surat Anda dihapus", "Direktur atau Admin/HR membuang draf surat buatan Anda (draf yang Anda buang sendiri tidak dinotifikasi)."),
   d("letter.takeover", "surat", "Surat Anda diambil alih Direktur", "Direktur mengambil alih surat yang diajukan kepada Anda.", ALL, { note: "Bagi penandatangan semula" }),
   d("letter.deal", "surat", "Penawaran berstatus Deal", "Penawaran yang Anda buat dinyatakan Deal."),
   d("letter.followup", "surat", "Pengingat follow-up penawaran", "Jadwal follow-up penawaran jatuh tempo atau terlambat."),

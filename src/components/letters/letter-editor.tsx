@@ -59,6 +59,7 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [dialog, setDialog] = useState<null | "return" | "reject" | "cancel">(null);
   const [confirmApprove, setConfirmApprove] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [note, setNote] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const editable = d.can.edit;
@@ -67,8 +68,11 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
   const metaRef = useRef(meta);
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
   const persistRef = useRef<() => Promise<boolean>>(async () => false);
+  /** Sedang/sudah membuang draf: simpan otomatis tidak boleh berjalan lagi (surat sudah tidak ada) dan galatnya tidak ditampilkan. */
+  const discarding = useRef(false);
 
   const schedule = useCallback(() => {
+    if (discarding.current) return;
     setSave("dirty");
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => { void persistRef.current(); }, 1500);
@@ -84,6 +88,7 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
   useEffect(() => { sigsRef.current = sigs; }, [sigs]);
 
   const persist = useCallback(async (): Promise<boolean> => {
+    if (discarding.current) return false;
     const m = metaRef.current; const ed = editorRef.current;
     setSave("saving");
     try {
@@ -97,6 +102,7 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
       dirtyBody.current = false; sigsDirty.current = false; setD(next); setErrors({}); setSave("saved"); setPdfKey((k) => k + 1);
       return true;
     } catch (e) {
+      if (discarding.current) return false;   // simpan yang masih di jalan kalah balapan dengan pembuangan (404): bukan galat bagi pengguna
       setSave("error"); setErrors((e as { fieldErrors?: Record<string, string> }).fieldErrors ?? {}); toast.error(errorMessage(e)); return false;
     }
   }, [initial.id, initial.kind, toast]);
@@ -139,6 +145,19 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
   /** Menerbitkan surat tidak dapat diulang (nomor resmi, tanda tangan, PDF terkunci). Di layar sempit tombolnya menempel di dasar layar dan mudah tersentuh tak sengaja saat menggulir pratinjau → minta konfirmasi. Desktop: langsung. */
   const approve = () => { if (window.matchMedia("(max-width: 1023px)").matches) setConfirmApprove(true); else void act("approve"); };
   const reviewBar = d.can.review || d.can.cosign;
+  /** Buang draf: batalkan simpan otomatis yang tertunda (agar tidak menyimpan ke surat yang sudah tidak ada), lalu kembali ke daftar. */
+  async function discard() {
+    setBusy("discard");
+    discarding.current = true;
+    try {
+      if (timer.current) clearTimeout(timer.current);
+      await api(`/api/letters/${initial.id}`, { method: "DELETE" });
+      toast.success("Draf surat dibuang.");
+      setDiscardOpen(false);
+      router.push("/persuratan"); router.refresh();
+    } catch (e) { discarding.current = false; toast.error(errorMessage(e)); setBusy(null); }
+  }
+
   const numberText = d.number ?? "Nomor diberikan saat disetujui";
   const pdfUrl = `/api/letters/${d.id}/pdf?v=${pdfKey}`;
   const signerName = useMemo(() => signers.find((s) => s.userId === meta.signerId)?.name ?? d.signerName, [signers, meta.signerId, d.signerName]);
@@ -157,6 +176,7 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
             </span>
           )}
           {d.can.submit && <Button variant="primary" loading={busy === "submit"} onClick={() => void act("submit")}><Send className="size-4" />Ajukan ke penandatangan</Button>}
+          {d.can.discard && <Button variant="danger" loading={busy === "discard"} disabled={save === "saving"} onClick={() => setDiscardOpen(true)}><Trash2 className="size-4" />Hapus draf</Button>}
           {d.can.withdraw && <Button loading={busy === "withdraw"} onClick={() => void act("withdraw")}><Undo2 className="size-4" />Tarik kembali</Button>}
           {/* Keputusan penandatangan. Desktop (lg:contents): tombol tetap di header. Ponsel: bilah menempel tepat di atas menu bawah, sehingga tetap terjangkau setelah membaca seluruh pratinjau. */}
           {reviewBar && (
@@ -306,6 +326,13 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
         onConfirm={() => { void act("approve").finally(() => setConfirmApprove(false)); }}>
         <p className="text-sm text-ink-soft"><span className="font-medium text-ink">{d.typeName}</span>{d.subject ? ` — ${d.subject}` : ""}</p>
       </ConfirmDialog>
+
+      <Dialog open={discardOpen} onClose={() => (busy === "discard" ? undefined : setDiscardOpen(false))} size="sm" title="Hapus draf surat?"
+        description="Draf ini belum bernomor, sehingga tidak ada nomor yang terbuang. Setelah dihapus, draf tidak tampil lagi di daftar dan tidak dapat dipulihkan (jejaknya tetap tercatat di Audit Log)."
+        footer={<><Button onClick={() => setDiscardOpen(false)} disabled={busy === "discard"}>Batal</Button><Button variant="danger" loading={busy === "discard"} onClick={() => void discard()}>Ya, hapus draf</Button></>}>
+        <p className="text-sm text-ink-soft">{d.typeName}{d.subject ? ` — ${d.subject}` : ""}</p>
+        {!d.can.edit && <p className="mt-2 text-sm text-ink-soft">Draf ini dibuat oleh {d.creatorName}. Pembuat akan menerima notifikasi bahwa drafnya dihapus oleh Anda.</p>}
+      </Dialog>
 
       <Dialog open={dialog !== null} onClose={() => setDialog(null)} size="sm"
         title={dialog === "return" ? "Kembalikan untuk revisi" : dialog === "reject" ? "Tolak surat" : "Batalkan surat terbit"}
