@@ -5,7 +5,9 @@ responsif (komputer & ponsel), tampilan mengikuti aplikasi invoice Trilogika aga
 
 **Satu portal, satu akun:** HRIS (di bawah) + modul **Training & Operations** untuk mengelola proyek/pelaksanaan pelatihan dari persiapan sampai penutupan — lihat [bagian modul](#trilogika-internal-portal--training--operations) dan [docs/TRAINING-OPS.md](docs/TRAINING-OPS.md). Modul baru **mati secara bawaan** (`TRAINING_MODULE_ENABLED`).
 
-> **Bukan mockup.** Setiap tombol terhubung ke database PostgreSQL dan diuji: 713 tes unit/integrasi (terhadap PostgreSQL sungguhan; 2 dilewati)
+> **Status: sudah go-live di produksi sejak ±pertengahan November 2026** (dicatat 7 Des 2026). Perubahan apa pun kini menyentuh data karyawan nyata — ikuti urutan pembaruan di [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+> **Bukan mockup.** Setiap tombol terhubung ke database PostgreSQL dan diuji: 2.038 tes unit/integrasi (terhadap PostgreSQL sungguhan; 2 dilewati — per 6 Des 2026)
 > dan 100 tes E2E di browser (login → absensi → pengajuan → persetujuan → penggajian → slip PDF → pembatalan/revisi → 2FA → lembur → laporan → surat tugas & uang harian → dokumen kontrak → kebijakan cuti → proyek pelatihan).
 > Data demo bersifat fiktif. **Baca [docs/KEPUTUSAN-BISNIS.md](docs/KEPUTUSAN-BISNIS.md) sebelum dipakai operasional.**
 
