@@ -1,4 +1,5 @@
 "use client";
+import { PdfPreview } from "@/components/pdf-preview";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -141,7 +142,7 @@ export function FooterSettings({ footer }: { footer: DocFooter }) {
           <Button loading={busy === "preview"} disabled={!canSend} onClick={() => void preview()}>Pratinjau PDF</Button>
           <Button onClick={() => { setF((x) => ({ ...x, ...STYLE_DEFAULTS })); setSize(String(DEFAULT_FOOTER.size)); }}>Kembalikan gaya bawaan</Button>
         </div>
-        {pdfUrl && <iframe title="Pratinjau PDF kaki halaman" src={pdfUrl} className="h-[34rem] w-full max-w-2xl rounded-md border border-line bg-white" />}
+        {pdfUrl && <PdfPreview title="Pratinjau PDF kaki halaman" src={pdfUrl} className="h-[34rem] w-full max-w-2xl rounded-md border border-line bg-white" />}
       </div>
     </Card>
   );

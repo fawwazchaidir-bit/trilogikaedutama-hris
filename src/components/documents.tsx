@@ -1,4 +1,5 @@
 "use client";
+import { PdfPreview } from "@/components/pdf-preview";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Archive, Download, ExternalLink, FileText, Plus, Upload } from "lucide-react";
@@ -46,8 +47,8 @@ export function PdfViewButton({ doc, label = "Lihat" }: { doc: Pick<DocumentDto,
           <a href={doc.downloadUrl} className="inline-flex h-10 items-center gap-2 rounded-md border border-line bg-white px-4 text-sm font-medium hover:bg-canvas"><Download className="size-4" />Unduh PDF</a>
           <Button onClick={() => setOpen(false)}>Tutup</Button>
         </>}>
-        <iframe src={`${doc.viewUrl}#view=FitH`} title={`Pratinjau PDF: ${doc.title}`} className="h-[65vh] w-full rounded-md border border-line bg-canvas" />
-        <p className="mt-2 text-xs text-muted">Bila PDF tidak tampil di sini (mis. sebagian peramban ponsel), gunakan “Buka di tab baru” atau “Unduh PDF”.</p>
+        <PdfPreview src={`${doc.viewUrl}#view=FitH`} title={`Pratinjau PDF: ${doc.title}`} toolbarTop="top-0" className="h-[65vh] w-full rounded-md border border-line bg-canvas" />
+        <p className="mt-2 text-xs text-muted">Bila PDF tidak tampil di sini, gunakan “Buka di tab baru” atau “Unduh PDF”.</p>
       </Dialog>
     </>
   );

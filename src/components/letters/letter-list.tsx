@@ -31,7 +31,7 @@ export function LetterTable({ items, showCreator }: { items: LetterDto[]; showCr
               <Td long label="Perihal">{l.subject ? <div className="min-w-48 max-w-md">{l.subject}</div> : <span className="text-muted">—</span>}</Td>
               {showCreator && <Td label="Pembuat">{l.creatorName}</Td>}
               <Td label="Penandatangan">{l.signerName ?? <span className="text-muted">Belum dipilih</span>}</Td>
-              <Td label="Status"><Badge tone={TONE[l.status]}>{l.statusLabel}</Badge></Td>
+              <Td long label="Status"><Badge tone={TONE[l.status]}>{l.statusLabel}</Badge></Td>
               <Td label="Diperbarui">{date(l.updatedAt)}</Td>
             </Tr>
           ))}

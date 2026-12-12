@@ -1,4 +1,5 @@
 "use client";
+import { PdfPreview } from "@/components/pdf-preview";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -67,7 +68,7 @@ export function KopSettings({ kop, kopRule }: { kop: LetterSettingsDto["kop"]; k
           <Button variant="primary" loading={busy === "save"} disabled={rule === kopRule} onClick={() => void save()}>Simpan kop</Button>
           <Button loading={busy === "preview"} onClick={() => void preview()}>Pratinjau PDF</Button>
         </div>
-        {pdfUrl && <iframe title="Pratinjau PDF kop surat" src={pdfUrl} className="h-[34rem] w-full max-w-2xl rounded-md border border-line bg-white" />}
+        {pdfUrl && <PdfPreview title="Pratinjau PDF kop surat" src={pdfUrl} className="h-[34rem] w-full max-w-2xl rounded-md border border-line bg-white" />}
       </div>
     </Card>
   );
