@@ -27,7 +27,7 @@ export default async function MyLeavesPage() {
           ? <Notice tone="info">Kebijakan cuti Anda: <strong>{policy.policy.quotaDays} hari/tahun</strong>, berhak sejak {formatDateLong(policy.policy.eligibleFrom)}{policy.policy.custom ? " (kebijakan khusus)" : ""}.</Notice>
           : <Notice tone="warn">Anda <strong>belum berhak cuti tahunan</strong> — hak cuti Anda mulai {formatDateLong(policy.policy.eligibleFrom)}. Sampai saat itu, pengajuan cuti tidak dapat diproses; izin dan sakit tetap dapat diajukan.</Notice>}
       </div>
-      <div className="mb-4 grid gap-3 sm:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Tile label={`Saldo cuti ${year}`} value={`${balance.balance} hari`} />
         <Tile label="Menunggu persetujuan" value={`${balance.reserved} hari`} hint="dicadangkan dari saldo" tone={balance.reserved ? "amber" : undefined} />
         <Tile label="Tersedia diajukan" value={`${balance.available} hari`} tone="green" />

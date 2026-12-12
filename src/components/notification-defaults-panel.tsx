@@ -163,7 +163,7 @@ export function NotificationDefaultsPanel({ initial }: { initial: RoleDefaultsDt
         </div>
       </Card>
 
-      <div className={cn("sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-surface px-4 py-3 shadow-md", dirty ? "border-amber-300" : "border-line")}>
+      <div className={cn("sticky bottom-[calc(var(--bottom-nav-h)+0.75rem)] z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-surface px-4 py-3 shadow-md", dirty ? "border-amber-300" : "border-line")}>
         <p className="text-sm" data-testid="nd-dirty">{dirty ? <><strong>{dirty}</strong> perubahan belum disimpan.</> : "Tidak ada perubahan yang belum disimpan."}</p>
         <div className="flex gap-2">
           <Button disabled={!dirty || busy} onClick={() => setDraft(new Map())} data-testid="nd-cancel">Batalkan</Button>

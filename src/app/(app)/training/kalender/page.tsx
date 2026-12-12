@@ -29,9 +29,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Sea
       <Breadcrumb items={[{ label: "Training & Operations", href: "/training" }, { label: "Kalender Kegiatan" }]} />
       <PageHeader title="Kalender Kegiatan" description="Jadwal sesi pada proyek dalam lingkup akses Anda, menurut tanggal (WIB). Peringatan bentrok ruangan (menurut lokasi + ruangan)/instruktur ditandai; lokasi yang belum jelas ditandai perlu diperiksa." />
       <div className="mb-4 flex items-center gap-2">
-        <Link href={`/training/kalender?bulan=${prev}`} aria-label="Bulan sebelumnya" className="rounded-md border border-line bg-white p-2 hover:bg-canvas"><ChevronLeft className="size-4" /></Link>
+        <Link href={`/training/kalender?bulan=${prev}`} aria-label="Bulan sebelumnya" className="rounded-md border border-line bg-white p-2 hover:bg-canvas max-sm:p-3"><ChevronLeft className="size-4" /></Link>
         <h2 className="min-w-40 text-center text-base font-semibold text-ink">{monthLabel(ym)}</h2>
-        <Link href={`/training/kalender?bulan=${next}`} aria-label="Bulan berikutnya" className="rounded-md border border-line bg-white p-2 hover:bg-canvas"><ChevronRight className="size-4" /></Link>
+        <Link href={`/training/kalender?bulan=${next}`} aria-label="Bulan berikutnya" className="rounded-md border border-line bg-white p-2 hover:bg-canvas max-sm:p-3"><ChevronRight className="size-4" /></Link>
         <Link href="/training/kalender" className="ml-2 text-sm text-brand-700 hover:underline">Bulan ini</Link>
       </div>
       {items.length === 0 ? <Card><EmptyState title="Tidak ada jadwal pada bulan ini" description="Jadwal ditambahkan pada tab Jadwal di dalam proyek." /></Card> : (

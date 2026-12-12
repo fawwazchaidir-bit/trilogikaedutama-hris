@@ -21,7 +21,72 @@
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-:root { color-scheme: light; }
+:root { color-scheme: light; --bottom-nav-h: 0px; }
+
+/*
+ * ───────── Tampilan ponsel ─────────
+ * --bottom-nav-h = tinggi bilah menu bawah (hanya < lg). Dipakai konten (padding bawah), toast, dan elemen sticky-bottom agar tidak tertutup bilah itu.
+ * Catatan lapisan: aturan TANPA @layer menimpa utilitas Tailwind (sengaja, untuk font 16px); aturan di dalam @layer base kalah dari utilitas (aman sebagai bawaan).
+ */
+@media (max-width: 1023px) { :root { --bottom-nav-h: calc(3.5rem + env(safe-area-inset-bottom)); } }
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+/* Tanpa jeda 300 ms & tanpa zoom ketuk-ganda pada kontrol. */
+button, a, summary, select, label, [role="button"] { touch-action: manipulation; }
+
+/* iOS Safari memperbesar halaman otomatis saat mengetuk isian ber-font < 16 px, dan tidak mengembalikannya: paksa 16 px di layar kecil. */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]), select, textarea { font-size: 16px; }
+}
+
+@layer base {
+  /* Target sentuh ≥ 44 px untuk tombol bertulisan, pilihan, dan isian (WCAG 2.5.5 / HIG). Tombol ikon (ber-aria-label) diatur di komponennya. Utilitas `min-h-0` dapat menimpa. */
+  @media (pointer: coarse) {
+    button:not([aria-label]), select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):not([type="color"]) { min-height: 2.75rem; }
+  }
+  /* Input file bawaan peramban terlalu kecil & polos di ponsel. */
+  input[type="file"] { max-width: 100%; font-size: .875rem; color: var(--color-muted); }
+  input[type="file"]::file-selector-button {
+    margin-right: .75rem; min-height: 2.5rem; padding: 0 .875rem; border: 1px solid var(--color-line); border-radius: .375rem;
+    background: #fff; color: var(--color-ink); font-size: .875rem; font-weight: 500; cursor: pointer;
+  }
+  input[type="file"]::file-selector-button:hover { background: var(--color-canvas); }
+}
+
+/* Halaman di belakang dialog/menu geser tidak ikut tergulir saat jari menggeser isinya. */
+@media (max-width: 1023px) {
+  body:has(dialog[open]), body:has([data-scroll-lock]) { overflow: hidden; }
+}
+/* Papan ketik layar terbuka → bilah bawah disembunyikan agar tidak memakan ruang mengetik. */
+body:has(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]):focus, textarea:focus, select:focus, [contenteditable="true"]:focus) { --bottom-nav-h: 0px; }
+body:has(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]):focus, textarea:focus, select:focus, [contenteditable="true"]:focus) .bottom-nav { display: none; }
+
+/* Dialog di ponsel = lembar dari bawah (ibu jari menjangkau tombolnya; isi tidak terpotong). */
+@keyframes sheet-up { from { transform: translateY(1.5rem); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (max-width: 639px) {
+  dialog[data-sheet] { margin: auto 0 0 0; width: 100%; max-width: 100%; border-width: 1px 0 0; border-radius: 1rem 1rem 0 0; animation: sheet-up .2s ease-out; }
+}
+@media (prefers-reduced-motion: reduce) { dialog[data-sheet] { animation: none; } }
+
+/*
+ * Tabel → kartu di ponsel (opt-in: <Table stack>, sel memakai <Td label="…">; sel judul kartu <Td primary>, teks panjang <Td long>, tombol <Td actions>). Judul kolom disembunyikan secara visual
+ * (tetap terbaca pembaca layar); tiap baris menjadi satu kartu: judul penuh, lalu isian pendek berpasangan 2 kolom (label kecil di atas nilai). Di ≥ sm tabel tampil seperti biasa.
+ */
+@media (max-width: 639px) {
+  table[data-stack] { display: block; width: 100%; min-width: 0; }
+  table[data-stack] thead { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  table[data-stack] tbody { display: block; }
+  table[data-stack] tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem 1rem; padding: .75rem 1rem; border-bottom: 1px solid var(--color-line); }
+  table[data-stack] tbody tr:last-child { border-bottom: 0; }
+  table[data-stack] td { display: block; min-width: 0; max-width: none; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  table[data-stack] td[data-label]::before { content: attr(data-label); display: block; font-family: var(--font-sans); margin-bottom: .125rem; color: var(--color-muted); font-size: .6875rem; font-weight: 500; line-height: 1.2; }
+  table[data-stack] td[data-label=""]::before { content: none; }
+  table[data-stack] td[data-primary] { grid-column: 1 / -1; order: -1; font-size: .9375rem; font-weight: 600; }
+  table[data-stack] td[data-long], table[data-stack] td[data-actions] { grid-column: 1 / -1; }
+  /* Tautan pada judul kartu: area ketuk setinggi ≥ 40 px tanpa mengubah tata letak (padding diimbangi margin negatif). */
+  table[data-stack] td[data-primary] a { display: inline-block; padding-block: .6rem; margin-block: -.6rem; }
+  table[data-stack] td[data-actions] { padding-top: .25rem; }
+}
 
 html, body { height: 100%; }
 body {

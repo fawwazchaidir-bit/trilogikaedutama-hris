@@ -413,10 +413,10 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
                 ))}
               </div>
             )}
-            <Button size="sm" aria-label="Sisipkan penugasan" aria-expanded={refOpen} onClick={() => void openRefs()} disabled={!!editing}><Paperclip className="size-4" />Penugasan</Button>
+            <Button size="sm" aria-label="Sisipkan penugasan" aria-expanded={refOpen} onClick={() => void openRefs()} disabled={!!editing}><Paperclip className="size-4" /><span className="max-sm:hidden">Penugasan</span></Button>
             {me.images?.enabled && (
               <>
-                <Button size="sm" aria-label="Lampirkan gambar atau berkas" onClick={() => fileInput.current?.click()} disabled={!!editing || files.length >= CHAT_LIMITS.maxImagesPerMessage}><ImagePlus className="size-4" />Gambar/berkas</Button>
+                <Button size="sm" aria-label="Lampirkan gambar atau berkas" onClick={() => fileInput.current?.click()} disabled={!!editing || files.length >= CHAT_LIMITS.maxImagesPerMessage}><ImagePlus className="size-4" /><span className="max-sm:hidden">Gambar/berkas</span></Button>
                 <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp,.pdf,.docx,.xlsx,.pptx,.csv,.txt" multiple className="sr-only" data-testid="chat-image-input" aria-label="Pilih gambar atau berkas" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
               </>
             )}
@@ -430,7 +430,7 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
               }}
               className="max-h-40 min-h-10 flex-1 resize-none rounded-md border border-line bg-white px-3 py-2 text-sm focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200"
             />
-            <Button variant="primary" onClick={() => void send()} loading={busy} disabled={!text.trim() && (files.length === 0 || !!editing)} aria-label={editing ? "Simpan sunting" : "Kirim pesan"}><Send className="size-4" />{editing ? "Simpan" : "Kirim"}</Button>
+            <Button variant="primary" onClick={() => void send()} loading={busy} disabled={!text.trim() && (files.length === 0 || !!editing)} aria-label={editing ? "Simpan sunting" : "Kirim pesan"}><Send className="size-4" /><span className="max-sm:hidden">{editing ? "Simpan" : "Kirim"}</span></Button>
           </div>
         </footer>
       ) : (

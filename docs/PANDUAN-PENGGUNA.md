@@ -22,6 +22,7 @@
 
 ## B. Karyawan
 
+- **Di ponsel:** menu utama ada di **bilah bawah** (Beranda, Absen, Pengajuan, Obrolan, dan *Menu* untuk sisanya). Daftar tampil sebagai **kartu** agar semua kolom terbaca tanpa menggeser ke samping; jendela isian muncul dari bawah layar. Ketuk ikon pencarian di bilah atas untuk melompat ke halaman mana pun.
 - **Dashboard / Absensi Saya**: tombol **Check-in** saat mulai dan **Check-out** saat selesai. Jam yang tertera adalah jam server. Bila absensi lokasi aktif, izinkan akses lokasi di browser. Catatan boleh diisi.
   - Terlambat bila check-in melewati *jam masuk + toleransi*. Lupa check-out → tercatat **belum lengkap**; minta HR mengoreksi.
   - Tanda **"Bagaimana angka ini dihitung?"** menjelaskan setiap angka rekap.

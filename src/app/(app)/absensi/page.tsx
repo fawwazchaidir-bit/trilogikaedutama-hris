@@ -11,7 +11,7 @@ import { listDivisions } from "@/server/services/employees";
 import { env } from "@/server/env";
 import { Card, CardHeader, EmptyState, PageHeader } from "@/components/ui/card";
 import { DayStatusBadge } from "@/components/ui/badge";
-import { Table, TableWrap, Td, Th } from "@/components/ui/table";
+import { Table, TableWrap, Td, Th, Tr } from "@/components/ui/table";
 import { Pagination } from "@/components/ui/pagination";
 import { Tile } from "@/components/ui/stat";
 import { FilterBar, FilterField, filterInput } from "@/components/filter-bar";
@@ -59,21 +59,21 @@ export default async function AttendanceMonitorPage({ searchParams }: { searchPa
       </section>
       <Card>
         {recap.page.items.length === 0 ? <EmptyState title="Tidak ada data" description="Ubah tanggal atau filter." /> : (
-          <TableWrap><Table>
+          <TableWrap><Table stack>
             <thead><tr><Th>No. Induk</Th><Th>Nama</Th><Th>Divisi</Th><Th>Jadwal</Th><Th>Check-in</Th><Th>Check-out</Th><Th align="right">Terlambat</Th><Th>Jam kerja</Th><Th>Status</Th>{canCorrect && <Th align="right">Aksi</Th>}</tr></thead>
             <tbody>{recap.page.items.map((r) => {
               const d = r.days![0]!;
               return (
-                <tr key={r.employeeId}>
-                  <Td mono>{r.employeeNo}</Td><Td className="font-medium"><Link className="hover:underline" href={`/rekap/${r.employeeId}?view=bulanan&month=${date.slice(0, 7)}`}>{r.name}</Link></Td><Td>{r.division ?? "—"}</Td>
-                  <Td className="whitespace-nowrap">{d.scheduled ? `${dotTime(d.scheduleStart!)}–${dotTime(d.scheduleEnd!)}` : "—"}</Td>
-                  <Td className="tabular">{d.checkInTime ? dotTime(d.checkInTime) : "—"}</Td><Td className="tabular">{d.checkOutTime ? dotTime(d.checkOutTime) : "—"}</Td>
-                  <Td align="right">{d.lateMinutes ? `${d.lateMinutes} mnt` : "—"}</Td><Td>{d.workedMinutes ? formatDuration(d.workedMinutes) : "—"}</Td>
-                  <Td><DayStatusBadge status={d.status} missingCheckout={d.missingCheckout} />{d.offReason && !d.scheduled && <span className="ml-1 text-xs text-muted">{d.offReason}</span>}</Td>
-                  {canCorrect && <Td align="right">{d.status !== "DI_LUAR_MASA_KERJA" && (employeeDataBlock(user.role, user.employeeId, { employeeId: r.employeeId, accountRole: roleByEmployee.get(r.employeeId) ?? null })
+                <Tr key={r.employeeId}>
+                  <Td mono label="No. induk">{r.employeeNo}</Td><Td primary className="font-medium"><Link className="hover:underline" href={`/rekap/${r.employeeId}?view=bulanan&month=${date.slice(0, 7)}`}>{r.name}</Link></Td><Td label="Divisi">{r.division ?? "—"}</Td>
+                  <Td label="Jadwal" className="whitespace-nowrap">{d.scheduled ? `${dotTime(d.scheduleStart!)}–${dotTime(d.scheduleEnd!)}` : "—"}</Td>
+                  <Td label="Check-in" className="tabular">{d.checkInTime ? dotTime(d.checkInTime) : "—"}</Td><Td label="Check-out" className="tabular">{d.checkOutTime ? dotTime(d.checkOutTime) : "—"}</Td>
+                  <Td align="right" label="Terlambat">{d.lateMinutes ? `${d.lateMinutes} mnt` : "—"}</Td><Td label="Jam kerja">{d.workedMinutes ? formatDuration(d.workedMinutes) : "—"}</Td>
+                  <Td label="Status"><DayStatusBadge status={d.status} missingCheckout={d.missingCheckout} />{d.offReason && !d.scheduled && <span className="ml-1 text-xs text-muted">{d.offReason}</span>}</Td>
+                  {canCorrect && <Td align="right" actions>{d.status !== "DI_LUAR_MASA_KERJA" && (employeeDataBlock(user.role, user.employeeId, { employeeId: r.employeeId, accountRole: roleByEmployee.get(r.employeeId) ?? null })
                     ? <span data-testid="correction-self-blocked" className="text-xs text-muted" title="Data absensi Anda sendiri, serta karyawan ber-akun Admin/HR atau Direktur, hanya dapat dikoreksi oleh Direktur (Super Admin).">Hanya Direktur</span>
                     : <CorrectionButton target={{ employeeId: r.employeeId, name: r.name, employeeNo: r.employeeNo, date, checkIn: d.checkInTime, checkOut: d.checkOutTime, hasRecord: !!d.checkInAt }} />)}</Td>}
-                </tr>
+                </Tr>
               );
             })}</tbody>
           </Table></TableWrap>

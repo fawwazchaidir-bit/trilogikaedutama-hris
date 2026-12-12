@@ -5,7 +5,7 @@ import { Card, CardHeader, EmptyState, Notice } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { TextAreaField, TextField } from "@/components/ui/field";
-import { Table, TableWrap, Td, Th } from "@/components/ui/table";
+import { Table, TableWrap, Td, Th, Tr } from "@/components/ui/table";
 import { Tile } from "@/components/ui/stat";
 import { useToast } from "@/components/ui/toast";
 import { api, ApiClientError, errorMessage } from "@/lib/api-client";
@@ -41,9 +41,9 @@ export function BalanceCard({ employeeId, balance, ledger, canManage }: { employ
         <Tile label="Terpakai" value={`${formatDays(Math.abs(balance.used + balance.restored))} hari`} />
       </div>
       {ledger.length === 0 ? <EmptyState title="Belum ada riwayat saldo" /> : (
-        <TableWrap><Table>
+        <TableWrap><Table stack>
           <thead><tr><Th>Waktu</Th><Th>Jenis</Th><Th align="right">Hari</Th><Th>Catatan</Th><Th>Oleh</Th></tr></thead>
-          <tbody>{ledger.map((l) => (<tr key={l.id}><Td className="whitespace-nowrap">{formatDateTime(l.createdAt)}</Td><Td>{LEDGER_KIND_LABEL[l.kind as keyof typeof LEDGER_KIND_LABEL] ?? l.kind}</Td><Td align="right">{l.days > 0 ? `+${formatDays(l.days)}` : formatDays(l.days)}</Td><Td className="text-muted">{l.note ?? "—"}</Td><Td>{l.createdBy}</Td></tr>))}</tbody>
+          <tbody>{ledger.map((l) => (<Tr key={l.id}><Td primary className="whitespace-nowrap">{formatDateTime(l.createdAt)}</Td><Td label="Jenis">{LEDGER_KIND_LABEL[l.kind as keyof typeof LEDGER_KIND_LABEL] ?? l.kind}</Td><Td align="right" label="Hari">{l.days > 0 ? `+${formatDays(l.days)}` : formatDays(l.days)}</Td><Td label="Catatan" className="text-muted">{l.note ?? "—"}</Td><Td label="Oleh">{l.createdBy}</Td></Tr>))}</tbody>
         </Table></TableWrap>
       )}
       <Dialog open={open} onClose={() => !busy && setOpen(false)} size="sm" title={`Atur saldo cuti ${balance.year}`} description="Masukkan saldo yang diinginkan; sistem mencatat selisihnya sebagai penyesuaian."

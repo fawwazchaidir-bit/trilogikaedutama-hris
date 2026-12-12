@@ -34,8 +34,8 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
           <Card>
             <CardHeader title={`Rekap ${monthLabel(ym)}`} actions={
               <div className="flex items-center gap-1">
-                <Link aria-label="Bulan sebelumnya" href={`/absensi-saya?month=${shiftMonth(ym, -1)}`} className="rounded-md border border-line p-1.5 hover:bg-canvas"><ChevronLeft className="size-4" /></Link>
-                <Link aria-label="Bulan berikutnya" href={`/absensi-saya?month=${shiftMonth(ym, 1)}`} className="rounded-md border border-line p-1.5 hover:bg-canvas"><ChevronRight className="size-4" /></Link>
+                <Link aria-label="Bulan sebelumnya" href={`/absensi-saya?month=${shiftMonth(ym, -1)}`} className="rounded-md border border-line p-1.5 hover:bg-canvas max-sm:p-3"><ChevronLeft className="size-4" /></Link>
+                <Link aria-label="Bulan berikutnya" href={`/absensi-saya?month=${shiftMonth(ym, 1)}`} className="rounded-md border border-line p-1.5 hover:bg-canvas max-sm:p-3"><ChevronRight className="size-4" /></Link>
               </div>} />
             <div className="grid grid-cols-2 gap-3 p-5 sm:grid-cols-4">
               <Tile label="Hari kerja terjadwal" value={formatDays(t.scheduledDays)} />
@@ -52,7 +52,30 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
 
       <Card className="mt-4">
         <CardHeader title="Riwayat harian" description={`${monthLabel(ym)} · status dihitung dari jadwal, hari libur, pengajuan disetujui, dan catatan absensi.`} />
-        <TableWrap>
+        {/* Ponsel: daftar ringkas per hari (tabel 7 kolom terpotong di kanan). ≥ sm: tabel lengkap. */}
+        <ul className="divide-y divide-line sm:hidden" aria-label="Riwayat harian">
+          {month.days.filter((d) => d.status !== "DI_LUAR_MASA_KERJA").map((d) => {
+            const off = !d.scheduled && !d.checkInAt;
+            return (
+              <li key={d.date} className={cn("px-4 py-3", off && "bg-canvas/60 text-muted")}>
+                <div className="flex items-center justify-between gap-3">
+                  <p className="font-medium">{formatDateCompact(d.date)}</p>
+                  <DayStatusBadge status={d.status} missingCheckout={d.missingCheckout} />
+                </div>
+                {d.scheduled && <p className="mt-1 text-xs text-muted">Jadwal {dotTime(d.scheduleStart!)}–{dotTime(d.scheduleEnd!)}</p>}
+                {(d.checkInTime || d.checkOutTime) && (
+                  <p className="tabular mt-1 text-sm">
+                    <span className="text-muted">Masuk</span> {d.checkInTime ? dotTime(d.checkInTime) : "—"}
+                    <span className="text-muted"> · Pulang</span> {d.checkOutTime ? dotTime(d.checkOutTime) : "—"}
+                    {d.workedMinutes ? <span className="text-muted"> · {formatDuration(d.workedMinutes)}</span> : null}
+                  </p>
+                )}
+                {d.explain && <p className="mt-1 text-xs text-muted">{d.explain}</p>}
+              </li>
+            );
+          })}
+        </ul>
+        <div className="hidden sm:block"><TableWrap>
           <Table>
             <thead><tr><Th>Tanggal</Th><Th>Jadwal</Th><Th>Check-in</Th><Th>Check-out</Th><Th>Jam kerja</Th><Th>Status</Th><Th>Keterangan</Th></tr></thead>
             <tbody>
@@ -69,7 +92,7 @@ export default async function MyAttendancePage({ searchParams }: { searchParams:
               ))}
             </tbody>
           </Table>
-        </TableWrap>
+        </TableWrap></div>
       </Card>
 
       <Card className="mt-4">

@@ -296,7 +296,7 @@ export function IndicatorConfigEditor({ initial }: { initial: IndicatorConfigDto
       {result && <Notice tone="success">Tersimpan sebagai versi {result.version}{result.changed.length ? ` (bagian berubah: ${result.changed.join(", ")})` : ""}.</Notice>}
 
       {canEdit && (
-        <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-end gap-3 border-t border-line bg-canvas/95 px-1 py-3 backdrop-blur">
+        <div className="sticky bottom-[var(--bottom-nav-h)] z-10 -mx-1 flex flex-wrap items-end gap-3 border-t border-line bg-canvas/95 px-1 py-3 backdrop-blur">
           <TextAreaField className="min-w-64 flex-1" label="Catatan perubahan" rows={1} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} hint="Mis. “Ambang Kuning SPI diturunkan setelah peninjauan Q1”. Tercatat di riwayat." />
           <Button variant="primary" loading={busy} disabled={!dirty || check.errors.length > 0} onClick={save}><Save className="size-4" />Simpan sebagai versi baru</Button>
           <Button disabled={!dirty || busy} onClick={() => { setCfg(structuredClone(initial.config)); setGen((g) => g + 1); reset(); setResult(null); }}>Batalkan perubahan</Button>

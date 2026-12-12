@@ -2,7 +2,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bell, CalendarDays, CircleUserRound, ClipboardCheck, ClipboardList, FileText, LayoutDashboard, Menu, Search,
   ScrollText, Settings, ShieldCheck, TableProperties, Users, UserCog, Wallet, X, Clock, FilePlus2, Timer, BarChart3, ShieldEllipsis, MapPinned, FolderOpen, Plane, GraduationCap, FolderKanban, ListChecks, CalendarRange, UsersRound, Presentation, FileStack, FileBarChart2, ChevronDown, PanelLeftClose, PanelLeftOpen, Gauge, SlidersHorizontal, UserRound, Briefcase,
@@ -61,6 +61,15 @@ const GROUP_ICONS: Record<NavGroupId, React.ComponentType<{ className?: string }
   umum: LayoutDashboard, saya: UserRound, sdm: Briefcase, gaji: Wallet, training: GraduationCap, sistem: Settings,
 };
 
+/**
+ * Bilah menu bawah (ponsel/tablet < lg): 4 pintasan + "Menu". Dipilih dari daftar menu yang SUDAH disaring izin (urut prioritas, 4 pertama yang tersedia), sehingga tiap peran
+ * mendapat pintasannya sendiri: karyawan → Beranda/Absen/Pengajuan/Obrolan; HR tanpa data karyawan → Beranda/Obrolan/Persetujuan/Kehadiran. Sisanya lewat "Menu".
+ */
+const BOTTOM_PRIORITY = ["/dashboard", "/absensi-saya", "/pengajuan-saya", "/obrolan", "/pengajuan", "/absensi", "/karyawan"] as const;
+const BOTTOM_LABEL: Record<string, string> = {
+  "/dashboard": "Beranda", "/absensi-saya": "Absen", "/pengajuan-saya": "Pengajuan", "/obrolan": "Obrolan", "/pengajuan": "Persetujuan", "/absensi": "Kehadiran", "/karyawan": "Karyawan",
+};
+
 export interface ShellProps {
   user: { name: string; email: string; role: Role; isDemo: boolean; /** Foto profil (avatar header); null = inisial. */ photoUrl?: string | null };
   nav: Pick<NavItem, "href" | "label" | "group">[];
@@ -81,6 +90,7 @@ export function AppShell({ user, nav, company, unread, pendingBadges, initialNav
   const chat = useChat();
   const [open, setOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const drawerClose = useRef<HTMLButtonElement>(null);
   // Sidebar desktop disembunyikan? & grup menu mana yang dilipat? (bawaan: semuanya terbuka). Disimpan di cookie.
   const [collapsed, setCollapsed] = useState(initialNav.collapsed);
   const [closed, setClosed] = useState<NavGroupId[]>(initialNav.closedGroups);
@@ -96,6 +106,15 @@ export function AppShell({ user, nav, company, unread, pendingBadges, initialNav
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
+
+  // Menu geser (ponsel): Esc menutup, dan fokus pindah ke tombol Tutup saat terbuka (pembaca layar/keyboard eksternal).
+  useEffect(() => {
+    if (!open) return;
+    drawerClose.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
 
   const groups = NAV_GROUP_IDS
     .map((g) => ({ g, items: nav.filter((n) => n.group === g) }))
@@ -116,7 +135,7 @@ export function AppShell({ user, nav, company, unread, pendingBadges, initialNav
 
   const sidebar = (
     <div className="flex h-full flex-col bg-gradient-to-b from-maroon-900 to-maroon-950 text-white/80">
-      <div className="flex items-center gap-3 px-5 py-5">
+      <div className="flex items-center gap-3 px-5 py-5 max-lg:pt-[max(1.25rem,env(safe-area-inset-top))]">
         <Image src={company.logoUrl} alt="" width={40} height={40} unoptimized className="size-10 shrink-0 rounded-full bg-white object-contain p-0.5" />
         <div className="min-w-0 flex-1">
           <p title={company.name} className="break-words text-[13px] font-bold uppercase leading-tight text-white">{company.name}</p>
@@ -136,7 +155,7 @@ export function AppShell({ user, nav, company, unread, pendingBadges, initialNav
             {label && (
               <button
                 type="button" onClick={() => toggleGroup(g, items)} aria-expanded={open} aria-controls={`nav-group-${g}`}
-                className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/10"
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-white/10 lg:py-2"
               >
                 <GroupIcon className="size-[18px] shrink-0 text-white/80" aria-hidden />
                 <span className="flex-1 text-left">{label}</span>
@@ -153,7 +172,7 @@ export function AppShell({ user, nav, company, unread, pendingBadges, initialNav
                 return (
                   <Link
                     key={item.href} href={item.href} onClick={() => setOpen(false)} aria-current={active ? "page" : undefined}
-                    className={cn("flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors", active ? "bg-white text-brand-700 shadow-sm" : "text-white/80 hover:bg-white/10 hover:text-white")}
+                    className={cn("flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors lg:py-2", active ? "bg-white text-brand-700 shadow-sm" : "text-white/80 hover:bg-white/10 hover:text-white")}
                   >
                     <Icon className="size-[18px] shrink-0" />
                     <span className="flex-1">{item.label}</span>
@@ -167,7 +186,7 @@ export function AppShell({ user, nav, company, unread, pendingBadges, initialNav
           );
         })}
       </nav>
-      <div className="border-t border-white/10 px-5 py-4 text-xs text-white/60">
+      <div className="border-t border-white/10 px-5 py-4 text-xs text-white/60 max-lg:pb-[max(1rem,env(safe-area-inset-bottom))]">
         <p className="font-medium text-white/80">{company.name}</p>
         {version && <p>v{version}</p>}
       </div>
@@ -175,30 +194,35 @@ export function AppShell({ user, nav, company, unread, pendingBadges, initialNav
   );
 
   const bell = (tone: "light" | "dark") => (
-    <Link href="/notifikasi" aria-label={unread ? `Notifikasi, ${unread} belum dibaca` : "Notifikasi"} className={cn("relative grid size-10 place-items-center rounded-full", tone === "dark" ? "text-white hover:bg-white/10" : "text-ink-soft hover:bg-black/5")}>
+    <Link href="/notifikasi" aria-label={unread ? `Notifikasi, ${unread} belum dibaca` : "Notifikasi"} className={cn("relative grid size-11 place-items-center rounded-full lg:size-10", tone === "dark" ? "text-white hover:bg-white/10" : "text-ink-soft hover:bg-black/5")}>
       <Bell className="size-5" />
       {unread > 0 && <span className="absolute right-0.5 top-0.5 grid min-w-4 place-items-center rounded-full bg-brand-600 px-1 text-[10px] font-semibold leading-4 text-white ring-2 ring-white">{unread > 99 ? "99+" : unread}</span>}
     </Link>
   );
 
+  const barItems = BOTTOM_PRIORITY.flatMap((h) => { const n = nav.find((x) => x.href === h); return n ? [n] : []; }).slice(0, 4);
+  const badgeOf = (href: string) => (href === "/obrolan" ? chat.totalUnread : pendingBadges.find((b) => b.href === href && b.count > 0)?.count ?? 0);
+  // Titik di "Menu" bila ada yang menunggu pada butir yang tidak tampil di bilah (mis. HR: lembur/lokasi/dokumen menunggu).
+  const menuAttention = pendingBadges.some((b) => b.count > 0 && nav.some((n) => n.href === b.href) && !barItems.some((i) => i.href === b.href));
+
   return (
     <ToastProvider>
-      <div className={cn("min-h-screen lg:grid lg:transition-[grid-template-columns] lg:duration-200 motion-reduce:lg:transition-none", collapsed ? "lg:grid-cols-[0rem_1fr]" : "lg:grid-cols-[16rem_1fr]")}>
+      <div className={cn("min-h-dvh lg:grid lg:transition-[grid-template-columns] lg:duration-200 motion-reduce:lg:transition-none", collapsed ? "lg:grid-cols-[0rem_1fr]" : "lg:grid-cols-[16rem_1fr]")}>
         <aside aria-hidden={collapsed || undefined} inert={collapsed} className="no-print sticky top-0 hidden h-screen overflow-hidden lg:block">{sidebar}</aside>
 
         <div className="min-w-0 lg:flex lg:flex-col">
-        <div className="no-print sticky top-0 z-30 flex items-center gap-1 bg-maroon-900 px-3 py-2 text-white lg:hidden">
-          <button type="button" aria-label="Buka menu" onClick={() => setOpen(true)} className="grid size-10 place-items-center rounded-full hover:bg-white/10"><Menu className="size-5" /></button>
+        <div className="no-print sticky top-0 z-30 flex items-center gap-1 bg-maroon-900 pb-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] text-white lg:hidden">
+          <button type="button" aria-label="Buka menu" onClick={() => setOpen(true)} className="grid size-11 place-items-center rounded-full hover:bg-white/10"><Menu className="size-5" /></button>
           <span title={company.name} className="min-w-0 flex-1 break-words px-1 text-[13px] font-semibold leading-tight">{company.name}</span>
-          <button type="button" aria-label="Cari" onClick={() => setSearchOpen(true)} className="grid size-10 place-items-center rounded-full hover:bg-white/10"><Search className="size-5" /></button>
+          <button type="button" aria-label="Cari" onClick={() => setSearchOpen(true)} className="grid size-11 place-items-center rounded-full hover:bg-white/10"><Search className="size-5" /></button>
           {bell("dark")}
           <UserMenu user={user} hasEmployee={hasEmployee} tone="dark" />
         </div>
         {open && (
-          <div className="no-print fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+          <div data-scroll-lock className="no-print fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
             <button type="button" aria-label="Tutup menu" className="absolute inset-0 bg-black/50" onClick={() => setOpen(false)} />
-            <div className="relative h-full w-72 max-w-[85%] shadow-2xl">
-              <button type="button" aria-label="Tutup" onClick={() => setOpen(false)} className="absolute right-2 top-2 z-10 rounded-md p-1.5 text-white hover:bg-white/10"><X className="size-5" /></button>
+            <div className="relative h-full w-80 max-w-[88%] overscroll-contain shadow-2xl">
+              <button ref={drawerClose} type="button" aria-label="Tutup" onClick={() => setOpen(false)} className="absolute right-2 top-[max(0.5rem,env(safe-area-inset-top))] z-10 grid size-11 place-items-center rounded-md text-white hover:bg-white/10"><X className="size-5" /></button>
               {sidebar}
             </div>
           </div>
@@ -220,7 +244,7 @@ export function AppShell({ user, nav, company, unread, pendingBadges, initialNav
           <UserMenu user={user} hasEmployee={hasEmployee} />
         </header>
 
-        <main className="min-w-0 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main className="min-w-0 pb-[calc(var(--bottom-nav-h)+1.5rem)] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-5 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] lg:px-8 lg:pb-8 lg:pt-8">
           {user.isDemo && (
             <div role="note" className="no-print mb-5 flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
               <ShieldCheck className="mt-0.5 size-4 shrink-0" />
@@ -230,6 +254,38 @@ export function AppShell({ user, nav, company, unread, pendingBadges, initialNav
           {children}
         </main>
         </div>
+        <nav aria-label="Navigasi cepat" className="bottom-nav no-print fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] shadow-[0_-1px_8px_rgb(0_0_0/0.06)] backdrop-blur lg:hidden">
+          <ul className="grid" style={{ gridTemplateColumns: `repeat(${barItems.length + 1}, minmax(0, 1fr))` }}>
+            {barItems.map((item) => {
+              const Icon = ICONS[item.href] ?? FileText;
+              const active = isActive(item.href);
+              const badge = badgeOf(item.href);
+              return (
+                <li key={item.href}>
+                  <Link href={item.href} aria-current={active ? "page" : undefined} aria-label={badge ? `${item.label}, ${badge} menunggu` : item.label}
+                    className={cn("relative flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium leading-none transition-colors", active ? "text-brand-700" : "text-muted active:bg-black/5")}>
+                    {active && <span aria-hidden className="absolute inset-x-5 top-0 h-0.5 rounded-b bg-brand-600" />}
+                    <span className="relative">
+                      <Icon className="size-[22px]" />
+                      {badge > 0 && <span aria-hidden className="absolute -right-2.5 -top-1.5 grid min-w-4 place-items-center rounded-full bg-brand-600 px-1 text-[10px] font-semibold leading-4 text-white ring-2 ring-white">{badge > 99 ? "99+" : badge}</span>}
+                    </span>
+                    <span>{BOTTOM_LABEL[item.href] ?? item.label}</span>
+                  </Link>
+                </li>
+              );
+            })}
+            <li>
+              <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={menuAttention ? "Menu, ada yang menunggu" : "Menu"}
+                className="relative flex h-14 w-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium leading-none text-muted active:bg-black/5">
+                <span className="relative">
+                  <Menu className="size-[22px]" />
+                  {menuAttention && <span aria-hidden className="absolute -right-1.5 -top-1 size-2.5 rounded-full bg-brand-600 ring-2 ring-white" />}
+                </span>
+                <span>Menu</span>
+              </button>
+            </li>
+          </ul>
+        </nav>
         <PushAutoRegister email={user.email} />
         <CommandPalette open={searchOpen} onClose={() => setSearchOpen(false)} nav={nav} canSearchProjects={canSearchProjects} />
       </div>

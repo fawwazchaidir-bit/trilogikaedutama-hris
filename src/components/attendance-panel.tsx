@@ -114,14 +114,14 @@ export function AttendancePanel({ initial }: { initial: TodayState }) {
             <p className="tabular text-4xl font-semibold tracking-tight text-ink" aria-live="off" data-testid="server-clock">{clock}</p>
             <p className="mt-1 flex items-center gap-1.5 text-xs text-muted"><Clock3 className="size-3.5" />Waktu server · {state.timeZone === "Asia/Jakarta" ? "WIB" : state.timeZone}</p>
           </div>
-          <div className="text-right text-sm">
+          <div className="text-sm sm:text-right">
             {state.schedule ? (
               <>
                 <p className="font-medium text-ink">{state.schedule.name}</p>
                 <p className="text-muted">{dotTime(state.schedule.startTime)} – {dotTime(state.schedule.endTime)}{state.schedule.endTime < state.schedule.startTime ? " (+1 hari)" : ""} · toleransi {state.schedule.lateToleranceMinutes} mnt</p>
               </>
             ) : <p className="text-muted">Tidak ada jadwal kerja</p>}
-            <div className="mt-1.5 flex justify-end"><DayStatusBadge status={d.status} missingCheckout={d.missingCheckout} /></div>
+            <div className="mt-1.5 flex sm:justify-end"><DayStatusBadge status={d.status} missingCheckout={d.missingCheckout} /></div>
           </div>
         </div>
 
