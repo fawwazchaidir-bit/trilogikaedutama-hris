@@ -19,6 +19,9 @@ const subscribe = (cb: () => void) => { const m = window.matchMedia(QUERY); m.ad
 /** `null` selama render server/hidrasi: jangan memasang iframe dulu (di Chrome Android iframe PDF dapat memicu unduhan). */
 const useCanvasMode = (): boolean | null => useSyncExternalStore(subscribe, () => window.matchMedia(QUERY).matches, () => null);
 
+/** Aset runtime pdf.js yang disalin ke public/ oleh scripts/copy-pdfjs-assets.mjs (dijalankan di awal build/dev). */
+const PDFJS_ASSETS = "/pdfjs/";
+
 type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 let pdfjsPromise: Promise<PdfJs> | null = null;
 /** Build "legacy" (tersedia polyfill untuk iOS/Android lama). Worker dibundel sebagai aset sama-origin, sehingga CSP `script-src 'self'` tetap cukup. */
@@ -79,7 +82,12 @@ function CanvasPdf({ src, title, toolbarTop = "top-[calc(max(0.5rem,env(safe-are
         if (!res.ok) throw new Error(`Server menjawab ${res.status}.`);
         if (!(res.headers.get("content-type") ?? "").includes("pdf")) throw new Error("Berkas yang diterima bukan PDF.");
         const data = new Uint8Array(await res.arrayBuffer());
-        const loading = pdfjs.getDocument({ data });
+        const loading = pdfjs.getDocument({
+          data,
+          wasmUrl: `${PDFJS_ASSETS}wasm/`, // wajib diakhiri "/". Dekoder JBIG2/JPEG2000/ICC: tanpa ini PDF pindaian tergambar putih kosong.
+          standardFontDataUrl: `${PDFJS_ASSETS}standard_fonts/`, // font standar (Helvetica dsb.) agar tampil dengan font aslinya, bukan font pengganti
+          useWasm: false, // CSP produksi memblokir kompilasi WebAssembly → langsung pakai fallback JS (tanpa pelanggaran CSP di konsol)
+        });
         task = loading;
         const d = await loading.promise;
         if (cancelled) { void loading.destroy(); return; }
