@@ -2,7 +2,6 @@
  * Penampil PDF canvas di PONSEL (pdf.js; desktop tetap iframe) — kasus yang tidak tertangkap 05zze:
  *  1. PDF PINDAIAN hitam-putih (CCITT G4; format bawaan scanner kantor) harus tergambar isinya (dekoder dimuat dari /pdfjs/wasm/), bukan halaman putih kosong;
  *  2. pratinjau kop & kaki halaman (alamat blob:) harus tergambar — CSP `connect-src 'self'` memblokir fetch() ke blob:;
- *  3. dokumen panjang tidak boleh menghabiskan memori kanvas (batas iOS Safari ±384 MB total / ±16,7 juta piksel per kanvas): render malas + kanvas dibebaskan.
  * Semua di viewport 390×844 dengan layar sentuh.
  */
 import { expect, request as pwRequest, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
@@ -32,16 +31,15 @@ async function phone(browser: Browser, who: keyof typeof USERS): Promise<{ page:
   await login(page, USERS[who]);
   return { page, close: () => ctx.close(), problems };
 }
-/** Jumlah piksel gelap (R < 110) pada satu kanvas halaman. */
-const darkPixels = (page: Page, index: number) => page.getByTestId("pdf-page").nth(index).evaluate((c) => {
-  const cv = c as HTMLCanvasElement;
-  if (!cv.width || !cv.height) return 0;
+/** Jumlah piksel gelap (R < 110) pada kanvas satu halaman (0 bila belum tergambar). */
+const darkPixels = (page: Page, index: number) => page.getByTestId("pdf-page").nth(index).evaluate((el) => {
+  const cv = el instanceof HTMLCanvasElement ? el : el.querySelector("canvas");
+  if (!cv || !cv.width || !cv.height) return 0;
   const px = cv.getContext("2d")!.getImageData(0, 0, cv.width, cv.height).data;
   let n = 0;
   for (let i = 0; i < px.length; i += 4) if (px[i]! < 110) n++;
   return n;
 });
-
 test.beforeAll(async ({ baseURL }) => { base = new URL(baseURL!).origin; });
 
 test("PDF pindaian (CCITT G4) di Dokumen Saya tergambar isinya di ponsel; aset pdf.js tersaji; tanpa peringatan wasmUrl/font", async ({ browser }) => {
@@ -69,5 +67,28 @@ test("PDF pindaian (CCITT G4) di Dokumen Saya tergambar isinya di ponsel; aset p
   for (const p of ["/pdfjs/wasm/jbig2_nowasm_fallback.js", "/pdfjs/wasm/openjpeg_nowasm_fallback.js", "/pdfjs/standard_fonts/LiberationSans-Regular.ttf", "/pdfjs/standard_fonts/FoxitSerif.pfb"]) {
     expect((await page.request.get(p)).status(), p).toBe(200);
   }
+  await close();
+});
+
+test("Pratinjau kop & kaki halaman (alamat blob:) tergambar di ponsel tanpa pelanggaran CSP", async ({ browser }) => {
+  const dir = await session(USERS.pimpinan);
+  await dir.patch("/api/letters/settings", { data: { place: "Sleman", idLine: "Vocational Identity Number: 0000000000", footerText: "Trilogika Edutama Training Institute", escalationDays: 2 }, headers: { origin: base } });
+  await dir.dispose();
+
+  const { page, close, problems } = await phone(browser, "pimpinan");
+  await page.goto("/persuratan/pengaturan");
+  const previews = page.getByTestId("pdf-canvas-preview");
+
+  // Kartu Kop surat (tombol pertama), lalu kartu Kaki halaman (tombol terakhir): tiap pratinjau memuat >= 1 halaman dan tidak menampilkan galat.
+  await page.getByRole("button", { name: "Pratinjau PDF" }).first().click();
+  await expect(previews.first().getByTestId("pdf-page").first()).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => darkPixels(page, 0), { message: "kop surat tergambar (ada tulisan)", timeout: 15_000 }).toBeGreaterThan(200);
+  await expect(previews.first().getByRole("alert")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Pratinjau PDF" }).last().click();
+  await expect(previews).toHaveCount(2);
+  await expect(previews.nth(1).getByTestId("pdf-page").first()).toBeVisible({ timeout: 30_000 });
+  await expect(previews.nth(1).getByRole("alert")).toHaveCount(0);
+  expect(problems, "tanpa pelanggaran CSP (connect-src) / peringatan pdf.js").toEqual([]);
   await close();
 });

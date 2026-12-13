@@ -33,12 +33,33 @@ function loadPdfjs(): Promise<PdfJs> {
 }
 
 /** `toolbarTop`: kelas `top-*` bilah alat yang menempel saat menggulir (bawaan: tepat di bawah bilah atas portal; di dalam dialog pakai `top-0`). */
-export function PdfPreview({ src, title, className, toolbarTop }: { src: string; title: string; className?: string; toolbarTop?: string }) {
+/**
+ * `data`: berkas PDF yang SUDAH ada di memori (Blob). WAJIB bila `src` berupa alamat `blob:` — mode canvas tidak dapat `fetch()` ke `blob:` karena CSP produksi
+ * `connect-src 'self'` memblokirnya (CSP sengaja tidak dilonggarkan). Mode iframe (desktop) tetap memakai `src` apa adanya (`frame-src` mengizinkan blob:).
+ */
+export function PdfPreview({ src, title, className, toolbarTop, data }: { src: string; title: string; className?: string; toolbarTop?: string; data?: Blob }) {
   const canvasMode = useCanvasMode();
   if (canvasMode === null) return <div className={cn("grid min-h-40 place-items-center bg-white text-sm text-muted", className)}><Loader2 className="size-5 animate-spin" aria-hidden /></div>;
   if (!canvasMode) return <iframe title={title} src={src} className={className} />;
   // key = alamat: berkas lain → komponen dimulai dari state bersih (tanpa mereset state di dalam effect).
-  return <CanvasPdf key={src.split("#")[0]} src={src} title={title} toolbarTop={toolbarTop} />;
+  return <CanvasPdf key={src.split("#")[0]} src={src} data={data} title={title} toolbarTop={toolbarTop} />;
+}
+
+/** Isi berkas PDF: dari Blob di memori bila ada; selain itu diunduh dari alamat sama-origin. Alamat `blob:` tanpa `data` = salah pakai (CSP memblokir fetch ke blob:) → galat yang jelas. */
+async function readBytes(url: string, data?: Blob): Promise<Uint8Array> {
+  if (data) {
+    if (!data.type.includes("pdf")) throw new Error("Berkas yang diterima bukan PDF.");
+    return new Uint8Array(await data.arrayBuffer());
+  }
+  if (url.startsWith("blob:")) {
+    const msg = "PdfPreview: alamat blob: wajib disertai prop data (CSP connect-src 'self' memblokir fetch ke blob:).";
+    console.error(msg);
+    throw new Error(msg);
+  }
+  const res = await fetch(url, { credentials: "same-origin", cache: "no-store" });
+  if (!res.ok) throw new Error(`Server menjawab ${res.status}.`);
+  if (!(res.headers.get("content-type") ?? "").includes("pdf")) throw new Error("Berkas yang diterima bukan PDF.");
+  return new Uint8Array(await res.arrayBuffer());
 }
 
 const ZOOMS = [{ v: 1, label: "Pas" }, { v: 1.5, label: "150%" }, { v: 2, label: "200%" }] as const;
@@ -49,7 +70,7 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
   return null;
 }
 
-function CanvasPdf({ src, title, toolbarTop = "top-[calc(max(0.5rem,env(safe-area-inset-top))+3.25rem)]" }: { src: string; title: string; toolbarTop?: string }) {
+function CanvasPdf({ src, title, data, toolbarTop = "top-[calc(max(0.5rem,env(safe-area-inset-top))+3.25rem)]" }: { src: string; title: string; data?: Blob; toolbarTop?: string }) {
   const url = src.split("#")[0]!;
   const scroller = useRef<HTMLDivElement>(null);
   const holder = useRef<HTMLDivElement>(null);
@@ -78,12 +99,9 @@ function CanvasPdf({ src, title, toolbarTop = "top-[calc(max(0.5rem,env(safe-are
     let task: { destroy: () => Promise<void> } | null = null;
     (async () => {
       try {
-        const [pdfjs, res] = await Promise.all([loadPdfjs(), fetch(url, { credentials: "same-origin", cache: "no-store" })]);
-        if (!res.ok) throw new Error(`Server menjawab ${res.status}.`);
-        if (!(res.headers.get("content-type") ?? "").includes("pdf")) throw new Error("Berkas yang diterima bukan PDF.");
-        const data = new Uint8Array(await res.arrayBuffer());
+        const [pdfjs, bytes] = await Promise.all([loadPdfjs(), readBytes(url, data)]);
         const loading = pdfjs.getDocument({
-          data,
+          data: bytes,
           wasmUrl: `${PDFJS_ASSETS}wasm/`, // wajib diakhiri "/". Dekoder JBIG2/JPEG2000/ICC: tanpa ini PDF pindaian tergambar putih kosong.
           standardFontDataUrl: `${PDFJS_ASSETS}standard_fonts/`, // font standar (Helvetica dsb.) agar tampil dengan font aslinya, bukan font pengganti
           useWasm: false, // CSP produksi memblokir kompilasi WebAssembly → langsung pakai fallback JS (tanpa pelanggaran CSP di konsol)
@@ -97,7 +115,7 @@ function CanvasPdf({ src, title, toolbarTop = "top-[calc(max(0.5rem,env(safe-are
       }
     })();
     return () => { cancelled = true; void task?.destroy(); };
-  }, [url]);
+  }, [url, data]);
 
   // Gambar semua halaman. Pertama kali: halaman tampil satu per satu begitu siap; saat zoom/lebar berubah: diganti sekaligus agar tidak berkedip.
   useEffect(() => {
