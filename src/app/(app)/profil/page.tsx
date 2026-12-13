@@ -44,7 +44,7 @@ export default async function ProfilePage() {
         <Card>
           <CardHeader title="Jadwal kerja 14 hari ke depan" description="Sesuai jadwal yang berlaku bagi Anda, hari libur, dan pengajuan yang sudah disetujui." />
           <TableWrap><Table stack>
-            <thead><tr><Th>Tanggal</Th><Th>Jam kerja</Th><Th>Jadwal</Th><Th>Keterangan</Th></tr></thead>
+            <thead><Tr><Th>Tanggal</Th><Th>Jam kerja</Th><Th>Jadwal</Th><Th>Keterangan</Th></Tr></thead>
             <tbody>{week.days.map((d) => (
               <Tr key={d.date} className={d.scheduled ? "" : "bg-canvas/60 text-muted"}>
                 <Td primary className="whitespace-nowrap font-medium">{formatDateCompact(d.date)}</Td>

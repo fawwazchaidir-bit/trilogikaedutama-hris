@@ -60,7 +60,7 @@ export default async function AttendanceMonitorPage({ searchParams }: { searchPa
       <Card>
         {recap.page.items.length === 0 ? <EmptyState title="Tidak ada data" description="Ubah tanggal atau filter." /> : (
           <TableWrap><Table stack>
-            <thead><tr><Th>No. Induk</Th><Th>Nama</Th><Th>Divisi</Th><Th>Jadwal</Th><Th>Check-in</Th><Th>Check-out</Th><Th align="right">Terlambat</Th><Th>Jam kerja</Th><Th>Status</Th>{canCorrect && <Th align="right">Aksi</Th>}</tr></thead>
+            <thead><Tr><Th>No. Induk</Th><Th>Nama</Th><Th>Divisi</Th><Th>Jadwal</Th><Th>Check-in</Th><Th>Check-out</Th><Th align="right">Terlambat</Th><Th>Jam kerja</Th><Th>Status</Th>{canCorrect && <Th align="right">Aksi</Th>}</Tr></thead>
             <tbody>{recap.page.items.map((r) => {
               const d = r.days![0]!;
               return (

@@ -31,7 +31,7 @@ function loadPdfjs(): Promise<PdfJs> {
   return (pdfjsPromise ??= import("pdfjs-dist/legacy/build/pdf.mjs").then((m) => {
     m.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url).toString();
     return m;
-  }));
+  }).catch((e) => { pdfjsPromise = null; throw e; })); // sinyal lemah: gagal sekali tidak boleh merusak pratinjau sampai halaman dimuat ulang
 }
 
 /** `toolbarTop`: kelas `top-*` bilah alat yang menempel saat menggulir (bawaan: tepat di bawah bilah atas portal; di dalam dialog pakai `top-0`). */

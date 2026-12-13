@@ -20,7 +20,7 @@ export default async function MyPayslipsPage() {
       <Card>
         {items.length === 0 ? <EmptyState title="Belum ada slip gaji" description="Slip akan muncul di sini setelah diterbitkan oleh HR. Anda akan mendapat notifikasi." /> : (
           <TableWrap><Table stack>
-            <thead><tr><Th>Periode</Th><Th>No. Slip</Th><Th>Tanggal terbit</Th><Th align="right">Gaji bersih</Th><Th align="right">Aksi</Th></tr></thead>
+            <thead><Tr><Th>Periode</Th><Th>No. Slip</Th><Th>Tanggal terbit</Th><Th align="right">Gaji bersih</Th><Th align="right">Aksi</Th></Tr></thead>
             <tbody>{items.map((p) => (
               <Tr key={p.id}>
                 <Td primary className="font-medium">{p.periodLabel}<span className="block text-xs font-normal text-muted">{formatDateRange(p.periodStart, p.periodEnd)}</span></Td>

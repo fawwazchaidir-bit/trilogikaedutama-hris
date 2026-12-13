@@ -164,3 +164,77 @@ test("Dokumen 20 halaman pada zoom 200%: memori kanvas dibatasi (render malas), 
   expect(problems, "tanpa galat/peringatan di konsol").toEqual([]);
   await close();
 });
+
+// ───────────────────────── Perbaikan minor (M1–M4) ─────────────────────────
+
+test("M1: layar sentuh LEBAR (≥ 1024 px, mis. iPad lanskap) tidak mendapat target 44 px; layar sempit tetap", async ({ browser }) => {
+  // isMobile + hasTouch menghasilkan `pointer: coarse` (emulasi CDP setEmulatedMedia tidak mendukung fitur `pointer`); lebar 1280 px = tata letak desktop (≥ lg).
+  const wide = await browser.newContext({ viewport: { width: 1280, height: 800 }, isMobile: true, hasTouch: true });
+  const wp = await wide.newPage();
+  await login(wp, USERS.hr);
+  await wp.goto("/karyawan");
+  expect(await wp.evaluate(() => matchMedia("(pointer: coarse)").matches), "prasyarat: penunjuk kasar teremulasi").toBe(true);
+  const filterSelect = (p: Page) => p.locator("form[method='get'] select").first().evaluate((el) => el.getBoundingClientRect().height);
+  expect(await filterSelect(wp), "tata letak desktop tetap (h-9 = 36 px)").toBeLessThan(40);
+  await wide.close();
+
+  const { page, close } = await phone(browser, "hr");
+  await page.goto("/karyawan");
+  expect(await filterSelect(page), "ponsel: target sentuh ≥ 44 px").toBeGreaterThanOrEqual(43);
+  await close();
+});
+
+test("M2: fokus yang tertinggal di <select> tidak menyembunyikan menu bawah; kotak teks tetap menyembunyikannya", async ({ browser }) => {
+  const { page, close } = await phone(browser, "citra");
+  await page.goto("/pengajuan-saya");
+  const nav = page.getByRole("navigation", { name: "Navigasi cepat" });
+  await expect(nav).toBeVisible();
+  await page.getByLabel("Jenis pengajuan").focus();
+  await page.waitForTimeout(150);
+  await expect(nav, "select terfokus: menu bawah tetap tampil").toBeVisible();
+  await page.getByLabel(/^Alasan/).focus();
+  await expect(nav, "textarea terfokus (papan ketik): menu bawah disembunyikan").toBeHidden();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect(nav).toBeVisible();
+  await close();
+});
+
+test("M3: gagal sekali mengunduh pdf.js (sinyal lemah) tidak merusak pratinjau — membuka ulang berhasil tanpa muat ulang halaman", async ({ browser }) => {
+  const { page, close } = await phone(browser, "citra");
+  await page.goto("/dokumen-saya");
+  // "Sinyal lemah": semua chunk JS yang BARU diminta setelah tombol Lihat ditekan (termasuk chunk pdf.js yang dimuat malas) ditolak sampai pulih.
+  const seen = new Set<string>();
+  page.on("requestfinished", (r) => seen.add(r.url()));
+  let weak = true; let blocked = 0;
+  await page.route(/\/_next\/static\/chunks\/.*\.js/, (route) => {
+    if (weak && !seen.has(route.request().url())) { blocked++; return route.abort(); }
+    return route.continue();
+  });
+  const open = page.getByRole("button", { name: /Lihat PDF Kontrak Kerja Pindaian/ });
+  await open.click();
+  const dlg = page.getByRole("dialog");
+  await expect(dlg.getByRole("alert"), "unduhan pdf.js gagal → pesan galat").toBeVisible({ timeout: 20_000 });
+  expect(blocked, "chunk pdf.js diblokir").toBeGreaterThan(0);
+  weak = false; // jaringan pulih
+  await dlg.getByRole("button", { name: "Tutup" }).first().click();
+  await expect(dlg).toBeHidden();
+  await open.click(); // percobaan kedua (jaringan pulih)
+  await expect(page.getByRole("dialog").getByTestId("pdf-page").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("dialog").getByRole("alert")).toHaveCount(0);
+  await close();
+});
+
+test("M4: semua baris tabel <Table stack> (termasuk baris judul kolom) ber-role=row", async ({ browser }) => {
+  let tables = 0;
+  for (const [who, paths] of [["hr", ["/karyawan", "/absensi", "/pengajuan", "/lembur", "/persuratan?scope=all"]], ["ayu", ["/slip-saya", "/profil", "/pengajuan-saya"]]] as const) {
+    const { page, close } = await phone(browser, who);
+    for (const path of paths) {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle").catch(() => undefined);
+      tables += await page.locator("table[data-stack]").count();
+      expect(await page.locator("table[data-stack] tr:not([role='row'])").count(), `${path}: ada <tr> tanpa role=row`).toBe(0);
+    }
+    await close();
+  }
+  expect(tables, "pemeriksaan tidak kosong: ada tabel stack yang diperiksa").toBeGreaterThanOrEqual(3);
+});

@@ -42,7 +42,7 @@ export function BalanceCard({ employeeId, balance, ledger, canManage }: { employ
       </div>
       {ledger.length === 0 ? <EmptyState title="Belum ada riwayat saldo" /> : (
         <TableWrap><Table stack>
-          <thead><tr><Th>Waktu</Th><Th>Jenis</Th><Th align="right">Hari</Th><Th>Catatan</Th><Th>Oleh</Th></tr></thead>
+          <thead><Tr><Th>Waktu</Th><Th>Jenis</Th><Th align="right">Hari</Th><Th>Catatan</Th><Th>Oleh</Th></Tr></thead>
           <tbody>{ledger.map((l) => (<Tr key={l.id}><Td primary className="whitespace-nowrap">{formatDateTime(l.createdAt)}</Td><Td label="Jenis">{LEDGER_KIND_LABEL[l.kind as keyof typeof LEDGER_KIND_LABEL] ?? l.kind}</Td><Td align="right" label="Hari">{l.days > 0 ? `+${formatDays(l.days)}` : formatDays(l.days)}</Td><Td label="Catatan" className="text-muted">{l.note ?? "—"}</Td><Td label="Oleh">{l.createdBy}</Td></Tr>))}</tbody>
         </Table></TableWrap>
       )}

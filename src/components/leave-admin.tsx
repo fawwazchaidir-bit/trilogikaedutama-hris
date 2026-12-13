@@ -42,7 +42,7 @@ export function LeaveReviewTable({ items, canReview, selfEmployeeId, isSuper, lo
     <>
       {items.length === 0 ? <EmptyState title="Tidak ada pengajuan" description="Ubah filter untuk melihat pengajuan lain." /> : (
         <TableWrap><Table stack>
-          <thead><tr><Th>Karyawan</Th><Th>Jenis</Th><Th>Tanggal</Th><Th align="right">Hari kerja</Th><Th>Alasan</Th><Th>Status</Th>{canReview && <Th align="right">Aksi</Th>}</tr></thead>
+          <thead><Tr><Th>Karyawan</Th><Th>Jenis</Th><Th>Tanggal</Th><Th align="right">Hari kerja</Th><Th>Alasan</Th><Th>Status</Th>{canReview && <Th align="right">Aksi</Th>}</Tr></thead>
           <tbody>{items.map((l) => {
             const own = selfEmployeeId === l.employeeId && !isSuper;
             const directorOnly = lockedEmployeeIds.includes(l.employeeId);   // pengajuan akun HR: hanya Direktur yang memutuskan

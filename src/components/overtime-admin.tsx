@@ -44,7 +44,7 @@ export function OvertimeReviewTable({ items, canReview, selfEmployeeId, isSuper,
     <>
       {items.length === 0 ? <EmptyState title="Tidak ada pengajuan lembur" description="Ubah filter untuk melihat pengajuan lain." /> : (
         <TableWrap><Table stack>
-          <thead><tr><Th>Karyawan</Th><Th>Tanggal & jam</Th><Th align="right">Diajukan</Th><Th align="right">Disetujui</Th><Th>Pekerjaan</Th><Th>Status</Th>{canReview && <Th align="right">Aksi</Th>}</tr></thead>
+          <thead><Tr><Th>Karyawan</Th><Th>Tanggal & jam</Th><Th align="right">Diajukan</Th><Th align="right">Disetujui</Th><Th>Pekerjaan</Th><Th>Status</Th>{canReview && <Th align="right">Aksi</Th>}</Tr></thead>
           <tbody>{items.map((o) => {
             const own = selfEmployeeId === o.employeeId && !isSuper;
             const directorOnly = lockedEmployeeIds.includes(o.employeeId);   // pengajuan akun HR: hanya Direktur yang memutuskan

@@ -22,7 +22,7 @@ export function LetterTable({ items, showCreator }: { items: LetterDto[]; showCr
   return (
     <TableWrap>
       <Table stack>
-        <thead><tr><Th>Nomor</Th><Th>Jenis</Th><Th>Perihal</Th>{showCreator && <Th>Pembuat</Th>}<Th>Penandatangan</Th><Th>Status</Th><Th>Diperbarui</Th></tr></thead>
+        <thead><Tr><Th>Nomor</Th><Th>Jenis</Th><Th>Perihal</Th>{showCreator && <Th>Pembuat</Th>}<Th>Penandatangan</Th><Th>Status</Th><Th>Diperbarui</Th></Tr></thead>
         <tbody>
           {items.map((l) => (
             <Tr key={l.id} className="hover:bg-canvas">

@@ -47,7 +47,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Se
       <Card>
         {res.items.length === 0 ? <EmptyState title="Tidak ada karyawan" description="Ubah filter pencarian, atau tambahkan karyawan baru." /> : (
           <TableWrap><Table stack>
-            <thead><tr><Th>No. Induk</Th><Th>Nama</Th><Th>Divisi</Th><Th>Jabatan</Th><Th>Status</Th><Th>Mulai</Th><Th>Akun</Th></tr></thead>
+            <thead><Tr><Th>No. Induk</Th><Th>Nama</Th><Th>Divisi</Th><Th>Jabatan</Th><Th>Status</Th><Th>Mulai</Th><Th>Akun</Th></Tr></thead>
             <tbody>{res.items.map((e) => (
               <Tr key={e.id}>
                 <Td mono label="No. induk">{e.employeeNo}</Td>

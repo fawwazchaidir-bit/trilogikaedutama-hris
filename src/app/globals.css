@@ -41,7 +41,7 @@ button, a, summary, select, label, [role="button"] { touch-action: manipulation;
 
 @layer base {
   /* Target sentuh ≥ 44 px untuk tombol bertulisan, pilihan, dan isian (WCAG 2.5.5 / HIG). Tombol ikon (ber-aria-label) diatur di komponennya. Utilitas `min-h-0` dapat menimpa. */
-  @media (pointer: coarse) {
+  @media (pointer: coarse) and (max-width: 1023px) {
     button:not([aria-label]), select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):not([type="color"]) { min-height: 2.75rem; }
   }
   /* Input file bawaan peramban terlalu kecil & polos di ponsel. */
@@ -57,9 +57,9 @@ button, a, summary, select, label, [role="button"] { touch-action: manipulation;
 @media (max-width: 1023px) {
   body:has(dialog[open]), body:has([data-scroll-lock]) { overflow: hidden; }
 }
-/* Papan ketik layar terbuka → bilah bawah disembunyikan agar tidak memakan ruang mengetik. */
-body:has(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]):focus, textarea:focus, select:focus, [contenteditable="true"]:focus) { --bottom-nav-h: 0px; }
-body:has(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]):focus, textarea:focus, select:focus, [contenteditable="true"]:focus) .bottom-nav { display: none; }
+/* Papan ketik layar terbuka → bilah bawah disembunyikan agar tidak memakan ruang mengetik. <select> sengaja TIDAK termasuk: fokus tertinggal di sana setelah memilih opsi dan tidak memunculkan papan ketik. */
+body:has(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]):focus, textarea:focus, [contenteditable="true"]:focus) { --bottom-nav-h: 0px; }
+body:has(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]):focus, textarea:focus, [contenteditable="true"]:focus) .bottom-nav { display: none; }
 
 /* Dialog di ponsel = lembar dari bawah (ibu jari menjangkau tombolnya; isi tidak terpotong). */
 @keyframes sheet-up { from { transform: translateY(1.5rem); opacity: 0; } to { transform: none; opacity: 1; } }
