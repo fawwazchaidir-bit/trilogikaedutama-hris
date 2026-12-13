@@ -130,7 +130,9 @@ export async function seedDemo(prisma: PrismaClient, opts: { password: string; n
 
   // Pengajuan disetujui (riwayat) — dipilih acak tanpa tumpang tindih.
   const leaveDays = new Map<string, Set<string>>();
-  const grantYears = new Set([Number(rangeStart.slice(0, 4)), Number(today.slice(0, 4))]);
+  // Pengajuan demo terjauh = 21 hari kerja ke depan (±30 hari kalender + libur); 45 hari memberi ruang. Pada akhir tahun itu sudah tahun berikutnya → kuota tahun itu wajib ada.
+  const lastDemoLeave = addDays(today, 45);
+  const grantYears = new Set([rangeStart, today, lastDemoLeave].map((d) => Number(d.slice(0, 4))));
   // Kuota cuti menurut kebijakan PER KARYAWAN: bawaan 12 hari, berhak setelah 12 bulan bekerja (karyawan baru, mis. Joko, belum berhak → tanpa saldo).
   for (const e of emps) {
     const policy = effectiveLeavePolicy(e.joinDate.toISOString().slice(0, 10), { quotaDays: null, eligibleFrom: null, allowNegative: null, note: null }, { annualQuota: 12, allowNegative: false, minTenureMonths: 12 });
