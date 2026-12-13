@@ -89,8 +89,9 @@ test("Direktur di ponsel: pratinjau memuat SEMUA halaman (canvas, bukan iframe),
   await shot(page, "m1-pratinjau-atas");
 
   // Canvas benar-benar terisi tulisan (bukan kertas putih kosong) dan memenuhi lebar layar tanpa melebarkan halaman.
-  const ink = await pages.first().evaluate((c) => {
-    const cv = c as HTMLCanvasElement; const px = cv.getContext("2d")!.getImageData(0, 0, cv.width, cv.height).data; let dark = 0;
+  await expect(pages.first(), "halaman pertama tergambar (render malas)").toHaveAttribute("data-rendered", "true", { timeout: 20_000 });
+  const ink = await pages.first().evaluate((el) => {
+    const cv = el.querySelector("canvas")!; const px = cv.getContext("2d")!.getImageData(0, 0, cv.width, cv.height).data; let dark = 0;
     for (let i = 0; i < px.length; i += 4 * 37) if (px[i]! < 110) dark++;
     return dark;
   });
