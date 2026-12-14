@@ -41,8 +41,7 @@ test("japri (desktop): pesan sendiri di kanan, pesan lawan bicara di kiri tanpa 
   await send(b.page, MINE);
   await expect(bubble(b.page, true, MINE)).toBeVisible();
 
-  await menuLink(c.page, /Obrolan/).click();
-  await c.page.getByRole("button", { name: /Budi Santoso/ }).click();
+  await c.page.goto(`/obrolan?room=${roomId}`);                 // langsung ke japri ini (daftar ruang dapat memuat beberapa "Budi Santoso")
   await send(c.page, THEIRS);
   await expect(bubble(b.page, false, THEIRS)).toBeVisible({ timeout: 15_000 });
 

@@ -122,7 +122,7 @@ test("penyesuai: memperbesar dan menggeser mengubah posisi gambar, dibatasi agar
   await close();
 });
 
-test("Obrolan memakai foto yang sama: pengirim tampil dengan foto bulat bagi dirinya dan rekan; hapus foto → kembali ke inisial", async ({ browser }) => {
+test("Obrolan memakai foto yang sama: pengirim tampil dengan foto bulat bagi rekan (pesan sendiri tanpa avatar, gaya WhatsApp); hapus foto → kembali ke inisial", async ({ browser }) => {
   const budi = await as(browser, USERS.budi);
   await budi.page.goto("/profil");
   await budi.page.getByTestId("photo-open").click();
@@ -136,7 +136,6 @@ test("Obrolan memakai foto yang sama: pengirim tampil dengan foto bulat bagi dir
   await composer.fill("Halo semuanya, ini foto baru saya");
   await composer.press("Enter");
   await expect(log(budi.page).getByText("Halo semuanya, ini foto baru saya")).toBeVisible();
-  await expect(log(budi.page).locator('[data-testid="avatar"][data-has-photo="true"]').first()).toBeVisible();
 
   const citra = await as(browser, USERS.citra);
   await menuLink(citra.page, /Obrolan/).click();
