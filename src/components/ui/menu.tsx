@@ -3,10 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { MoreHorizontal } from "lucide-react";
 import { cn } from "@/lib/cn";
 
+const MENU_WIDTH = 208; // = w-52
+
 /** Menu aksi sederhana (klik di luar / Esc menutup). Item `danger` bernada merah. */
 export function Menu({ items, label = "Aksi", up = false, align = "right", compact = false }: {
   label?: string;
-  /** Sisi tempat daftar menu menempel pada tombolnya: "right" = daftar melebar ke kiri (bawaan); "left" = melebar ke kanan (untuk tombol di tepi kiri layar). */
+  /** Sisi pilihan tempat daftar menu menempel pada tombolnya: "right" = daftar melebar ke kiri (bawaan); "left" = melebar ke kanan. Saat dibuka, sisi dibalik otomatis bila ruangnya tidak cukup (tombol tidak harus di tepi layar: mis. di samping gelembung pendek). */
   align?: "left" | "right";
   /** Tombol ringkas tanpa bingkai (mis. aksi pesan obrolan). */
   compact?: boolean;
@@ -16,6 +18,7 @@ export function Menu({ items, label = "Aksi", up = false, align = "right", compa
 }) {
   const [open, setOpen] = useState(false);
   const [flip, setFlip] = useState(false);
+  const [side, setSide] = useState<"left" | "right">(align);
   const ref = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -33,6 +36,12 @@ export function Menu({ items, label = "Aksi", up = false, align = "right", compa
       const box = btnRef.current.closest("[data-menu-boundary]")?.getBoundingClientRect();
       const below = (box?.bottom ?? window.innerHeight) - r.bottom, above = r.top - (box?.top ?? 0);
       setFlip(below < visible.length * 44 + 16 && above > below);
+      // Daftar selebar w-52 (208px): tempelkan ke sisi yang muat dalam batas; bila keduanya tidak muat, pilih yang lebih lega.
+      const left = box?.left ?? 0, right = box?.right ?? window.innerWidth;
+      const roomLeftward = r.right - left, roomRightward = right - r.left;   // ruang bila daftar melebar ke kiri / ke kanan
+      const fits = (room: number) => room >= MENU_WIDTH;
+      setSide(align === "right" ? (fits(roomLeftward) || !(fits(roomRightward) || roomRightward > roomLeftward) ? "right" : "left")
+        : (fits(roomRightward) || !(fits(roomLeftward) || roomLeftward > roomRightward) ? "left" : "right"));
     }
     setOpen((o) => !o);
   }
@@ -44,7 +53,7 @@ export function Menu({ items, label = "Aksi", up = false, align = "right", compa
         <MoreHorizontal className="size-4" />
       </button>
       {open && (
-        <div role="menu" className={cn("absolute z-30 w-52 overflow-hidden rounded-md border border-line bg-white py-1 shadow-lg", align === "left" ? "left-0" : "right-0", up || flip ? "bottom-full mb-1" : "mt-1")}>
+        <div role="menu" className={cn("absolute z-30 w-52 overflow-hidden rounded-md border border-line bg-white py-1 shadow-lg", side === "left" ? "left-0" : "right-0", up || flip ? "bottom-full mb-1" : "mt-1")}>
           {visible.map((it, i) =>
             it === "sep" ? <hr key={i} className="my-1 border-line" /> : it.href ? (
               <a key={i} role="menuitem" href={it.href} {...(it.download ? { download: true } : {})} className={cn(cls, it.danger && "text-brand-700")} onClick={() => setOpen(false)}>{it.label}</a>
