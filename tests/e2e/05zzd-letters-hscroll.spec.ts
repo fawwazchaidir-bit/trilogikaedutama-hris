@@ -35,6 +35,8 @@ test("tabel yang lebih lebar dari layar: batang geser menempel di tepi bawah lay
   await page.goto("/persuratan");
   const box = page.locator("table").first().locator("xpath=ancestor::div[contains(@class,'overflow-x-auto')][1]");
   await expect(box).toBeVisible();
+  await expect(page.getByRole("cell", { name: /Permohonan kerja sama.*\(14\)$/ }), "baris data sudah tampil sebelum diukur").toBeVisible();
+  await expect.poll(() => box.evaluate((el) => el.scrollWidth - el.clientWidth), { message: "tabel lebih lebar dari areanya" }).toBeGreaterThan(40);
   const m = await box.evaluate((el) => ({ over: el.scrollWidth - el.clientWidth, bottom: el.getBoundingClientRect().bottom, vh: innerHeight }));
   expect(m.over, "prasyarat: tabel lebih lebar dari areanya").toBeGreaterThan(40);
   expect(m.bottom, "prasyarat: dasar tabel (tempat batang geser asli) berada di luar layar").toBeGreaterThan(m.vh);
@@ -66,6 +68,7 @@ test("kolom Perihal membungkus ke baris berikutnya (lebar terbatas) alih-alih me
   await login(page, USERS.ayu);
   await page.goto("/persuratan");
   const cell = page.getByRole("cell", { name: /Permohonan kerja sama.*\(1\)$/ });
+  await expect(cell).toBeVisible();
   const b = (await cell.boundingBox())!;
   expect(b.width, "lebar sel Perihal terbatas").toBeLessThanOrEqual(520);
   expect(b.height, "teks panjang membungkus menjadi lebih dari satu baris").toBeGreaterThan(55);
