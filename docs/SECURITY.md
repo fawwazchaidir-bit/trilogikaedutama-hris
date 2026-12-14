@@ -74,6 +74,14 @@ Rinci: [TRAINING-OPS.md](TRAINING-OPS.md) §2–5 dan [TRAINING-PERAN.md](TRAINI
 - **Flag keselamatan:** `TRAINING_MODULE_ENABLED` bawaan `false`; saat mati, menu hilang dan seluruh halaman/API menjawab 404.
 - **Batasan jujur:** tidak ada pemindai malware pada dokumen; file Word/PowerPoint/Excel **tidak diizinkan** (risiko makro/objek tertanam; keputusan pemilik sistem 4 Nov 2026: PDF/PNG/JPEG saja); retensi & penghapusan permanen dokumen menunggu persetujuan Direktur; berkas disimpan di PostgreSQL; integrasi ke Website/HaloAI/Sistem Keuangan **belum ada** (referensi dicatat manual).
 
+## Peringatan `npm audit`: `unzipper` pada rantai ExcelJS (GHSA-2756-j7rr-9464) — diperbaiki dengan override
+
+`unzipper` ≤ 0.12.4 (tingkat *tinggi*): *zip slip* — pemeriksaan folder tujuan pada fitur **ekstrak arsip ke disk** (`Extract` / `Open.extract`) hanya memakai `indexOf(tujuan) != 0`, sehingga entri seperti `../out-evil/x` lolos bila folder tujuannya `out` (awalan yang sama), dan berkas tertulis di luar folder tujuan. Dibawa `exceljs@4.4.0` (`unzipper@^0.10.11`).
+
+**Dampak untuk portal: tidak dapat dieksploitasi.** Impor karyawan memakai `workbook.xlsx.load(buffer)` yang berjalan lewat JSZip dan tidak menyentuh `unzipper`; satu-satunya kode ExcelJS yang memakai `unzipper` adalah pembaca stream (`stream.xlsx.WorkbookReader`) yang tidak dipanggil aplikasi, dan tidak ada kode aplikasi yang memanggil `Extract`/menulis arsip ke disk.
+
+**Perbaikan (Des 2026):** `"overrides": { "exceljs": { "unzipper": "0.12.5" } }` (versi 0.12.5 memperbaiki pemeriksaan path). Diuji: PoC zip-slip menulis di luar folder tujuan pada 0.10.14 dan **tidak** pada 0.12.5; `xlsx.load(buffer)` dan pembaca stream tetap membaca berkas dengan benar; seluruh suite (vitest, build, e2e) hijau; `npm audit --omit=dev` tidak lagi melaporkan `unzipper`. Efek samping baik: `fstream` (dan `rimraf@2`/`mkdirp@0.5`/`binary` dst.) hilang dari pohon dependensi. Risiko: `exceljs` mendeklarasikan `^0.10.11`, jadi 0.12.5 di luar rentang resminya — tetapi jalur itu tidak dipakai aplikasi. Pantau rilis `exceljs` berikutnya; bila sudah memutakhirkan `unzipper`, override ini dapat dihapus.
+
 ## Peringatan `npm audit`: `deepmerge-ts` pada rantai Prisma (penilaian dampak)
 
 `npm audit --omit=dev` melaporkan 3 entri *tinggi* dalam satu rantai: `deepmerge-ts` < 8 (GHSA-ggr8-5vv4-36mx: kehabisan tumpukan saat menggabungkan graf objek rekursif) → `@prisma/config` → `prisma`.
