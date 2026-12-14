@@ -4,14 +4,20 @@ import { MoreHorizontal } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 /** Menu aksi sederhana (klik di luar / Esc menutup). Item `danger` bernada merah. */
-export function Menu({ items, label = "Aksi", up = false }: {
+export function Menu({ items, label = "Aksi", up = false, align = "right", compact = false }: {
   label?: string;
-  /** Buka ke atas (untuk menu di dasar area yang dapat digulir, mis. pesan terakhir di obrolan). */
+  /** Sisi tempat daftar menu menempel pada tombolnya: "right" = daftar melebar ke kiri (bawaan); "left" = melebar ke kanan (untuk tombol di tepi kiri layar). */
+  align?: "left" | "right";
+  /** Tombol ringkas tanpa bingkai (mis. aksi pesan obrolan). */
+  compact?: boolean;
+  /** Paksa buka ke atas. Tanpa ini arah dipilih otomatis saat dibuka: ke bawah, kecuali ruang di bawah tidak cukup dan di atas lebih lega (batas = elemen leluhur `data-menu-boundary`, bila ada; jika tidak, layar). */
   up?: boolean;
   items: ({ label: string; onSelect?: () => void; href?: string; danger?: boolean; download?: boolean; hidden?: boolean } | "sep")[];
 }) {
   const [open, setOpen] = useState(false);
+  const [flip, setFlip] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
@@ -21,15 +27,24 @@ export function Menu({ items, label = "Aksi", up = false }: {
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
   const visible = items.filter((i) => i === "sep" || !i.hidden);
+  function toggle() {
+    if (!open && btnRef.current) {
+      const r = btnRef.current.getBoundingClientRect();
+      const box = btnRef.current.closest("[data-menu-boundary]")?.getBoundingClientRect();
+      const below = (box?.bottom ?? window.innerHeight) - r.bottom, above = r.top - (box?.top ?? 0);
+      setFlip(below < visible.length * 44 + 16 && above > below);
+    }
+    setOpen((o) => !o);
+  }
   const cls = "block w-full px-3 py-2 text-left text-sm hover:bg-canvas max-sm:py-3";
   return (
     <div ref={ref} className="relative inline-block">
-      <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={() => setOpen((o) => !o)}
-        className="inline-flex size-8 items-center justify-center rounded-md border border-line bg-white text-ink-soft hover:bg-canvas max-sm:size-11">
+      <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={toggle} ref={btnRef}
+        className={cn("inline-flex items-center justify-center rounded-md text-ink-soft hover:bg-canvas", compact ? "size-8 max-sm:size-9" : "size-8 border border-line bg-white max-sm:size-11")}>
         <MoreHorizontal className="size-4" />
       </button>
       {open && (
-        <div role="menu" className={cn("absolute right-0 z-30 w-52 overflow-hidden rounded-md border border-line bg-white py-1 shadow-lg", up ? "bottom-full mb-1" : "mt-1")}>
+        <div role="menu" className={cn("absolute z-30 w-52 overflow-hidden rounded-md border border-line bg-white py-1 shadow-lg", align === "left" ? "left-0" : "right-0", up || flip ? "bottom-full mb-1" : "mt-1")}>
           {visible.map((it, i) =>
             it === "sep" ? <hr key={i} className="my-1 border-line" /> : it.href ? (
               <a key={i} role="menuitem" href={it.href} {...(it.download ? { download: true } : {})} className={cn(cls, it.danger && "text-brand-700")} onClick={() => setOpen(false)}>{it.label}</a>
