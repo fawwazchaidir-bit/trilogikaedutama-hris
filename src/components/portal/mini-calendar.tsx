@@ -20,7 +20,7 @@ export function MiniCalendar({ month, today, days, href }: { month: string; toda
         {HEAD.map((h) => <span key={h} role="columnheader" className="pb-1 font-medium text-muted">{h}</span>)}
         {cells.map((d, i) => d === null ? <span key={i} /> : (
           <Link key={d} href={`${href}?bulan=${month}`} role="gridcell" aria-label={`${Number(d.slice(8))}${count.get(d) ? `, ${count.get(d)} sesi` : ""}${d === today ? ", hari ini" : ""}`}
-            className={cn("relative mx-auto grid size-8 place-items-center rounded-full text-[13px] hover:bg-brand-50", d === today ? "bg-brand-600 font-semibold text-white hover:bg-brand-700" : "text-ink-soft", isoWeekday(d) >= 6 && d !== today && "text-muted")}>
+            className={cn("relative mx-auto grid size-10 place-items-center sm:size-8 rounded-full text-[13px] hover:bg-brand-50", d === today ? "bg-brand-600 font-semibold text-white hover:bg-brand-700" : "text-ink-soft", isoWeekday(d) >= 6 && d !== today && "text-muted")}>
             {Number(d.slice(8))}
             {count.has(d) && <span aria-hidden className={cn("absolute bottom-0.5 size-1 rounded-full", d === today ? "bg-white" : "bg-brand-600")} />}
           </Link>

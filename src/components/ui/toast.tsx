@@ -20,7 +20,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <Ctx.Provider value={api}>
       {children}
-      <div aria-live="polite" className="no-print pointer-events-none fixed inset-x-0 bottom-4 z-[100] flex flex-col items-center gap-2 px-4">
+      <div aria-live="polite" className="no-print pointer-events-none fixed inset-x-0 bottom-[calc(var(--bottom-nav-h)+1rem)] z-[100] flex flex-col items-center gap-2 px-4">
         {items.map((t) => (
           <div
             key={t.id}
@@ -32,7 +32,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           >
             {t.tone === "success" ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <CircleAlert className="mt-0.5 size-4 shrink-0" />}
             <span className="flex-1">{t.message}</span>
-            <button type="button" aria-label="Tutup" onClick={() => setItems((c) => c.filter((x) => x.id !== t.id))}><X className="size-4" /></button>
+            <button type="button" aria-label="Tutup" onClick={() => setItems((c) => c.filter((x) => x.id !== t.id))} className="-m-2 grid size-10 shrink-0 place-items-center"><X className="size-4" /></button>
           </div>
         ))}
       </div>

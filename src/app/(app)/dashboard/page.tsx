@@ -37,18 +37,19 @@ export default async function DashboardPage() {
   const director = user.role === "SUPER_ADMIN";
   const history = director ? await listBannerHistory(user) : [];
   return (
-    <div className="space-y-8">
+    <div className="flex flex-col gap-6 lg:gap-8">
+      {/* Urutan visual di ponsel (< lg): yang perlu dilakukan sekarang (Check-in / ringkasan) dulu, kartu menu sesudahnya (menu sudah ada di bilah bawah). Desktop: urutan DOM. */}
       <PortalIntro
         name={user.name} today={todayIso(env().APP_TIMEZONE)} logoUrl={brand.logoUrl}
         subtitle={admin ? "Kelola kehadiran, pengajuan, dan penggajian dengan lebih mudah dan terintegrasi." : "Kelola pekerjaan Anda dengan lebih mudah dan terintegrasi."}
         banner={banner} brandName={brand.name}
         action={director ? <AnnouncementEditor banner={banner} history={history} /> : undefined}
       />
-      <section aria-label="Menu utama"><h2 className="mb-3 text-base font-semibold text-ink">Menu utama</h2><MenuTiles nav={nav} order={admin ? ADMIN_MENU : EMPLOYEE_MENU} wide /></section>
-      {admin ? <AdminView /> : <EmployeeView />}
+      <section aria-label="Menu utama" className="max-lg:order-2"><h2 className="mb-3 text-base font-semibold text-ink">Menu utama</h2><MenuTiles nav={nav} order={admin ? ADMIN_MENU : EMPLOYEE_MENU} wide /></section>
+      <div className="max-lg:order-1">{admin ? <AdminView /> : <EmployeeView />}</div>
       {training && (
-        <section aria-label="Training & Operations" className="space-y-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-base font-semibold text-ink">Training &amp; Operations</h2><Link href="/training" className="text-sm font-medium text-brand-700 hover:underline">Buka dashboard training</Link></div>
+        <section aria-label="Training & Operations" className="space-y-3 max-lg:order-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-base font-semibold text-ink">Training &amp; Operations</h2><Link href="/training" className="inline-flex min-h-10 items-center text-sm font-medium text-brand-700 hover:underline">Buka dashboard training</Link></div>
           <TrainingHome data={training} nav={nav} />
         </section>
       )}
@@ -98,7 +99,7 @@ async function AdminView() {
               {d.pendingList.map((l) => (
                 <li key={l.id} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
                   <div><p className="font-medium">{l.employeeName}</p><p className="text-muted">{LEAVE_TYPE_LABEL[l.type]} · {formatDateRange(l.startDate, l.endDate)} · {l.workingDays} hari kerja</p></div>
-                  <Link href={`/pengajuan?status=PENDING&q=${encodeURIComponent(l.employeeNo)}`} className="shrink-0 text-brand-700 hover:underline">Proses</Link>
+                  <Link href={`/pengajuan?status=PENDING&q=${encodeURIComponent(l.employeeNo)}`} className="-mr-2 inline-flex min-h-10 shrink-0 items-center px-2 text-brand-700 hover:underline">Proses</Link>
                 </li>
               ))}
             </ul>
@@ -112,7 +113,7 @@ async function AdminView() {
               {d.incompleteList.map((x) => (
                 <li key={`${x.employeeId}-${x.date}`} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
                   <span className="font-medium">{x.name}</span>
-                  <span className="flex items-center gap-3 text-muted">{formatDateLong(x.date)}<Link className="text-brand-700 hover:underline" href={`/absensi?date=${x.date}&q=${encodeURIComponent(x.name)}`}>Koreksi</Link></span>
+                  <span className="flex items-center gap-1 text-muted">{formatDateLong(x.date)}<Link className="-mr-2 inline-flex min-h-10 items-center px-2 text-brand-700 hover:underline" href={`/absensi?date=${x.date}&q=${encodeURIComponent(x.name)}`}>Koreksi</Link></span>
                 </li>
               ))}
             </ul>
@@ -161,8 +162,8 @@ async function EmployeeView() {
   const t = d.month.totals;
   return (
     <div>
-      <h2 className="mb-1 text-base font-semibold text-ink">Absensi &amp; pengajuan Anda</h2>
-      <p className="mb-3 text-sm text-muted">Absensi, status pengajuan, dan slip gaji terbaru Anda.</p>
+      <h2 className="mb-3 text-base font-semibold text-ink sm:mb-1">Absensi &amp; pengajuan Anda</h2>
+      <p className="mb-3 hidden text-sm text-muted sm:block">Absensi, status pengajuan, dan slip gaji terbaru Anda.</p>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,26rem)_1fr]">
         <AttendancePanel initial={d.today} />
         <div className="space-y-4">
@@ -198,8 +199,8 @@ async function EmployeeView() {
               <div className="flex flex-wrap items-center justify-between gap-3 p-5">
                 <div><p className="font-semibold">{d.latestPayslip.periodLabel}</p><p className="text-sm text-muted">No. {d.latestPayslip.number} · terbit {formatDateLong(d.latestPayslip.issueDate)}</p></div>
                 <div className="flex items-center gap-2">
-                  <Link href={`/slip/${d.latestPayslip.id}`} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-white px-3 text-sm hover:bg-canvas"><FileText className="size-4" />Lihat</Link>
-                  <a href={`/api/payslips/${d.latestPayslip.id}/pdf`} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand-600 px-3 text-sm font-medium text-white hover:bg-brand-700"><CalendarCheck2 className="size-4" />Unduh PDF</a>
+                  <Link href={`/slip/${d.latestPayslip.id}`} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-white px-3 text-sm hover:bg-canvas max-sm:h-11"><FileText className="size-4" />Lihat</Link>
+                  <a href={`/api/payslips/${d.latestPayslip.id}/pdf`} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand-600 px-3 text-sm font-medium text-white hover:bg-brand-700 max-sm:h-11"><CalendarCheck2 className="size-4" />Unduh PDF</a>
                 </div>
               </div>
             ) : <EmptyState title="Belum ada slip gaji" description="Slip akan muncul di sini setelah diterbitkan oleh HR." />}

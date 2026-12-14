@@ -5,7 +5,7 @@ import { listDivisions, listEmployees } from "@/server/services/employees";
 import { env } from "@/server/env";
 import { Card, EmptyState, PageHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Table, TableWrap, Td, Th } from "@/components/ui/table";
+import { Table, TableWrap, Td, Th, Tr } from "@/components/ui/table";
 import { Pagination } from "@/components/ui/pagination";
 import { FilterBar, FilterField, filterInput } from "@/components/filter-bar";
 import { ExportLinks } from "@/components/export-links";
@@ -46,15 +46,15 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Se
       </FilterBar>
       <Card>
         {res.items.length === 0 ? <EmptyState title="Tidak ada karyawan" description="Ubah filter pencarian, atau tambahkan karyawan baru." /> : (
-          <TableWrap><Table>
-            <thead><tr><Th>No. Induk</Th><Th>Nama</Th><Th>Divisi</Th><Th>Jabatan</Th><Th>Status</Th><Th>Mulai</Th><Th>Akun</Th></tr></thead>
+          <TableWrap><Table stack>
+            <thead><Tr><Th>No. Induk</Th><Th>Nama</Th><Th>Divisi</Th><Th>Jabatan</Th><Th>Status</Th><Th>Mulai</Th><Th>Akun</Th></Tr></thead>
             <tbody>{res.items.map((e) => (
-              <tr key={e.id}>
-                <Td mono>{e.employeeNo}</Td>
-                <Td className="font-medium"><Link href={`/karyawan/${e.id}`} className="text-brand-700 hover:underline">{e.fullName}</Link>{!e.isActive && <Badge className="ml-2">Nonaktif</Badge>}</Td>
-                <Td>{e.divisionName ?? "—"}</Td><Td>{e.position}</Td><Td>{EMPLOYMENT_LABEL[e.employmentStatus]}</Td><Td>{formatDateShort(e.joinDate)}</Td>
-                <Td>{e.userId ? <Badge tone="green">Ada</Badge> : <Badge>Belum</Badge>}</Td>
-              </tr>
+              <Tr key={e.id}>
+                <Td mono label="No. induk">{e.employeeNo}</Td>
+                <Td primary className="font-medium"><Link href={`/karyawan/${e.id}`} className="text-brand-700 hover:underline">{e.fullName}</Link>{!e.isActive && <Badge className="ml-2">Nonaktif</Badge>}</Td>
+                <Td label="Divisi">{e.divisionName ?? "—"}</Td><Td label="Jabatan">{e.position}</Td><Td label="Status">{EMPLOYMENT_LABEL[e.employmentStatus]}</Td><Td label="Mulai">{formatDateShort(e.joinDate)}</Td>
+                <Td label="Akun">{e.userId ? <Badge tone="green">Ada</Badge> : <Badge>Belum</Badge>}</Td>
+              </Tr>
             ))}</tbody>
           </Table></TableWrap>
         )}

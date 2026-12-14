@@ -22,6 +22,8 @@
 
 ## B. Karyawan
 
+- **Direktur / penandatangan di ponsel:** buka *Persuratan → Perlu tanda tangan*, ketuk surat. **Pratinjau PDF tampil di atas** (semua halaman; pilih *Pas / 150% / 200%* untuk membaca lebih jelas, atau *Buka* untuk tab baru). Keputusan — **Setujui / Kembalikan / Tolak** — ada di bilah yang menempel di dasar layar; *Setujui* meminta konfirmasi sebelum surat diterbitkan.
+- **Di ponsel:** menu utama ada di **bilah bawah** (Beranda, Absen, Pengajuan, Obrolan, dan *Menu* untuk sisanya). Daftar tampil sebagai **kartu** agar semua kolom terbaca tanpa menggeser ke samping; jendela isian muncul dari bawah layar. Ketuk ikon pencarian di bilah atas untuk melompat ke halaman mana pun.
 - **Dashboard / Absensi Saya**: tombol **Check-in** saat mulai dan **Check-out** saat selesai. Jam yang tertera adalah jam server. Bila absensi lokasi aktif, izinkan akses lokasi di browser. Catatan boleh diisi.
   - Terlambat bila check-in melewati *jam masuk + toleransi*. Lupa check-out → tercatat **belum lengkap**; minta HR mengoreksi.
   - Tanda **"Bagaimana angka ini dihitung?"** menjelaskan setiap angka rekap.
@@ -39,7 +41,7 @@
 - **Profil & Jadwal**: data Anda dan jadwal 14 hari. **Alamat, telepon, kontak darurat, rekening gaji, serta tempat dan tanggal lahir dapat Anda isi sendiri**: klik **Ajukan perubahan**, isi yang ingin diubah, lalu **Kirim pengajuan**. Data baru **baru berlaku setelah HR atau Direktur menyetujui**; sebelum itu data lama tetap dipakai. Anda dapat membatalkan pengajuan selama masih menunggu (hanya satu pengajuan menunggu pada satu waktu), dan hasilnya (disetujui/ditolak beserta alasannya) tampil di riwayat serta notifikasi. Perubahan rekening diperiksa HR lebih dulu (HR dapat menghubungi Anda); nomor rekening disimpan terenkripsi. Data lain (nama, jabatan, status, gaji) tetap hanya dapat diubah HR.
 - **Kebijakan cuti Anda** tampil di *Pengajuan Saya*: kuota per tahun dan tanggal Anda **mulai berhak** cuti. Selama belum berhak, pengajuan **cuti** ditolak sistem; **izin dan sakit** tetap dapat diajukan.
 - **Surat Tugas Saya**: surat tugas yang menugaskan Anda, **uang harian** yang menjadi hak Anda (hari × tarif), dan **Bukti Penerimaan Uang Harian** (PDF — cetak, tanda tangani basah pada kotak *Penerima*). Dokumen ini terpisah dari slip gaji.
-- **Dokumen Saya**: kontrak kerja dan dokumen kepegawaian Anda; klik **Lihat** untuk membuka PDF di aplikasi (di sebagian peramban ponsel gunakan *Buka di tab baru* / *Unduh PDF*).
+- **Dokumen Saya**: kontrak kerja dan dokumen kepegawaian Anda; klik **Lihat** untuk membuka PDF di aplikasi (di ponsel semua halaman tampil dan dapat diperbesar; *Buka di tab baru* / *Unduh PDF* tetap tersedia).
 - **Tombol mata** pada isian password menampilkan/menyembunyikan isinya (pastikan tidak ada yang melihat layar Anda).
 
 - **Penugasan di jadwal:** bila ada surat tugas untuk Anda, jadwal di *Profil & Jadwal* menampilkan "Dinas luar — tujuan". Itu hanya penanda: kehadiran tetap Anda catat di *Absensi Saya* dan dinilai sesuai kebijakan absensi. Lihat [PENUGASAN-JADWAL.md](PENUGASAN-JADWAL.md).

@@ -53,7 +53,7 @@ export function CommandPalette({ open, onClose, nav, canSearchProjects }: { open
 
   if (!open) return null;
   return (
-    <div className="no-print fixed inset-0 z-[60] flex items-start justify-center px-4 pt-[12vh]" role="dialog" aria-modal="true" aria-label="Pencarian cepat">
+    <div className="no-print fixed inset-0 z-[60] flex items-start justify-center px-4 pt-[8dvh] sm:pt-[12vh]" role="dialog" aria-modal="true" aria-label="Pencarian cepat">
       <button type="button" aria-label="Tutup pencarian" className="absolute inset-0 bg-black/50" onClick={close} />
       <div className="relative w-full max-w-xl overflow-hidden rounded-xl border border-line bg-white shadow-2xl">
         <div className="flex items-center gap-3 border-b border-line px-4">
@@ -70,10 +70,10 @@ export function CommandPalette({ open, onClose, nav, canSearchProjects }: { open
           />
           <kbd className="hidden rounded border border-line px-1.5 py-0.5 text-[11px] text-muted sm:block">Esc</kbd>
         </div>
-        <ul id="palette-list" role="listbox" aria-label="Hasil pencarian" className="max-h-80 overflow-y-auto py-1">
+        <ul id="palette-list" role="listbox" aria-label="Hasil pencarian" className="max-h-[min(20rem,45dvh)] overflow-y-auto overscroll-contain py-1">
           {hits.map((h, i) => (
             <li key={h.key} role="option" aria-selected={i === active}>
-              <button type="button" onMouseEnter={() => setActive(i)} onClick={() => go(h)} className={cn("flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm", i === active ? "bg-brand-50 text-brand-800" : "text-ink-soft")}>
+              <button type="button" onMouseEnter={() => setActive(i)} onClick={() => go(h)} className={cn("flex w-full items-center gap-3 px-4 py-3 text-left text-sm sm:py-2.5", i === active ? "bg-brand-50 text-brand-800" : "text-ink-soft")}>
                 {h.kind === "project" ? <FolderKanban className="size-4 shrink-0 text-muted" aria-hidden /> : <LayoutGrid className="size-4 shrink-0 text-muted" aria-hidden />}
                 <span className="min-w-0 flex-1 truncate font-medium">{h.title}</span>
                 <span className="shrink-0 text-xs text-muted">{h.hint}</span>

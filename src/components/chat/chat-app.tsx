@@ -53,7 +53,9 @@ export function ChatApp({ me, initialRoomId }: { me: Me; initialRoomId: string |
   const filtered = useMemo(() => rooms.filter((r) => !q.trim() || `${r.title} ${r.subtitle ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())), [rooms, q]);
 
   return (
-    <div className="flex h-[calc(100dvh-12rem)] min-h-[28rem] overflow-hidden rounded-xl border border-line bg-white shadow-sm">
+    // Ponsel/tablet (< lg): obrolan mengisi TEPAT ruang di antara bilah atas dan bilah bawah (seperti aplikasi chat) sehingga kotak tulis selalu terlihat, berapa pun tinggi judul/banner di atasnya;
+    // halaman di belakangnya dikunci (data-scroll-lock). Desktop: kotak setinggi layar dikurangi header seperti semula.
+    <div data-scroll-lock className="flex overflow-hidden border-line bg-white max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[var(--bottom-nav-h)] max-lg:top-[calc(max(0.5rem,env(safe-area-inset-top))+3.25rem)] max-lg:z-20 max-lg:border-y lg:h-[calc(100dvh-12rem)] lg:min-h-[28rem] lg:rounded-xl lg:border lg:shadow-sm">
       <aside className={cn("w-full shrink-0 flex-col border-r border-line md:flex md:w-80", selected ? "hidden" : "flex")} aria-label="Daftar ruang obrolan">
         <div className="space-y-2 border-b border-line p-3">
           <div className="flex items-center gap-2">

@@ -11,7 +11,8 @@ const VARIANTS: Record<Variant, string> = {
   ghost: "text-ink-soft hover:bg-black/5 disabled:text-muted",
   danger: "bg-white text-brand-700 border border-brand-200 hover:bg-brand-50 disabled:text-muted",
 };
-const SIZES: Record<Size, string> = { sm: "h-8 px-3 text-sm gap-1.5", md: "h-10 px-4 text-sm gap-2" };
+// `min-h-*` (bukan h-*) agar tidak bentrok dengan tinggi dari pemanggil; di ponsel target sentuh dinaikkan (sm 40 px, md 44 px).
+const SIZES: Record<Size, string> = { sm: "h-8 min-h-10 px-3 text-sm gap-1.5 sm:min-h-0", md: "h-10 min-h-11 px-4 text-sm gap-2 sm:min-h-0" };
 
 export function Button({
   variant = "secondary", size = "md", loading = false, className, children, disabled, type = "button", ...rest

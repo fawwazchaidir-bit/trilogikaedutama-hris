@@ -21,11 +21,11 @@ export function Menu({ items, label = "Aksi", up = false }: {
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
   const visible = items.filter((i) => i === "sep" || !i.hidden);
-  const cls = "block w-full px-3 py-2 text-left text-sm hover:bg-canvas";
+  const cls = "block w-full px-3 py-2 text-left text-sm hover:bg-canvas max-sm:py-3";
   return (
     <div ref={ref} className="relative inline-block">
       <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={() => setOpen((o) => !o)}
-        className="inline-flex size-8 items-center justify-center rounded-md border border-line bg-white text-ink-soft hover:bg-canvas">
+        className="inline-flex size-8 items-center justify-center rounded-md border border-line bg-white text-ink-soft hover:bg-canvas max-sm:size-11">
         <MoreHorizontal className="size-4" />
       </button>
       {open && (
