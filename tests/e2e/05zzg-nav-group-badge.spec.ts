@@ -54,12 +54,13 @@ test("desktop: judul grup Kepegawaian memuat lencana = jumlah lencana butirnya, 
   await ctx.close();
 });
 
-test("grup tanpa yang menunggu tidak menampilkan lencana", async ({ browser }) => {
+test("grup yang tidak punya sumber hitungan (Penggajian) tidak menampilkan lencana", async ({ browser }) => {
+  // Bukan "Layanan Saya": grup itu memuat Obrolan, yang lencananya (belum dibaca) bergantung pada spesifikasi sebelumnya.
   const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 } });
   const page = await ctx.newPage();
-  await login(page, USERS.citra);
-  await expect(nav(page).getByRole("button", { name: /^Layanan Saya/ })).toBeVisible();
-  await expect(page.getByTestId("nav-group-badge-saya")).toHaveCount(0);
+  await login(page, USERS.hr);
+  await expect(nav(page).getByRole("button", { name: /^Penggajian/ })).toBeVisible();
+  await expect(page.getByTestId("nav-group-badge-gaji")).toHaveCount(0);
   await ctx.close();
 });
 
