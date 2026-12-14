@@ -69,3 +69,61 @@ test("surat yang sudah diajukan tidak punya tombol Hapus draf dan ditolak server
   expect((await dir.delete(`/api/letters/${submittedId}`, { headers: H() })).status()).toBe(409);
   await ctx.close();
 });
+
+/** Draf baru milik Budi (untuk uji yang membuangnya). */
+async function newBudiDraft(subject: string): Promise<string> {
+  const types = (await (await budi.get("/api/letters/types")).json()).data as { id: string; series: string; code: number }[];
+  const id = (await (await budi.post("/api/letters", { data: { typeId: types.find((t) => t.series === "EKS" && t.code === 3)!.id }, headers: H() })).json()).data.id as string;
+  expect((await budi.patch(`/api/letters/${id}`, { data: { subject }, headers: H() })).status()).toBe(200);
+  return id;
+}
+const MOBILE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } as const;
+
+test("ponsel (390px): Budi membuang drafnya sendiri — tombol dan dialog terjangkau, tanpa geser mendatar", async ({ browser }) => {
+  const id = await newBudiDraft("Draf ponsel uji buang (E2E)");
+  const ctx = await browser.newContext(MOBILE);
+  const page = await ctx.newPage();
+  await login(page, USERS.budi);
+  await page.goto(`/persuratan/${id}`);
+  const btn = page.getByRole("button", { name: "Hapus draf" });
+  await expect(btn).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), "tidak ada geser mendatar halaman").toBeLessThanOrEqual(0);
+  await btn.click();
+  const dlg = page.getByRole("dialog", { name: "Hapus draf surat?" });
+  await expect(dlg).toBeVisible();
+  const confirm = dlg.getByRole("button", { name: "Ya, hapus draf" });
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  await expect(dlg.getByRole("button", { name: "Batal" })).toBeInViewport({ ratio: 1 });
+  await expect(dlg).not.toContainText("Pembuat akan menerima notifikasi");            // drafnya sendiri: tidak ada peringatan notifikasi
+  await page.screenshot({ path: "tests/e2e/.artifacts/discard-dialog-mobile.png" });
+  await confirm.click();
+  await page.waitForURL(/\/persuratan$/);
+  await expect(page.getByText("Draf surat dibuang.")).toBeVisible();
+  expect((await budi.get(`/api/letters/${id}`)).status()).toBe(404);
+  await ctx.close();
+});
+
+test("ponsel: Direktur membuang draf Budi — dialog memberi tahu pembuat akan dinotifikasi; Budi menerima notifikasinya", async ({ browser }) => {
+  const id = await newBudiDraft("Draf Budi dibuang Direktur (E2E)");
+  const ctx = await browser.newContext(MOBILE);
+  const page = await ctx.newPage();
+  await login(page, USERS.pimpinan);
+  await page.goto(`/persuratan/${id}`);
+  await page.getByRole("button", { name: "Hapus draf" }).click();
+  const dlg = page.getByRole("dialog", { name: "Hapus draf surat?" });
+  await expect(dlg).toContainText("Pembuat akan menerima notifikasi");
+  await expect(dlg.getByRole("button", { name: "Ya, hapus draf" })).toBeInViewport({ ratio: 1 });
+  await dlg.getByRole("button", { name: "Ya, hapus draf" }).click();
+  await page.waitForURL(/\/persuratan$/);
+  expect((await budi.get(`/api/letters/${id}`)).status()).toBe(404);
+  await ctx.close();
+
+  const bctx = await browser.newContext(MOBILE);
+  const bp = await bctx.newPage();
+  await login(bp, USERS.budi);
+  await bp.goto("/notifikasi");
+  await expect(bp.getByText("Draf surat Anda dihapus oleh Direktur")).toBeVisible();
+  expect(await bp.evaluate(() => document.documentElement.scrollWidth - innerWidth), "tidak ada geser mendatar halaman").toBeLessThanOrEqual(0);
+  await bp.screenshot({ path: "tests/e2e/.artifacts/discard-notification-mobile.png" });
+  await bctx.close();
+});
