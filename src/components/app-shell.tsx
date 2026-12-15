@@ -2,13 +2,14 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bell, CalendarDays, CircleUserRound, ClipboardCheck, ClipboardList, FileText, LayoutDashboard, Menu, Search,
   ScrollText, Settings, ShieldCheck, TableProperties, Users, UserCog, Wallet, X, Clock, FilePlus2, Timer, BarChart3, ShieldEllipsis, MapPinned, FolderOpen, Plane, GraduationCap, FolderKanban, ListChecks, CalendarRange, UsersRound, Presentation, FileStack, FileBarChart2, ChevronDown, PanelLeftClose, PanelLeftOpen, Gauge, SlidersHorizontal, UserRound, Briefcase,
   MessagesSquare,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { api } from "@/lib/api-client";
 import { useChat } from "@/components/chat/chat-provider";
 import { NAV_GROUP_LABEL, type NavItem, type Role } from "@/lib/permissions";
 import { CommandPalette } from "@/components/command-palette";
@@ -85,9 +86,42 @@ export interface ShellProps {
   children: React.ReactNode;
 }
 
-export function AppShell({ user, nav, company, unread, pendingBadges, initialNav = DEFAULT_NAV_PREF, hasEmployee = false, canSearchProjects = false, version = "", children }: ShellProps) {
+export function AppShell({ user, nav, company, unread: initialUnread, pendingBadges: initialBadges, initialNav = DEFAULT_NAV_PREF, hasEmployee = false, canSearchProjects = false, version = "", children }: ShellProps) {
   const pathname = usePathname();
   const chat = useChat();
+  // Lencana menu & lonceng. Nilai awal dari server; layout TIDAK dirender ulang saat berpindah halaman, jadi disegarkan di sini lewat GET /api/nav-badges:
+  // saat pindah halaman, saat tab kembali aktif/fokus, dan tiap 45 detik selama tab terlihat. Bila server mengirim nilai baru (router.refresh), nilai itu dipakai.
+  const [live, setLive] = useState({ unread: initialUnread, badges: initialBadges });
+  const serverKey = `${initialUnread}|${JSON.stringify(initialBadges)}`;
+  const [seenKey, setSeenKey] = useState(serverKey);
+  if (seenKey !== serverKey) { setSeenKey(serverKey); setLive({ unread: initialUnread, badges: initialBadges }); }
+  const unread = live.unread, pendingBadges = live.badges;
+  const lastFetch = useRef(0);
+  const trailing = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fetchBadges = useCallback(async () => {
+    try {
+      const d = await api<{ unread: number; badges: { href: string; count: number }[] }>("/api/nav-badges");
+      setLive({ unread: d.unread, badges: d.badges });
+    } catch { /* sesi habis / jaringan putus: pertahankan angka terakhir */ }
+  }, []);
+  const refreshBadges = useCallback(() => {
+    const wait = 4_000 - (Date.now() - lastFetch.current);
+    if (wait > 0) {                                  // pindah halaman beruntun / fokus + visibilitas sekaligus: satu permintaan, ditunda sampai jeda lewat
+      if (!trailing.current) trailing.current = setTimeout(() => { trailing.current = null; lastFetch.current = Date.now(); void fetchBadges(); }, wait);
+      return;
+    }
+    lastFetch.current = Date.now();
+    void fetchBadges();
+  }, [fetchBadges]);
+  const firstPath = useRef(true);
+  useEffect(() => { if (firstPath.current) { firstPath.current = false; return; } refreshBadges(); }, [pathname, refreshBadges]);
+  useEffect(() => {
+    const visible = () => { if (document.visibilityState === "visible") refreshBadges(); };
+    const timer = setInterval(visible, 45_000);
+    document.addEventListener("visibilitychange", visible);
+    window.addEventListener("focus", visible);
+    return () => { clearInterval(timer); if (trailing.current) { clearTimeout(trailing.current); trailing.current = null; } document.removeEventListener("visibilitychange", visible); window.removeEventListener("focus", visible); };
+  }, [refreshBadges]);
   const [open, setOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const drawerClose = useRef<HTMLButtonElement>(null);
