@@ -34,6 +34,11 @@ describe("sebutan", () => {
     expect(parseMentions("tidak ada@semuaorang").all).toBe(false);
     expect(parseMentions(`@[A](${U1}) @[A](${U1})`).userIds).toEqual([U1]);
   });
+  it("@all dan @semua (tanpa peduli huruf besar/kecil) menyebut seluruh anggota; bukan bagian kata/alamat email", () => {
+    for (const ok of ["@all rapat jam 9", "Halo @ALL, rapat", "rapat @semua!", "cek dulu @Semua.", "baris\n@all", "@all", "@semua?", "(uji @all)", "(@all)", "kata \"@all\""]) expect(parseMentions(ok).all, ok).toBe(true);
+    for (const no of ["tidak ada@allorang", "kirim ke a@all.com", "@allison hadir", "@semuanya", "@alle", "all tanpa at", "email@semua"]) expect(parseMentions(no).all, no).toBe(false);
+    expect(parseMentions(`@[all](${U1})`).all, "token nama 'all' bukan @all").toBe(false);
+  });
   it("pratinjau teks biasa menampilkan @Nama", () => {
     expect(mentionsToPlain(`Cek @[Budi Santoso](${U1}) ya`)).toBe("Cek @Budi Santoso ya");
     expect(snippet(`Cek @[Budi](${U1})\nsekarang`, 12)).toBe("Cek @Budi s…");

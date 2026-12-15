@@ -24,13 +24,16 @@ export function normalizeBody(raw: string): string {
 
 /** Token sebutan di isi pesan: `@[Nama Lengkap](uuid-akun)`. */
 const MENTION_RE = /@\[([^\]\n]{1,80})\]\(([0-9a-fA-F-]{36})\)/g;
-const MENTION_ALL = "@semua";
+/** Sebutan untuk SELURUH anggota ruang. `@all` (utama) dan `@semua` (alias) sama-sama dikenali. */
+const MENTION_ALL = "@all";
+/** Awalan: awal teks, spasi, "(" atau kutip; akhiran: spasi, tanda baca umum, penutup kurung/kutip, atau akhir teks. TETAP SAMA dengan pola di components/chat/message-text.tsx. */
+export const MENTION_ALL_RE = /(^|[\s("'“‘])@(all|semua)(?=[\s.,!?;:)\]"'”’]|$)/i;
 
 export interface ParsedMentions { userIds: string[]; all: boolean }
 export function parseMentions(body: string): ParsedMentions {
   const ids = new Set<string>();
   for (const m of body.matchAll(MENTION_RE)) { const id = m[2]!.toLowerCase(); if (isUuid(id)) ids.add(id); }
-  return { userIds: [...ids], all: /(^|\s)@semua(\s|$|[.,!?])/i.test(body) };
+  return { userIds: [...ids], all: MENTION_ALL_RE.test(body) };
 }
 export { MENTION_ALL };
 

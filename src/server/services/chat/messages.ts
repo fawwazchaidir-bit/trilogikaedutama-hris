@@ -14,7 +14,7 @@ import {
   CHAT_LIMITS, CHAT_SUBJECT_TYPES, type ChatMessageDto, type ChatRef, type ChatRefCardDto,
 } from "@/lib/chat/types";
 import { canEditMessage, dedupeRefs, isUuid, normalizeBody, parseMentions, snippet } from "@/lib/chat/logic";
-import { assertChatEnabled, assertUuidOr404, ensureMember, loadPeople, loadRoom, resolveAccess, subjectAccess, type Db, type Who } from "./shared";
+import { assertChatEnabled, assertUuidOr404, canManageChannel, ensureMember, loadPeople, loadRoom, resolveAccess, subjectAccess, type Db, type Who } from "./shared";
 import { enqueueChatPush } from "./push";
 import { subjectParticipants } from "./rooms";
 import { getSettings } from "../settings";
@@ -201,6 +201,22 @@ export async function listMessages(actor: Actor, roomId: string, raw: unknown = 
 
 // ─────────────────────────── Kirim ───────────────────────────
 
+/** Pengirim boleh memakai @all? Kanal: moderator (HR/Direktur) atau pengelola kanalnya (mis. Manajer pembuat kanal) — agar tidak menjadi alat spam; utas penugasan: peserta mana pun; japri: tidak berlaku. */
+async function assertCanMentionAll(tx: Tx, room: ChatRoom, actor: Actor): Promise<void> {
+  if (room.kind === "CHANNEL" && !can(actor.role, "chat:moderate") && !(await canManageChannel(tx, actor, room))) {
+    throw Errors.forbidden("@all hanya dapat dipakai Admin/HR, Direktur, atau pengelola kanal ini.");
+  }
+}
+
+/** Penerima sebutan @all = SELURUH anggota ruang selain pengirim (akun aktif; utas penugasan: yang masih berhak membaca). Japri: tidak ada. */
+async function allMentionIds(tx: Tx, room: ChatRoom, sender: Actor): Promise<string[]> {
+  if (room.kind === "DIRECT") return [];
+  const ids = (await tx.chatMember.findMany({ where: { roomId: room.id, userId: { not: sender.userId } }, select: { userId: true } })).map((r) => r.userId);
+  if (!ids.length) return [];
+  if (room.kind === "CHANNEL") { const people = await loadPeople(tx, ids); return ids.filter((id) => people.get(id)?.isActive); }   // baris anggota kanal adalah sumber kebenaran
+  return eligibleMentionIds(tx, room, sender, ids);
+}
+
 async function eligibleMentionIds(tx: Tx, room: ChatRoom, sender: Actor, ids: string[]): Promise<string[]> {
   const cand = ids.filter((id) => id !== sender.userId);
   if (!cand.length) return [];
@@ -240,7 +256,7 @@ export async function sendMessage(actor: Actor, roomId: string, raw: unknown, im
   let pushed = 0;
   const msg = await transaction(async (tx) => {
     const { room } = await loadRoom(tx, actor, roomId, "post");
-    if (room.kind === "CHANNEL" && parsed.all && !can(actor.role, "chat:moderate")) throw Errors.forbidden("@semua hanya dapat dipakai moderator di kanal.");
+    if (parsed.all) await assertCanMentionAll(tx, room, actor);
     const dup = await tx.chatMessage.findUnique({ where: { roomId_senderId_clientMsgId: { roomId, senderId: actor.userId, clientMsgId: input.clientMsgId } } });
     if (dup) return dup; // kirim ulang setelah jaringan putus → tidak ganda
     if (input.replyToId) {
@@ -264,7 +280,7 @@ export async function sendMessage(actor: Actor, roomId: string, raw: unknown, im
       const row = await tx.storedFile.findUniqueOrThrow({ where: { id: f.id }, select: { originalName: true } });
       await tx.chatAttachment.create({ data: { messageId: created.id, roomId, senderId: actor.userId, kind: "FILE", fileId: f.id, fileName: row.originalName, mimeType: f.mimeType, size: f.size, position: processed.length + j } });
     }
-    const mentionIds = await eligibleMentionIds(tx, room, actor, parsed.userIds);
+    const mentionIds = [...new Set([...(await eligibleMentionIds(tx, room, actor, parsed.userIds)), ...(parsed.all ? await allMentionIds(tx, room, actor) : [])])];
     if (mentionIds.length) await tx.chatMention.createMany({ data: mentionIds.map((userId) => ({ messageId: created.id, userId, roomId, seq })), skipDuplicates: true });
     await tx.chatMember.update({ where: { roomId_userId: { roomId, userId: actor.userId } }, data: { lastReadSeq: seq, lastActiveAt: new Date() } });
     pushed = await enqueueChatPush(tx, { ...room, lastSeq: seq }, actor, created, { mentionIds, mentionAll: parsed.all });
@@ -322,9 +338,10 @@ export async function editMessage(actor: Actor, messageId: string, raw: unknown)
     if (msg.body === body) throw Errors.validation("Tidak ada perubahan pada pesan.", { body: "Sama dengan sebelumnya" });
     await tx.chatMessageRevision.create({ data: { messageId, body: msg.body ?? "" } });
     const u = await tx.chatMessage.update({ where: { id: messageId }, data: { body, editedAt: new Date() } });
+    if (parsed.all) await assertCanMentionAll(tx, room, actor);
     await tx.chatMention.deleteMany({ where: { messageId } });
     await bumpRev(tx, room.id);
-    const ids = await eligibleMentionIds(tx, room, actor, parsed.userIds);
+    const ids = [...new Set([...(await eligibleMentionIds(tx, room, actor, parsed.userIds)), ...(parsed.all ? await allMentionIds(tx, room, actor) : [])])];
     if (ids.length) await tx.chatMention.createMany({ data: ids.map((userId) => ({ messageId, userId, roomId: room.id, seq: msg.seq })), skipDuplicates: true });
     return u;
   });

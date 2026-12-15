@@ -174,14 +174,25 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
     } catch (e) { toast.error(errorMessage(e)); }
   }
 
-  // Sebutan: "@kata" sebelum kursor → saran dari direktori.
+  // Sebutan: "@kata" sebelum kursor → saran dari direktori; "@all" (seluruh anggota) bila pengirim boleh memakainya (lihat assertCanMentionAll di server).
+  const [mentionQ, setMentionQ] = useState<string | null>(null);
+  const canMentionAll = !editing && (room.kind === "SUBJECT" || (room.kind === "CHANNEL" && (me.canModerate || room.canManage)));
+  const showAll = canMentionAll && mentionQ !== null && ("all".startsWith(mentionQ.toLowerCase()) || "semua".startsWith(mentionQ.toLowerCase()));
   useEffect(() => {
     const m = /(^|\s)@([^\s@[\]]{0,30})$/.exec(text.slice(0, textRef.current?.selectionStart ?? text.length));
+    setMentionQ(m ? (m[2] ?? "") : null);
     if (!m) { setSuggest([]); return; }
     let off = false;
     const t = setTimeout(() => { void api<ChatDirectoryEntry[]>(`/api/chat/directory?q=${encodeURIComponent(m[2] ?? "")}`).then((r) => { if (!off) setSuggest(r.slice(0, 6)); }).catch(() => undefined); }, 150);
     return () => { off = true; clearTimeout(t); };
   }, [text]);
+
+  function pickAll() {
+    const pos = textRef.current?.selectionStart ?? text.length;
+    const head = text.slice(0, pos).replace(/@([^\s@[\]]{0,30})$/, "@all ");
+    setText(head + text.slice(pos)); setSuggest([]); setMentionQ(null);
+    requestAnimationFrame(() => textRef.current?.focus());
+  }
 
   function pickMention(p: ChatDirectoryEntry) {
     const pos = textRef.current?.selectionStart ?? text.length;
@@ -431,8 +442,9 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
             </div>
           )}
           <div className="relative flex items-end gap-2">
-            {suggest.length > 0 && (
+            {(suggest.length > 0 || showAll) && (
               <ul role="listbox" aria-label="Sebut karyawan" className="absolute bottom-full left-0 z-20 mb-1 max-h-56 w-72 overflow-auto rounded-md border border-line bg-white py-1 shadow-lg">
+                {showAll && <li role="option" aria-selected="false"><button type="button" data-testid="mention-all-option" className="block w-full px-3 py-1.5 text-left text-sm hover:bg-canvas" onMouseDown={(e) => { e.preventDefault(); pickAll(); }}>@all<span className="block text-xs text-muted">Semua anggota {room.kind === "CHANNEL" ? "kanal ini" : "utas ini"}{room.memberCount ? ` (${room.memberCount})` : ""} — mereka diberi tanda &ldquo;disebut&rdquo;</span></button></li>}
                 {suggest.map((s) => <li key={s.userId} role="option" aria-selected="false"><button type="button" className="block w-full px-3 py-1.5 text-left text-sm hover:bg-canvas" onMouseDown={(e) => { e.preventDefault(); pickMention(s); }}>{s.name}<span className="block text-xs text-muted">{[s.position, s.division].filter(Boolean).join(" · ")}</span></button></li>)}
               </ul>
             )}
