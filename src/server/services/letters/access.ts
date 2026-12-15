@@ -57,13 +57,13 @@ export async function canSeeAsync(actor: Actor, d: LetterWithType): Promise<bool
 export async function loadVisible(actor: Actor, id: string): Promise<LetterWithType> {
   requireLetters(actor);
   const d = await prisma.letterDocument.findUnique({ where: { id }, include: LETTER_INCLUDE });
-  if (!d || !(await canSeeAsync(actor, d))) throw Errors.notFound("Surat");
+  if (!d || d.discardedAt || !(await canSeeAsync(actor, d))) throw Errors.notFound("Surat");   // draf yang dibuang = tidak ada
   return d;
 }
 
 /** PDF terbit dapat dibuka oleh pihak yang melihat dokumennya. */
 export async function canReadLetterPdf(actor: Actor, fileId: string): Promise<boolean> {
   if (!lettersEnabled()) return false;
-  const d = await prisma.letterDocument.findFirst({ where: { OR: [{ pdfFileId: fileId }, { dealEvidenceFileId: fileId }, { attachments: { some: { fileId } } }] }, include: LETTER_INCLUDE });
+  const d = await prisma.letterDocument.findFirst({ where: { discardedAt: null, OR: [{ pdfFileId: fileId }, { dealEvidenceFileId: fileId }, { attachments: { some: { fileId } } }] }, include: LETTER_INCLUDE });
   return !!d && (await canSeeAsync(actor, d));
 }

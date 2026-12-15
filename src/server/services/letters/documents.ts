@@ -40,7 +40,7 @@ export interface LetterDetailDto extends LetterDto {
   recipientLines: string[]; recipientPlace: string | null; attachmentCount: number | null; attachmentUnit: string | null; salutation: string | null; closing: string | null;
   cc: string[]; body: PmDoc; variables: Record<string, string>; returnNote: string | null; rejectNote: string | null; cancelNote: string | null;
   events: LetterEventDto[];
-  can: { edit: boolean; submit: boolean; withdraw: boolean; review: boolean; takeOver: boolean; cancel: boolean; cosign: boolean; uploadArchive: boolean };
+  can: { edit: boolean; submit: boolean; withdraw: boolean; discard: boolean; review: boolean; takeOver: boolean; cancel: boolean; cosign: boolean; uploadArchive: boolean };
 }
 
 const include = LETTER_INCLUDE;
@@ -82,7 +82,7 @@ async function detail(actor: Actor, r: Row): Promise<LetterDetailDto> {
     returnNote: r.returnNote, rejectNote: r.rejectNote, cancelNote: r.cancelNote,
     events: ev.map((e) => ({ id: e.id, action: e.action, note: e.note, at: e.at.toISOString(), actorName: n.get(e.actorId) ?? "—" })),
     can: {
-      edit: mine && isEditable(r.status), submit: mine && isEditable(r.status), withdraw: mine && r.status === "IN_REVIEW",
+      edit: mine && isEditable(r.status), submit: mine && isEditable(r.status), withdraw: mine && r.status === "IN_REVIEW", discard: r.status === "DRAFT" && !r.number && !r.discardedAt && (await discardMode(actor, r)) !== null,
       review: r.status === "IN_REVIEW" && (isSigner || takeOver), takeOver,
       cancel: r.status === "ISSUED" && (isDirector(actor) || isSigner),
       uploadArchive: r.archiveOnly && r.status === "ISSUED" && !r.pdfFileId && (mine || isSigner || isDirector(actor)),
@@ -230,6 +230,7 @@ export async function listLetters(actor: Actor, q: { scope?: "mine" | "review" |
   const pageSize = Math.min(Math.max(q.pageSize ?? 20, 1), 100); const page = Math.max(q.page ?? 1, 1);
   const scope = q.scope === "all" && (isDirector(actor) || actor.role === "HR_ADMIN") ? "all" : q.scope === "review" ? "review" : "mine";
   const where: Prisma.LetterDocumentWhereInput = {
+    discardedAt: null,
     ...(scope === "mine" ? { creatorId: actor.userId }
       : scope === "review" ? { OR: [{ signerId: actor.userId, status: { not: "DRAFT" as const } }, { status: "IN_REVIEW" as const, signatories: { some: { userId: actor.userId } } }] }
       : isDirector(actor) ? {} : { type: { hrCanView: true } }),
@@ -354,6 +355,48 @@ export async function submitLetter(actor: Actor, id: string): Promise<LetterDeta
     return u;
   });
   return detail(actor, row);
+}
+
+/**
+ * Siapa boleh membuang draf: PEMBUATNYA; Direktur (draf siapa pun yang terlihat olehnya); HR (draf yang terlihat baginya — jenis dengan hak lihat HR — kecuali draf buatan akun Direktur/HR:
+ * kustodi data akun HR/Direktur ada pada Direktur). Null = tidak boleh. "ADMIN" = dibuang orang lain → pembuat WAJIB diberi tahu.
+ */
+async function discardMode(actor: Actor, d: { creatorId: string }): Promise<"SELF" | "ADMIN" | null> {
+  if (d.creatorId === actor.userId) return "SELF";
+  if (isDirector(actor)) return "ADMIN";
+  if (actor.role !== "HR_ADMIN") return null;
+  const creator = await prisma.user.findUnique({ where: { id: d.creatorId }, select: { role: true } });
+  return creator && creator.role === "EMPLOYEE" ? "ADMIN" : null;
+}
+
+/**
+ * Buang draf (soft delete). Hanya surat berstatus Draf yang belum pernah bernomor (lihat `discardMode` untuk siapa yang boleh). Baris tetap tersimpan sebagai jejak (Audit Log + riwayat surat),
+ * tetapi hilang dari daftar, tidak dapat dibuka/diubah/dipulihkan, dan lampirannya tidak dapat dibuka. Dibuang oleh Direktur/HR → pembuat diberi notifikasi. Dikunci juga oleh trigger/CHECK
+ * basis data. Surat yang sudah diajukan harus ditarik lebih dulu.
+ */
+export async function discardLetter(actor: Actor, id: string): Promise<{ id: string; discardedAt: string }> {
+  const d = await loadVisible(actor, id);
+  const mode = await discardMode(actor, d);
+  if (!mode) throw Errors.forbidden(actor.role === "HR_ADMIN" ? "Draf buatan akun Admin/HR atau Direktur hanya dapat dibuang pembuatnya atau Direktur." : "Hanya pembuat surat, Admin/HR, atau Direktur yang dapat membuang draf.");
+  if (d.status !== "DRAFT") throw Errors.conflict(d.status === "IN_REVIEW" ? "Surat sedang menunggu penandatangan. Pembuat perlu menekan “Tarik kembali” dulu bila ingin membuangnya." : "Hanya surat berstatus Draf yang dapat dibuang.");
+  if (d.number) throw Errors.conflict("Surat yang sudah bernomor tidak dapat dibuang.");
+  const at = new Date();
+  const who = mode === "ADMIN" ? (await names([actor.userId])).get(actor.userId) ?? (isDirector(actor) ? "Direktur" : "Admin/HR") : null;
+  await transaction(async (tx) => {
+    // Kunci baris lalu baca ulang: pengajuan / penarikan yang berjalan bersamaan tidak boleh lolos.
+    await tx.$executeRaw`SELECT 1 FROM letter_documents WHERE id = ${id}::uuid FOR UPDATE`;
+    const cur = await tx.letterDocument.findUniqueOrThrow({ where: { id }, select: { status: true, number: true, discardedAt: true } });
+    if (cur.discardedAt) throw Errors.notFound("Surat");
+    if (cur.status !== "DRAFT" || cur.number) throw Errors.conflict("Surat sudah berubah status (mis. baru diajukan). Muat ulang halaman.", { reason: "NOT_DRAFT" });
+    await tx.letterDocument.update({ where: { id }, data: { discardedAt: at, discardedById: actor.userId } });
+    await event(tx, id, actor, "DISCARDED", mode === "ADMIN" ? `Dibuang oleh ${isDirector(actor) ? "Direktur" : "Admin/HR"}` : undefined);
+    await writeAudit(tx, actor, { action: "letter.discard", entityType: "LetterDocument", entityId: id, summary: `Draf surat (${d.type.name}${d.subject.trim() ? `: ${d.subject.trim().slice(0, 80)}` : ""}) dibuang${mode === "ADMIN" ? ` oleh ${isDirector(actor) ? "Direktur" : "Admin/HR"} (bukan pembuatnya)` : ""}` });
+    if (mode === "ADMIN") {
+      const role = isDirector(actor) ? "Direktur" : "Admin/HR";
+      await notifyUsers(tx, [d.creatorId], { type: "letter.discarded", title: `Draf surat Anda dihapus oleh ${role}`, body: `${noteFor(d)} — dihapus oleh ${who}. Hubungi ${role} bila ini tidak sesuai.`, href: "/persuratan" });
+    }
+  });
+  return { id, discardedAt: at.toISOString() };
 }
 
 export async function withdrawLetter(actor: Actor, id: string): Promise<LetterDetailDto> {

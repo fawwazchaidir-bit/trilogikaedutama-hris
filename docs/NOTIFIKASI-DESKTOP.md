@@ -165,6 +165,7 @@ Surat menunggu tanda tangan, surat terbit/dikembalikan, penawaran, dan Surat Tug
 | `letter.returned` — Surat dikembalikan untuk revisi | Penandatangan meminta perbaikan pada surat Anda. | ✓ | ✓ | ✓ |  |
 | `letter.rejected` — Surat ditolak penandatangan | Penandatangan menolak surat Anda. | ✓ | ✓ | ✓ |  |
 | `letter.cancelled` — Surat dibatalkan | Surat terbit Anda dibatalkan; hentikan pemakaian salinan lama. | ✓ | ✓ | ✓ |  |
+| `letter.discarded` — Draf surat Anda dihapus | Direktur atau Admin/HR membuang draf surat buatan Anda (draf yang Anda buang sendiri tidak dinotifikasi). | ✓ | ✓ | ✓ |  |
 | `letter.takeover` — Surat Anda diambil alih Direktur | Direktur mengambil alih surat yang diajukan kepada Anda. | ✓ | ✓ | ✓ | Bagi penandatangan semula |
 | `letter.deal` — Penawaran berstatus Deal | Penawaran yang Anda buat dinyatakan Deal. | ✓ | ✓ | ✓ |  |
 | `letter.followup` — Pengingat follow-up penawaran | Jadwal follow-up penawaran jatuh tempo atau terlambat. | ✓ | ✓ | ✓ |  |

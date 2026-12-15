@@ -48,6 +48,8 @@ ada nomor bolong akibat draf yang dibatalkan.
 | Ambil alih | Direktur, setelah N hari kerja sejak diajukan (Pengaturan, bawaan 2). Tercatat `TAKEOVER_*`; Direktur menjadi penandatangan |
 | Batalkan surat terbit | Direktur atau penandatangan; nomor tetap tercatat, halaman verifikasi menampilkan "DIBATALKAN" (tanpa alasan), unduhan PDF menjadi salinan status bertanda DIBATALKAN — lihat [Surat yang dibatalkan](#surat-yang-dibatalkan) |
 
+**Buang draf (4 Des 2026).** Pembuat dapat membuang suratnya — begitu pula **Direktur** (draf siapa pun yang terlihat olehnya) dan **HR** (draf karyawan yang terlihat baginya; bukan draf buatan akun Direktur/HR) — selama **berstatus Draf dan belum pernah bernomor** (tombol **Hapus draf** + konfirmasi; `DELETE /letters/:id`). Ini *soft delete*: baris tetap tersimpan sebagai jejak (Audit Log `letter.discard` + riwayat surat `DISCARDED`), tetapi surat hilang dari semua daftar, alamatnya menjadi 404 bagi semua orang (termasuk Direktur), lampirannya tidak dapat dibuka, dan **tidak dapat dipulihkan**. Bila dibuang oleh Direktur/HR (bukan pembuatnya), **pembuat menerima notifikasi** `letter.discarded` (“Draf surat Anda dihapus oleh Direktur/Admin-HR”) dan Audit Log/riwayat surat mencatat siapa yang membuang. Karena nomor baru diberikan saat disetujui, membuang draf **tidak membuang nomor**. Yang menunggu penandatangan harus **ditarik** dulu; yang Dikembalikan, Terbit, Ditolak, atau Dibatalkan **tidak** dapat dibuang (surat terbit dibatalkan dengan alasan). Dikunci juga di basis data (trigger + CHECK): hanya dari Draf tanpa nomor/PDF, dengan pembuang tercatat, setelah itu baris terkunci dan tidak dapat dihapus fisik.
+
 Kebijakan jenis (`directorOnly`, `signerJobLevels`, `internAllowed`, `isActive`) diatur Direktur di **Persuratan → Pengaturan**.
 Seluruh 24 jenis katalog master disemai idempoten (penandatangan awal: Direktur saja untuk 006–010 & 012 EKS, INT-001/006/010; selain itu Direktur atau Manajer). Isi awal = templat per jenis (`src/lib/documents/templates.ts`); teks panduan `[…]` yang belum diganti memblokir pengajuan.
 
@@ -280,7 +282,7 @@ Nama/tagline/alamat/email/telepon/website/logo kop mengikuti **Pengaturan lembag
 
 ## API (`/api/letters`, flag `LETTERS_MODULE_ENABLED`)
 
-`GET,POST /letters` · `GET,PATCH /letters/:id` · `POST /letters/:id/{submit,withdraw,approve,return,reject,cancel}` · `GET /letters/:id/pdf[?asli=1]` ·
+`GET,POST /letters` · `GET,PATCH,DELETE /letters/:id` (DELETE = buang draf) · `POST /letters/:id/{submit,withdraw,approve,return,reject,cancel}` · `GET /letters/:id/pdf[?asli=1]` ·
 `GET /letters/types` `PATCH /letters/types/:id` · `GET /letters/signers?typeId=` · `GET,PATCH /letters/settings` `POST /letters/settings/counter`
 `POST,DELETE /letters/settings/stamp` `POST,DELETE /letters/signers/:userId/signature` (Direktur).
 
