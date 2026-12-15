@@ -17,6 +17,7 @@ import { canEditMessage, dedupeRefs, isUuid, normalizeBody, parseMentions, snipp
 import { assertChatEnabled, assertUuidOr404, ensureMember, loadPeople, loadRoom, resolveAccess, subjectAccess, type Db, type Who } from "./shared";
 import { enqueueChatPush } from "./push";
 import { subjectParticipants } from "./rooms";
+import { getSettings } from "../settings";
 import { assertCanSendAttachments, processChatImage, type ProcessedImage } from "./images";
 import type { ChatUpload } from "@/lib/chat/types";
 import { storeFile } from "../files";
@@ -137,7 +138,8 @@ async function toDtos(db: Db, actor: Actor, rows: ChatMessage[]): Promise<ChatMe
   // Tanda terkirim/dibaca untuk pesan sendiri: penanda baca anggota LAIN yang aktif (satu kueri per panggilan; semua pesan berasal dari satu ruang).
   const ownIntact = rows.filter((r) => r.senderId === actor.userId && !r.deletedAt && !r.purgedAt && r.kind === "TEXT");
   let pointers: number[] = [];
-  if (ownIntact.length) pointers = await receiptPointers(db, actor, rows[0]!.roomId);
+  // Sakelar global Direktur: mati → hanya "terkirim" (receipt {0,0}); tidak ada info pembaca yang keluar dari server.
+  if (ownIntact.length && (await getSettings()).chatReadReceiptsEnabled) pointers = await receiptPointers(db, actor, rows[0]!.roomId);
   const out: ChatMessageDto[] = [];
   for (const r of rows) {
     const deleted = !!r.deletedAt;
@@ -286,7 +288,7 @@ export async function markRead(actor: Actor, roomId: string, raw: unknown): Prom
   await prisma.$executeRaw`UPDATE chat_members SET "lastReadSeq" = GREATEST("lastReadSeq", LEAST(${BigInt(seq)}, ${room.lastSeq})), "lastActiveAt" = now() WHERE "roomId" = ${roomId}::uuid AND "userId" = ${actor.userId}::uuid`;
   // Penanda baca maju → pengirim pesan itu perlu tahu (centang biru). Ruang kecil: bangunkan lewat bel SSE (naikkan rev); kanal besar tidak (lihat CHAT_LIMITS.receiptLiveMaxMembers).
   const advanced = Math.min(seq, Number(room.lastSeq)) > Number(before?.lastReadSeq ?? 0n);
-  if (advanced && (await prisma.chatMember.count({ where: { roomId } })) <= CHAT_LIMITS.receiptLiveMaxMembers) { return { bumped: true, rev: await bumpRev(prisma, roomId) }; }
+  if (advanced && (await getSettings()).chatReadReceiptsEnabled && (await prisma.chatMember.count({ where: { roomId } })) <= CHAT_LIMITS.receiptLiveMaxMembers) { return { bumped: true, rev: await bumpRev(prisma, roomId) }; }
   return { bumped: false, rev: null };
 }
 

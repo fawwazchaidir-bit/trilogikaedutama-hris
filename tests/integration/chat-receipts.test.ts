@@ -16,6 +16,7 @@ import { createAssignment } from "@/server/services/assignments";
 import { getOrCreateSubjectRoom } from "@/server/services/chat/rooms";
 import { addDays, todayIso } from "@/lib/time";
 import { CHAT_LIMITS } from "@/lib/chat/types";
+import { getSettingsDto, updateChatSettings } from "@/server/services/settings";
 
 let fx: TrainingFixtures;
 const send = (a: Actor, roomId: string, body: string) => sendMessage(a, roomId, { body, clientMsgId: randomUUID() }, []);
@@ -130,5 +131,39 @@ describe("utas penugasan", () => {
     await markRead(fx.emp2, roomId, { seq: Number(m2.seq) });          // satu-satunya pembaca yang tersisa
     const r = (await receiptOf(fx.emp1, roomId, m2.id))!;
     expect(r, "HR tidak dihitung lagi sehingga pesan terbaca penuh").toEqual({ read: 1, total: 1 });
+  });
+});
+
+describe("sakelar tanda dibaca (global, Direktur)", () => {
+  const base = { chatImagesEnabled: false, chatImageMaxMb: 5 };
+  const FORBIDDEN = { code: "FORBIDDEN" };
+  const fail = async (p: Promise<unknown>) => { try { await p; return null; } catch (e) { return e as { code: string }; } };
+
+  it("bawaan NYALA; hanya Direktur yang mengubah; tercatat di Audit Log; field tidak diisi = tidak diubah", async () => {
+    expect((await getSettingsDto(fx.superAdmin)).chat.readReceiptsEnabled).toBe(true);
+    expect(await fail(updateChatSettings(fx.hr, { ...base, chatReadReceiptsEnabled: false }))).toMatchObject(FORBIDDEN);
+    expect(await fail(updateChatSettings(fx.emp1, { ...base, chatReadReceiptsEnabled: false }))).toMatchObject(FORBIDDEN);   // bukan pengaturan per orang
+    expect((await getSettingsDto(fx.superAdmin)).chat.readReceiptsEnabled).toBe(true);
+    await updateChatSettings(fx.superAdmin, { ...base, chatReadReceiptsEnabled: false });
+    expect((await getSettingsDto(fx.superAdmin)).chat.readReceiptsEnabled).toBe(false);
+    const log = await prisma.auditLog.findFirstOrThrow({ where: { action: "settings.chat_update" }, orderBy: { createdAt: "desc" } });
+    expect(log.summary).toMatch(/tanda dibaca dimatikan/);
+    await updateChatSettings(fx.superAdmin, base);                        // pemanggil lama tanpa field itu
+    expect((await getSettingsDto(fx.superAdmin)).chat.readReceiptsEnabled, "tidak diubah").toBe(false);
+    await updateChatSettings(fx.superAdmin, { ...base, chatReadReceiptsEnabled: true });
+    expect((await getSettingsDto(fx.superAdmin)).chat.readReceiptsEnabled).toBe(true);
+  });
+
+  it("dimatikan: pesan hanya 'terkirim' ({0,0}) walau sudah dibaca — tidak ada info pembaca dari server — dan pembacaan tidak membangunkan pengirim; dinyalakan lagi → centang benar kembali", async () => {
+    const room = await dm(fx.emp1, fx.emp2);
+    const m = await send(fx.emp1, room, "Halo");
+    await updateChatSettings(fx.superAdmin, { ...base, chatReadReceiptsEnabled: false });
+    expect((await send(fx.emp1, room, "Dua")).receipt, "balasan kirim pun tanpa info baca").toEqual({ read: 0, total: 0 });
+    const r0 = await rev(room);
+    await markRead(fx.emp2, room, { seq: Number(m.seq) });
+    expect(await receiptOf(fx.emp1, room, m.id)).toEqual({ read: 0, total: 0 });
+    expect(await rev(room), "tidak membangunkan pengirim").toBe(r0);
+    await updateChatSettings(fx.superAdmin, { ...base, chatReadReceiptsEnabled: true });
+    expect(await receiptOf(fx.emp1, room, m.id), "penanda baca tetap tersimpan → benar lagi").toEqual({ read: 1, total: 1 });
   });
 });

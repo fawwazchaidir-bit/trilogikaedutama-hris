@@ -321,13 +321,15 @@ export function ChatSettingsForm({ s, canEdit }: { s: SettingsDto; canEdit: bool
   const f = useForm();
   const [on, setOn] = useState(s.chat.imagesEnabled);
   const [mb, setMb] = useState(String(s.chat.imageMaxMb));
+  const [receipts, setReceipts] = useState(s.chat.readReceiptsEnabled);
   return (
     <Card>
-      <CardHeader title="Obrolan: gambar dan berkas" description="Pengaturan global untuk semua peran (termasuk Magang)." actions={s.chat.imagesEnabled ? <Badge tone="green">Kirim lampiran aktif</Badge> : <Badge>Kirim lampiran mati</Badge>} />
-      <form className="space-y-4 p-5" aria-label="Form lampiran obrolan" onSubmit={(e) => { e.preventDefault(); void f.run(() => api("/api/settings/chat", { method: "PUT", body: { chatImagesEnabled: on, chatImageMaxMb: Number(mb) } }), "Pengaturan lampiran obrolan disimpan."); }}>
+      <CardHeader title="Obrolan: lampiran dan tanda dibaca" description="Pengaturan global untuk semua peran (termasuk Magang)." actions={s.chat.imagesEnabled ? <Badge tone="green">Kirim lampiran aktif</Badge> : <Badge>Kirim lampiran mati</Badge>} />
+      <form className="space-y-4 p-5" aria-label="Form lampiran obrolan" onSubmit={(e) => { e.preventDefault(); void f.run(() => api("/api/settings/chat", { method: "PUT", body: { chatImagesEnabled: on, chatImageMaxMb: Number(mb), chatReadReceiptsEnabled: receipts } }), "Pengaturan lampiran obrolan disimpan."); }}>
         {f.error && <Notice tone="danger">{f.error}</Notice>}
         {check("Izinkan mengirim gambar dan berkas di Obrolan (japri, kanal, dan utas penugasan)", on, setOn, !canEdit || f.busy, "Gambar: hanya JPG, PNG, dan WebP; selalu diproses ulang server menjadi JPEG (data lokasi/EXIF dibuang, diperkecil). Berkas: PDF, Word, Excel, PowerPoint (tanpa makro), CSV, dan TXT, maks. 5 MB per berkas; selalu diunduh (tidak dibuka di dalam portal) dan TIDAK dipindai virus — isinya diperiksa jenisnya saja, jadi buka seperti berkas dari orang lain. Maks. 4 lampiran per pesan dan 60 per pengguna per jam. Lampiran dihapus permanen bersama isi pesannya sesuai masa simpan Obrolan (bawaan 6 bulan) dan ikut masuk cadangan basis data selama itu — ingatkan karyawan agar tidak mengirim dokumen pribadi atau slip gaji lewat Obrolan.")}
         <div className="max-w-xs"><TextField label="Batas ukuran per gambar (MB)" type="number" min={1} max={10} disabled={!canEdit || f.busy || !on} value={mb} onChange={(e) => setMb(e.target.value)} error={f.fe.chatImageMaxMb} hint="Hanya untuk gambar: ukuran asli sebelum diproses, 1–10 MB. Batas berkas tetap 5 MB." /></div>
+        {check("Tampilkan tanda dibaca di Obrolan (✓✓ biru)", receipts, setReceipts, !canEdit || f.busy, "Pesan sendiri diberi ✓✓ abu-abu saat terkirim dan ✓✓ biru saat dibaca (di kanal: dibaca semua anggota lain). Dimatikan: hanya ✓✓ abu-abu (terkirim) — status baca tidak dikirim server dan tidak terlihat siapa pun. Berlaku untuk semua orang (tidak dapat diatur per orang).")}
         {canEdit && <Button type="submit" variant="primary" loading={f.busy}>Simpan</Button>}
       </form>
     </Card>

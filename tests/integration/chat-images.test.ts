@@ -33,12 +33,12 @@ beforeEach(async () => { await resetDb(); fx = await seedTraining(); });
 
 describe("pengaturan global", () => {
   it("bawaan MATI; hanya Direktur yang mengubah; batas ukuran 1–10 MB; tercatat di Audit Log; tampil di DTO pengaturan", async () => {
-    expect((await getSettingsDto(fx.superAdmin)).chat).toEqual({ imagesEnabled: false, imageMaxMb: 5 });
+    expect((await getSettingsDto(fx.superAdmin)).chat).toEqual({ imagesEnabled: false, imageMaxMb: 5, readReceiptsEnabled: true });
     expect(await fail(updateChatSettings(fx.hr, { chatImagesEnabled: true, chatImageMaxMb: 5 }))).toMatchObject(FORBIDDEN);
     expect(await fail(updateChatSettings(fx.emp1, { chatImagesEnabled: true, chatImageMaxMb: 5 }))).toMatchObject(FORBIDDEN);
     for (const mb of [0, 11, 2.5]) expect(await fail(updateChatSettings(fx.superAdmin, { chatImagesEnabled: true, chatImageMaxMb: mb })), String(mb)).toMatchObject(VALIDATION);
     await updateChatSettings(fx.superAdmin, { chatImagesEnabled: true, chatImageMaxMb: 8 });
-    expect((await getSettingsDto(fx.superAdmin)).chat).toEqual({ imagesEnabled: true, imageMaxMb: 8 });
+    expect((await getSettingsDto(fx.superAdmin)).chat).toEqual({ imagesEnabled: true, imageMaxMb: 8, readReceiptsEnabled: true });
     expect(await prisma.auditLog.count({ where: { action: "settings.chat_update" } })).toBe(1);   // yang ditolak tidak tercatat
   });
 

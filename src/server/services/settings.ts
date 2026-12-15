@@ -70,7 +70,7 @@ export interface SettingsDto {
   };
   leave: { annualLeaveQuota: number; allowNegativeLeaveBalance: boolean; minTenureMonths: number };
   /** Obrolan: kirim gambar (pengaturan global Direktur). */
-  chat: { imagesEnabled: boolean; imageMaxMb: number };
+  chat: { imagesEnabled: boolean; imageMaxMb: number; /** Tanda dibaca (centang biru) di Obrolan. */ readReceiptsEnabled: boolean };
   payroll: FullPayrollRules & { confirmedAt: string | null };
   statutory: StatutoryConfig;
   security: { twoFactorRequiredForAdmins: boolean };
@@ -99,7 +99,7 @@ export async function getSettingsDto(actor: Actor): Promise<SettingsDto> {
       locationSpoofMode: s.locationSpoofMode, photoMode: s.attendancePhotoMode, photoRequireLocation: s.attendancePhotoRequireLocation, photoRetentionMonths: s.attendancePhotoRetentionMonths, faceMode: s.attendanceFaceMode,
     },
     leave: { annualLeaveQuota: s.annualLeaveQuota, allowNegativeLeaveBalance: s.allowNegativeLeaveBalance, minTenureMonths: s.leaveMinTenureMonths },
-    chat: { imagesEnabled: s.chatImagesEnabled, imageMaxMb: s.chatImageMaxMb },
+    chat: { imagesEnabled: s.chatImagesEnabled, imageMaxMb: s.chatImageMaxMb, readReceiptsEnabled: s.chatReadReceiptsEnabled },
     payroll: { ...payrollRulesOf(s), confirmedAt: s.payrollRulesConfirmedAt?.toISOString() ?? null },
     statutory: statutoryConfigOf(s),
     security: { twoFactorRequiredForAdmins: s.twoFactorRequiredForAdmins },
@@ -201,19 +201,22 @@ export const attendancePolicySchema = z.object({
 export const chatSettingsSchema = z.object({
   chatImagesEnabled: z.boolean({ error: "Pilihan wajib diisi" }),
   chatImageMaxMb: z.number({ error: "Batas ukuran harus berupa angka" }).int("Batas ukuran harus bilangan bulat (MB)").min(1, "Minimal 1 MB").max(10, "Maksimal 10 MB"),
+  /** Tanda dibaca (centang biru). Tidak diisi = tidak diubah (kompatibel dengan pemanggil lama). */
+  chatReadReceiptsEnabled: z.boolean({ error: "Pilihan wajib diisi" }).optional(),
 });
 
-/** Obrolan: nyalakan/matikan pengiriman gambar untuk SEMUA peran (global) dan atur batas ukuran. Hanya Direktur; tercatat di Audit Log. */
+/** Obrolan: nyalakan/matikan pengiriman gambar untuk SEMUA peran (global), atur batas ukuran, dan nyalakan/matikan tanda dibaca (global, bukan per orang). Hanya Direktur; tercatat di Audit Log. */
 export async function updateChatSettings(actor: Actor, raw: unknown): Promise<void> {
   assertCan(actor, "settings:manage");
   const input = parseInput(chatSettingsSchema, raw);
   await transaction(async (tx) => {
     const before = await tx.companySettings.findUniqueOrThrow({ where: { id: 1 } });
-    await tx.companySettings.update({ where: { id: 1 }, data: input });
+    const receipts = input.chatReadReceiptsEnabled ?? before.chatReadReceiptsEnabled;
+    await tx.companySettings.update({ where: { id: 1 }, data: { chatImagesEnabled: input.chatImagesEnabled, chatImageMaxMb: input.chatImageMaxMb, chatReadReceiptsEnabled: receipts } });
     await writeAudit(tx, actor, {
       action: "settings.chat_update", entityType: "CompanySettings", entityId: "1",
-      summary: `Obrolan: gambar ${input.chatImagesEnabled ? "DINYALAKAN" : "dimatikan"} (maks. ${input.chatImageMaxMb} MB per gambar)`,
-      before: { chatImagesEnabled: before.chatImagesEnabled, chatImageMaxMb: before.chatImageMaxMb }, after: input,
+      summary: `Obrolan: gambar ${input.chatImagesEnabled ? "DINYALAKAN" : "dimatikan"} (maks. ${input.chatImageMaxMb} MB per gambar); tanda dibaca ${receipts ? "DINYALAKAN" : "dimatikan"}`,
+      before: { chatImagesEnabled: before.chatImagesEnabled, chatImageMaxMb: before.chatImageMaxMb, chatReadReceiptsEnabled: before.chatReadReceiptsEnabled }, after: { ...input, chatReadReceiptsEnabled: receipts },
     });
   });
 }

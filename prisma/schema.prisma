@@ -1365,6 +1365,8 @@ model CompanySettings {
   chatImagesEnabled              Boolean             @default(false)
   /// Batas ukuran satu gambar sebelum diproses (MB).
   chatImageMaxMb                 Int                 @default(5)
+  /// Obrolan: tampilkan tanda dibaca (centang biru). Bawaan NYALA; Direktur dapat mematikannya (global, bukan per orang). Mati = hanya "terkirim".
+  chatReadReceiptsEnabled        Boolean             @default(true)
   /// Foto absensi yang lebih tua dari ini dihapus otomatis (jejak teks cap tetap). 0 = simpan selamanya (tidak disarankan).
   attendancePhotoRetentionMonths Int                 @default(6)
   /// Super Admin (Direktur) dan HR wajib mengaktifkan 2FA (peran yang diwajibkan: src/lib/two-factor-policy.ts; Karyawan — manajer, staf, magang — tidak pernah diwajibkan).
