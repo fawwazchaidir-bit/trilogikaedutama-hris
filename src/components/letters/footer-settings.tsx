@@ -1,4 +1,5 @@
 "use client";
+import { PdfPreview } from "@/components/pdf-preview";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,7 @@ export function FooterSettings({ footer }: { footer: DocFooter }) {
   const [size, setSize] = useState(String(footer.size));
   const [busy, setBusy] = useState<"save" | "preview" | null>(null);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [pdfBlob, setPdfBlob] = useState<Blob | null>(null); // isi PDF untuk PdfPreview (mode canvas tidak boleh fetch() ke blob:)
   const last = useRef<FooterZoneKey>("right");
   useEffect(() => () => { if (pdfUrl) URL.revokeObjectURL(pdfUrl); }, [pdfUrl]);
 
@@ -61,7 +63,9 @@ export function FooterSettings({ footer }: { footer: DocFooter }) {
         try { msg = ((await res.json()) as { error?: { message?: string } }).error?.message ?? msg; } catch { /* bukan JSON */ }
         throw new Error(msg);
       }
-      const url = URL.createObjectURL(await res.blob());
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      setPdfBlob(blob);
       setPdfUrl((old) => { if (old) URL.revokeObjectURL(old); return url; });
     } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(null); }
   }
@@ -141,7 +145,7 @@ export function FooterSettings({ footer }: { footer: DocFooter }) {
           <Button loading={busy === "preview"} disabled={!canSend} onClick={() => void preview()}>Pratinjau PDF</Button>
           <Button onClick={() => { setF((x) => ({ ...x, ...STYLE_DEFAULTS })); setSize(String(DEFAULT_FOOTER.size)); }}>Kembalikan gaya bawaan</Button>
         </div>
-        {pdfUrl && <iframe title="Pratinjau PDF kaki halaman" src={pdfUrl} className="h-[34rem] w-full max-w-2xl rounded-md border border-line bg-white" />}
+        {pdfUrl && <PdfPreview title="Pratinjau PDF kaki halaman" src={pdfUrl} data={pdfBlob ?? undefined} className="h-[34rem] w-full max-w-2xl rounded-md border border-line bg-white" />}
       </div>
     </Card>
   );

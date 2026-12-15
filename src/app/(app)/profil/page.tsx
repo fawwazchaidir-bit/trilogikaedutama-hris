@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar } from "@/components/ui/avatar";
 import { PhotoUploadButton } from "@/components/photo-adjuster";
 import { DayStatusBadge } from "@/components/ui/badge";
-import { Table, TableWrap, Td, Th } from "@/components/ui/table";
+import { Table, TableWrap, Td, Th, Tr } from "@/components/ui/table";
 import { dotTime, formatDateCompact, formatDateLong } from "@/lib/format";
 import { EMPLOYMENT_LABEL } from "@/lib/labels";
 import { addDays, todayIso } from "@/lib/time";
@@ -43,15 +43,15 @@ export default async function ProfilePage() {
         </Card>
         <Card>
           <CardHeader title="Jadwal kerja 14 hari ke depan" description="Sesuai jadwal yang berlaku bagi Anda, hari libur, dan pengajuan yang sudah disetujui." />
-          <TableWrap><Table>
-            <thead><tr><Th>Tanggal</Th><Th>Jam kerja</Th><Th>Jadwal</Th><Th>Keterangan</Th></tr></thead>
+          <TableWrap><Table stack>
+            <thead><Tr><Th>Tanggal</Th><Th>Jam kerja</Th><Th>Jadwal</Th><Th>Keterangan</Th></Tr></thead>
             <tbody>{week.days.map((d) => (
-              <tr key={d.date} className={d.scheduled ? "" : "bg-canvas/60 text-muted"}>
-                <Td className="whitespace-nowrap font-medium">{formatDateCompact(d.date)}</Td>
-                <Td className="whitespace-nowrap">{d.scheduled ? `${dotTime(d.scheduleStart!)} – ${dotTime(d.scheduleEnd!)}` : "—"}</Td>
-                <Td>{d.scheduled ? d.scheduleName : "—"}</Td>
-                <Td>{d.scheduled ? (d.status === "IZIN" || d.status === "SAKIT" || d.status === "CUTI" || d.checkInAt ? <DayStatusBadge status={d.status} missingCheckout={d.missingCheckout} /> : "Hari kerja") : (d.offReason ?? "Libur")}{d.duty && <span className="ml-2 inline-block"><Badge tone="amber">{d.duty.label}</Badge></span>}</Td>
-              </tr>
+              <Tr key={d.date} className={d.scheduled ? "" : "bg-canvas/60 text-muted"}>
+                <Td primary className="whitespace-nowrap font-medium">{formatDateCompact(d.date)}</Td>
+                <Td label="Jam kerja" className="whitespace-nowrap">{d.scheduled ? `${dotTime(d.scheduleStart!)} – ${dotTime(d.scheduleEnd!)}` : "—"}</Td>
+                <Td label="Jadwal">{d.scheduled ? d.scheduleName : "—"}</Td>
+                <Td label="Keterangan">{d.scheduled ? (d.status === "IZIN" || d.status === "SAKIT" || d.status === "CUTI" || d.checkInAt ? <DayStatusBadge status={d.status} missingCheckout={d.missingCheckout} /> : "Hari kerja") : (d.offReason ?? "Libur")}{d.duty && <span className="ml-2 inline-block"><Badge tone="amber">{d.duty.label}</Badge></span>}</Td>
+              </Tr>
             ))}</tbody>
           </Table></TableWrap>
         </Card>

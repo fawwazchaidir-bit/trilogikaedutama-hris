@@ -8,7 +8,9 @@ import { Paper } from "./paper";
 import { CheckCircle2, Clock, Download, Eye, FileText, Loader2, Send, Undo2, XCircle, Ban, PencilLine, PenLine, Plus, Trash2, Lock, FileUp, Paperclip } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
+import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
+import { PdfPreview } from "@/components/pdf-preview";
+import { cn } from "@/lib/cn";
 import { Notice } from "@/components/ui/card";
 import { SelectField, TextAreaField, TextField } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
@@ -56,6 +58,8 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
   const [pdfKey, setPdfKey] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [dialog, setDialog] = useState<null | "return" | "reject" | "cancel">(null);
+  const [confirmApprove, setConfirmApprove] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [note, setNote] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const editable = d.can.edit;
@@ -64,8 +68,11 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
   const metaRef = useRef(meta);
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
   const persistRef = useRef<() => Promise<boolean>>(async () => false);
+  /** Sedang/sudah membuang draf: simpan otomatis tidak boleh berjalan lagi (surat sudah tidak ada) dan galatnya tidak ditampilkan. */
+  const discarding = useRef(false);
 
   const schedule = useCallback(() => {
+    if (discarding.current) return;
     setSave("dirty");
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => { void persistRef.current(); }, 1500);
@@ -81,6 +88,7 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
   useEffect(() => { sigsRef.current = sigs; }, [sigs]);
 
   const persist = useCallback(async (): Promise<boolean> => {
+    if (discarding.current) return false;
     const m = metaRef.current; const ed = editorRef.current;
     setSave("saving");
     try {
@@ -94,6 +102,7 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
       dirtyBody.current = false; sigsDirty.current = false; setD(next); setErrors({}); setSave("saved"); setPdfKey((k) => k + 1);
       return true;
     } catch (e) {
+      if (discarding.current) return false;   // simpan yang masih di jalan kalah balapan dengan pembuangan (404): bukan galat bagi pengguna
       setSave("error"); setErrors((e as { fieldErrors?: Record<string, string> }).fieldErrors ?? {}); toast.error(errorMessage(e)); return false;
     }
   }, [initial.id, initial.kind, toast]);
@@ -133,12 +142,28 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
     } finally { setBusy(null); }
   }
 
+  /** Menerbitkan surat tidak dapat diulang (nomor resmi, tanda tangan, PDF terkunci). Di layar sempit tombolnya menempel di dasar layar dan mudah tersentuh tak sengaja saat menggulir pratinjau → minta konfirmasi. Desktop: langsung. */
+  const approve = () => { if (window.matchMedia("(max-width: 1023px)").matches) setConfirmApprove(true); else void act("approve"); };
+  const reviewBar = d.can.review || d.can.cosign;
+  /** Buang draf: batalkan simpan otomatis yang tertunda (agar tidak menyimpan ke surat yang sudah tidak ada), lalu kembali ke daftar. */
+  async function discard() {
+    setBusy("discard");
+    discarding.current = true;
+    try {
+      if (timer.current) clearTimeout(timer.current);
+      await api(`/api/letters/${initial.id}`, { method: "DELETE" });
+      toast.success("Draf surat dibuang.");
+      setDiscardOpen(false);
+      router.push("/persuratan"); router.refresh();
+    } catch (e) { discarding.current = false; toast.error(errorMessage(e)); setBusy(null); }
+  }
+
   const numberText = d.number ?? "Nomor diberikan saat disetujui";
   const pdfUrl = `/api/letters/${d.id}/pdf?v=${pdfKey}`;
   const signerName = useMemo(() => signers.find((s) => s.userId === meta.signerId)?.name ?? d.signerName, [signers, meta.signerId, d.signerName]);
 
   return (
-    <div className="space-y-3">
+    <div className={cn("space-y-3", reviewBar && "max-lg:pb-16")}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-white px-4 py-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2"><FileText className="size-4 text-brand-600" aria-hidden /><h2 className="truncate text-base font-semibold text-ink">{d.typeName}</h2><Badge tone={TONE[d.status]}>{d.statusLabel}</Badge></div>
@@ -151,13 +176,22 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
             </span>
           )}
           {d.can.submit && <Button variant="primary" loading={busy === "submit"} onClick={() => void act("submit")}><Send className="size-4" />Ajukan ke penandatangan</Button>}
-          {d.can.cosign && <Button variant="primary" loading={busy === "cosign"} onClick={() => void act("cosign")}><PenLine className="size-4" />Tandatangani bagian saya</Button>}
+          {d.can.discard && <Button variant="danger" loading={busy === "discard"} disabled={save === "saving"} onClick={() => setDiscardOpen(true)}><Trash2 className="size-4" />Hapus draf</Button>}
           {d.can.withdraw && <Button loading={busy === "withdraw"} onClick={() => void act("withdraw")}><Undo2 className="size-4" />Tarik kembali</Button>}
-          {d.can.review && <>
-            <Button variant="primary" loading={busy === "approve"} onClick={() => void act("approve")}><CheckCircle2 className="size-4" />{d.can.takeOver ? "Ambil alih & terbitkan" : "Setujui & terbitkan"}</Button>
-            <Button onClick={() => { setNote(""); setDialog("return"); }}><PencilLine className="size-4" />Kembalikan</Button>
-            <Button variant="danger" onClick={() => { setNote(""); setDialog("reject"); }}><XCircle className="size-4" />Tolak</Button>
-          </>}
+          {/* Keputusan penandatangan. Desktop (lg:contents): tombol tetap di header. Ponsel: bilah menempel tepat di atas menu bawah, sehingga tetap terjangkau setelah membaca seluruh pratinjau. */}
+          {reviewBar && (
+            <div role="group" aria-label="Keputusan penandatangan" data-testid="decision-bar"
+              className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[var(--bottom-nav-h)] max-lg:z-20 max-lg:flex max-lg:gap-2 max-lg:border-t max-lg:border-line max-lg:bg-white/95 max-lg:p-2 max-lg:pl-[max(0.5rem,env(safe-area-inset-left))] max-lg:pr-[max(0.5rem,env(safe-area-inset-right))] max-lg:shadow-[0_-4px_12px_rgb(0_0_0/0.08)] max-lg:backdrop-blur lg:contents">
+              {d.can.cosign && <Button variant="primary" className="max-lg:h-11 max-lg:flex-1" loading={busy === "cosign"} onClick={() => void act("cosign")}><PenLine className="size-4" />Tandatangani bagian saya</Button>}
+              {d.can.review && <>
+                <Button variant="primary" className="max-lg:h-11 max-lg:flex-[1.6]" aria-label={d.can.takeOver ? "Ambil alih & terbitkan" : "Setujui & terbitkan"} loading={busy === "approve"} onClick={approve}>
+                  <CheckCircle2 className="size-4" />{d.can.takeOver ? "Ambil alih" : "Setujui"}<span className="max-sm:hidden">&nbsp;&amp; terbitkan</span>
+                </Button>
+                <Button className="max-lg:h-11 max-lg:flex-1 max-sm:px-2 max-sm:[&>svg]:hidden" onClick={() => { setNote(""); setDialog("return"); }}><PencilLine className="size-4" />Kembalikan</Button>
+                <Button variant="danger" className="max-lg:h-11 max-lg:flex-1 max-sm:px-2 max-sm:[&>svg]:hidden" onClick={() => { setNote(""); setDialog("reject"); }}><XCircle className="size-4" />Tolak</Button>
+              </>}
+            </div>
+          )}
           {d.status === "ISSUED" && <a href={`/api/letters/${d.id}/pdf`} download className="inline-flex h-10 items-center gap-2 rounded-md border border-line bg-white px-4 text-sm font-medium shadow-sm hover:bg-canvas"><Download className="size-4" />Unduh PDF</a>}
           {d.can.cancel && <Button variant="danger" onClick={() => { setNote(""); setDialog("cancel"); }}><Ban className="size-4" />Batalkan</Button>}
         </div>
@@ -177,7 +211,7 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
       {Object.keys(errors).length > 0 && <Notice tone="danger">{Object.values(errors).join(" · ")}</Notice>}
 
       <div className="grid gap-3 lg:grid-cols-[19rem_1fr]">
-        <aside className="rounded-xl border border-line bg-white" aria-label="Data surat">
+        <aside className={cn("rounded-xl border border-line bg-white", !editable && "max-lg:order-2")} aria-label="Data surat">
           <div className="flex border-b border-line text-sm" role="tablist">
             {(["data", "riwayat"] as const).map((t) => <button key={t} role="tab" aria-selected={side === t} onClick={() => setSide(t)} className={`flex-1 px-3 py-2 font-medium ${side === t ? "border-b-2 border-brand-600 text-brand-700" : "text-muted"}`}>{t === "data" ? "Data surat" : "Riwayat"}</button>)}
           </div>
@@ -262,19 +296,20 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
           )}
         </aside>
 
-        <section className="min-w-0 rounded-xl border border-line bg-[#ececea]" aria-label="Isi surat">
-          <div className="flex items-center gap-1 border-b border-line bg-white px-3 py-1.5" role="tablist">
-            {d.archiveOnly && <button role="tab" aria-selected={tab === "arsip"} onClick={() => setTab("arsip")} className={`rounded-md px-3 py-1 text-sm font-medium ${tab === "arsip" ? "bg-brand-100 text-brand-700" : "text-muted"}`}><FileUp className="mr-1 inline size-3.5" />Surat arsip</button>}
-            {!d.archiveOnly && <button role="tab" aria-selected={tab === "edit"} onClick={() => setTab("edit")} className={`rounded-md px-3 py-1 text-sm font-medium ${tab === "edit" ? "bg-brand-100 text-brand-700" : "text-muted"}`}><PencilLine className="mr-1 inline size-3.5" />{editable ? "Editor" : "Isi"}</button>}
-            {atts.filter((a) => a.kind === "EDITOR").map((a) => <button key={a.id} role="tab" aria-selected={tab === `att:${a.id}`} onClick={() => setTab(`att:${a.id}`)} className={`max-w-40 truncate rounded-md px-3 py-1 text-sm font-medium ${tab === `att:${a.id}` ? "bg-brand-100 text-brand-700" : "text-muted"}`}><Paperclip className="mr-1 inline size-3.5" />{a.title}</button>)}
-            {!d.archiveOnly && <button role="tab" aria-selected={tab === "pdf"} onClick={() => { setTab("pdf"); if (editable && save === "dirty") { if (timer.current) clearTimeout(timer.current); void persist(); } }} className={`rounded-md px-3 py-1 text-sm font-medium ${tab === "pdf" ? "bg-brand-100 text-brand-700" : "text-muted"}`}><Eye className="mr-1 inline size-3.5" />{d.status === "ISSUED" || d.status === "CANCELLED" ? "PDF terbit" : "Pratinjau PDF"}</button>}
-            {tab === "pdf" && !d.number && <span className="ml-2 text-xs text-muted">Pratinjau berwatermark DRAF; nomor & QR muncul setelah disetujui.</span>}
+        <section className={cn("min-w-0 rounded-xl border border-line bg-[#ececea]", !editable && "max-lg:order-1")} aria-label="Isi surat">
+          <div className="flex items-center gap-1 overflow-x-auto border-b border-line bg-white px-3 py-1.5" role="tablist">
+            {d.archiveOnly && <button role="tab" aria-selected={tab === "arsip"} onClick={() => setTab("arsip")} className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium ${tab === "arsip" ? "bg-brand-100 text-brand-700" : "text-muted"}`}><FileUp className="mr-1 inline size-3.5" />Surat arsip</button>}
+            {!d.archiveOnly && <button role="tab" aria-selected={tab === "edit"} onClick={() => setTab("edit")} className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium ${tab === "edit" ? "bg-brand-100 text-brand-700" : "text-muted"}`}><PencilLine className="mr-1 inline size-3.5" />{editable ? "Editor" : "Isi"}</button>}
+            {atts.filter((a) => a.kind === "EDITOR").map((a) => <button key={a.id} role="tab" aria-selected={tab === `att:${a.id}`} onClick={() => setTab(`att:${a.id}`)} className={`max-w-40 shrink-0 truncate rounded-md px-3 py-1 text-sm font-medium ${tab === `att:${a.id}` ? "bg-brand-100 text-brand-700" : "text-muted"}`}><Paperclip className="mr-1 inline size-3.5" />{a.title}</button>)}
+            {!d.archiveOnly && <button role="tab" aria-selected={tab === "pdf"} onClick={() => { setTab("pdf"); if (editable && save === "dirty") { if (timer.current) clearTimeout(timer.current); void persist(); } }} className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium ${tab === "pdf" ? "bg-brand-100 text-brand-700" : "text-muted"}`}><Eye className="mr-1 inline size-3.5" />{d.status === "ISSUED" || d.status === "CANCELLED" ? "PDF terbit" : "Pratinjau PDF"}</button>}
+            {tab === "pdf" && !d.number && <span className="ml-2 whitespace-nowrap text-xs text-muted max-sm:hidden">Pratinjau berwatermark DRAF; nomor & QR muncul setelah disetujui.</span>}
           </div>
+          {tab === "pdf" && !d.number && !d.archiveOnly && <p className="border-b border-line bg-white px-3 pb-1.5 text-xs text-muted sm:hidden">Pratinjau berwatermark DRAF; nomor & QR muncul setelah disetujui.</p>}
           <div className={tab === "edit" && !d.archiveOnly ? "block" : "hidden"}>
             {editor && editable && d.kind !== "TUGAS" && <EditorToolbar editor={editor} />}
             {editable && d.kind === "TUGAS" && <p className="border-b border-line bg-brand-50 px-4 py-1.5 text-xs text-brand-800">Isi Surat Tugas dibangkitkan otomatis dari <b>Data penugasan</b> (panel kiri). Ubah datanya, bukan isinya.</p>}
             {editable && d.kind !== "TUGAS" && <p className="border-b border-line bg-brand-50 px-4 py-1.5 text-xs text-brand-800">Kop surat, nomor, penerima, salam, blok tanda tangan + cap, dan QR verifikasi disusun otomatis — lihat tab <b>Pratinjau PDF</b>. Di sini Anda menyunting isi surat saja.</p>}
-            <div className="max-h-[calc(100vh-18rem)] overflow-auto p-4 sm:p-6">
+            <div className="max-h-[calc(100dvh-18rem)] overflow-auto p-4 sm:p-6">
               <Paper layout={d.kind === "EDARAN" ? "edaran" : "default"}>
                 <EditorContent editor={editor} />
               </Paper>
@@ -282,9 +317,22 @@ export function LetterEditor({ initial, signers, people, employees = [], me }: {
           </div>
           {atts.filter((a) => a.kind === "EDITOR").map((a) => tab === `att:${a.id}` && <AttachmentEditor key={a.id} letterId={d.id} att={a} editable={editable} onSaved={(n) => { setAtts((l) => l.map((x) => (x.id === n.id ? n : x))); setPdfKey((k) => k + 1); }} />)}
           {tab === "arsip" && <ArchivePanel d={d} onDone={(n) => { setD(n); setPdfKey((k) => k + 1); router.refresh(); }} />}
-          {tab === "pdf" && !d.archiveOnly && <iframe key={pdfKey} title="Pratinjau PDF surat" src={pdfUrl} className="h-[calc(100vh-14rem)] min-h-[32rem] w-full bg-white" />}
+          {tab === "pdf" && !d.archiveOnly && <PdfPreview key={pdfKey} title="Pratinjau PDF surat" src={pdfUrl} className="h-[calc(100dvh-14rem)] min-h-[32rem] w-full bg-white" />}
         </section>
       </div>
+
+      <ConfirmDialog open={confirmApprove} onClose={() => setConfirmApprove(false)} loading={busy === "approve"} confirmLabel={d.can.takeOver ? "Ambil alih & terbitkan" : "Setujui & terbitkan"}
+        title="Terbitkan surat ini?" description="Nomor resmi diberikan, tanda tangan dan cap dibubuhkan, lalu isi surat dikunci. Pastikan Anda sudah membaca seluruh halaman pratinjau."
+        onConfirm={() => { void act("approve").finally(() => setConfirmApprove(false)); }}>
+        <p className="text-sm text-ink-soft"><span className="font-medium text-ink">{d.typeName}</span>{d.subject ? ` — ${d.subject}` : ""}</p>
+      </ConfirmDialog>
+
+      <Dialog open={discardOpen} onClose={() => (busy === "discard" ? undefined : setDiscardOpen(false))} size="sm" title="Hapus draf surat?"
+        description="Draf ini belum bernomor, sehingga tidak ada nomor yang terbuang. Setelah dihapus, draf tidak tampil lagi di daftar dan tidak dapat dipulihkan (jejaknya tetap tercatat di Audit Log)."
+        footer={<><Button onClick={() => setDiscardOpen(false)} disabled={busy === "discard"}>Batal</Button><Button variant="danger" loading={busy === "discard"} onClick={() => void discard()}>Ya, hapus draf</Button></>}>
+        <p className="text-sm text-ink-soft">{d.typeName}{d.subject ? ` — ${d.subject}` : ""}</p>
+        {!d.can.edit && <p className="mt-2 text-sm text-ink-soft">Draf ini dibuat oleh {d.creatorName}. Pembuat akan menerima notifikasi bahwa drafnya dihapus oleh Anda.</p>}
+      </Dialog>
 
       <Dialog open={dialog !== null} onClose={() => setDialog(null)} size="sm"
         title={dialog === "return" ? "Kembalikan untuk revisi" : dialog === "reject" ? "Tolak surat" : "Batalkan surat terbit"}

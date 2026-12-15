@@ -49,7 +49,7 @@ export function HScroll({ children, className, bar = true }: { children: React.R
     <div className="relative min-w-0">
       <div ref={box} className={cn("overflow-x-auto", className)}>{children}</div>
       {bar && (
-        <div ref={proxy} hidden aria-hidden="true" data-testid="hscroll-bar" className="no-print sticky bottom-0 z-10 overflow-x-auto overflow-y-hidden bg-white/95">
+        <div ref={proxy} hidden aria-hidden="true" data-testid="hscroll-bar" className="no-print sticky bottom-[var(--bottom-nav-h)] z-10 overflow-x-auto overflow-y-hidden bg-white/95">
           <div ref={spacer} className="h-px" />
         </div>
       )}

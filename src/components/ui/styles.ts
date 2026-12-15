@@ -10,4 +10,4 @@ export const CONTROL =
   "focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 disabled:bg-canvas disabled:text-muted";
 
 /** Kontrol polos (tanpa label) untuk sel tabel & filter. */
-export const controlClass = cn(CONTROL, "h-9");
+export const controlClass = cn(CONTROL, "h-9 max-sm:min-h-11");

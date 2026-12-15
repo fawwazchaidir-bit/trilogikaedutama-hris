@@ -7,7 +7,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Card, CardHeader, EmptyState, Notice } from "@/components/ui/card";
 import { SelectField, TextAreaField } from "@/components/ui/field";
 import { RequestStatusBadge } from "@/components/ui/badge";
-import { Table, TableWrap, Td, Th } from "@/components/ui/table";
+import { Table, TableWrap, Td, Th, Tr } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { api, ApiClientError, errorMessage } from "@/lib/api-client";
 import { formatDateRange, formatDateTime, formatDays } from "@/lib/format";
@@ -41,27 +41,27 @@ export function LeaveReviewTable({ items, canReview, selfEmployeeId, isSuper, lo
   return (
     <>
       {items.length === 0 ? <EmptyState title="Tidak ada pengajuan" description="Ubah filter untuk melihat pengajuan lain." /> : (
-        <TableWrap><Table>
-          <thead><tr><Th>Karyawan</Th><Th>Jenis</Th><Th>Tanggal</Th><Th align="right">Hari kerja</Th><Th>Alasan</Th><Th>Status</Th>{canReview && <Th align="right">Aksi</Th>}</tr></thead>
+        <TableWrap><Table stack>
+          <thead><Tr><Th>Karyawan</Th><Th>Jenis</Th><Th>Tanggal</Th><Th align="right">Hari kerja</Th><Th>Alasan</Th><Th>Status</Th>{canReview && <Th align="right">Aksi</Th>}</Tr></thead>
           <tbody>{items.map((l) => {
             const own = selfEmployeeId === l.employeeId && !isSuper;
             const directorOnly = lockedEmployeeIds.includes(l.employeeId);   // pengajuan akun HR: hanya Direktur yang memutuskan
             return (
-              <tr key={l.id}>
-                <Td className="font-medium">{l.employeeName}<span className="block text-xs font-normal text-muted">{l.employeeNo}{l.division ? ` · ${l.division}` : ""}</span></Td>
-                <Td>{LEAVE_TYPE_LABEL[l.type]}</Td><Td className="whitespace-nowrap">{formatDateRange(l.startDate, l.endDate)}</Td><Td align="right">{l.workingDays !== null ? formatDays(l.workingDays) : "—"}{l.dayPart !== "FULL" && <span className="block text-xs text-muted">{DAY_PART_LABEL[l.dayPart]}</span>}</Td>
-                <Td className="min-w-56 max-w-sm">{l.reason}{l.attachmentUrl && <a href={l.attachmentUrl} className="mt-1 flex items-center gap-1 text-brand-700 hover:underline"><Paperclip className="size-3.5" />Lampiran</a>}
+              <Tr key={l.id}>
+                <Td primary className="font-medium">{l.employeeName}<span className="block text-xs font-normal text-muted">{l.employeeNo}{l.division ? ` · ${l.division}` : ""}</span></Td>
+                <Td label="Jenis">{LEAVE_TYPE_LABEL[l.type]}</Td><Td label="Tanggal" className="whitespace-nowrap">{formatDateRange(l.startDate, l.endDate)}</Td><Td align="right" label="Hari kerja">{l.workingDays !== null ? formatDays(l.workingDays) : "—"}{l.dayPart !== "FULL" && <span className="block text-xs text-muted">{DAY_PART_LABEL[l.dayPart]}</span>}</Td>
+                <Td long label="Alasan" className="min-w-56 max-w-sm">{l.reason}{l.attachmentUrl && <a href={l.attachmentUrl} className="mt-1 flex items-center gap-1 text-brand-700 hover:underline"><Paperclip className="size-3.5" />Lampiran</a>}
                   {l.reviewedBy && <span className="mt-1 block text-xs text-muted">{l.status === "APPROVED" ? "Disetujui" : l.status === "REJECTED" ? "Ditolak" : "Diputuskan"} oleh {l.reviewedBy}, {formatDateTime(l.reviewedAt)}{l.reviewNote ? ` · ${l.reviewNote}` : ""}</span>}
                   {l.status === "CANCELLED" && <span className="mt-1 block text-xs text-muted">Dibatalkan: {l.cancelReason}</span>}</Td>
-                <Td><RequestStatusBadge status={l.status} /></Td>
-                {canReview && <Td align="right"><div className="flex justify-end gap-2">
+                <Td label="Status"><RequestStatusBadge status={l.status} /></Td>
+                {canReview && <Td align="right" actions><div className="flex justify-end gap-2 max-sm:*:flex-1">
                   {directorOnly && (l.status === "PENDING" || l.status === "APPROVED") ? <span className="text-xs text-muted">Hanya Direktur</span> : <>
                   {l.status === "PENDING" && (own ? <span className="text-xs text-muted">Diproses Super Admin</span> : <>
                     <Button size="sm" variant="primary" onClick={() => setAction({ kind: "APPROVE", leave: l })} aria-label={`Setujui pengajuan ${l.employeeName}`}><Check className="size-3.5" />Setujui</Button>
                     <Button size="sm" variant="danger" onClick={() => setAction({ kind: "REJECT", leave: l })} aria-label={`Tolak pengajuan ${l.employeeName}`}><X className="size-3.5" />Tolak</Button></>)}
                   {l.status === "APPROVED" && <Button size="sm" onClick={() => setAction({ kind: "CANCEL", leave: l })}>Batalkan</Button>}</>}
                 </div></Td>}
-              </tr>
+              </Tr>
             );
           })}</tbody>
         </Table></TableWrap>

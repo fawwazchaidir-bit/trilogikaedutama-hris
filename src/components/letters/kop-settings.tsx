@@ -1,4 +1,5 @@
 "use client";
+import { PdfPreview } from "@/components/pdf-preview";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -18,6 +19,7 @@ export function KopSettings({ kop, kopRule }: { kop: LetterSettingsDto["kop"]; k
   const [rule, setRule] = useState(kopRule);
   const [busy, setBusy] = useState<"save" | "preview" | null>(null);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [pdfBlob, setPdfBlob] = useState<Blob | null>(null); // isi PDF untuk PdfPreview (mode canvas tidak boleh fetch() ke blob:)
   useEffect(() => () => { if (pdfUrl) URL.revokeObjectURL(pdfUrl); }, [pdfUrl]);
 
   async function save() {
@@ -34,7 +36,9 @@ export function KopSettings({ kop, kopRule }: { kop: LetterSettingsDto["kop"]; k
         try { msg = ((await res.json()) as { error?: { message?: string } }).error?.message ?? msg; } catch { /* bukan JSON */ }
         throw new Error(msg);
       }
-      const url = URL.createObjectURL(await res.blob());
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      setPdfBlob(blob);
       setPdfUrl((old) => { if (old) URL.revokeObjectURL(old); return url; });
     } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(null); }
   }
@@ -67,7 +71,7 @@ export function KopSettings({ kop, kopRule }: { kop: LetterSettingsDto["kop"]; k
           <Button variant="primary" loading={busy === "save"} disabled={rule === kopRule} onClick={() => void save()}>Simpan kop</Button>
           <Button loading={busy === "preview"} onClick={() => void preview()}>Pratinjau PDF</Button>
         </div>
-        {pdfUrl && <iframe title="Pratinjau PDF kop surat" src={pdfUrl} className="h-[34rem] w-full max-w-2xl rounded-md border border-line bg-white" />}
+        {pdfUrl && <PdfPreview title="Pratinjau PDF kop surat" src={pdfUrl} data={pdfBlob ?? undefined} className="h-[34rem] w-full max-w-2xl rounded-md border border-line bg-white" />}
       </div>
     </Card>
   );

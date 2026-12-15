@@ -32,7 +32,7 @@ export function UserMenu({ user, hasEmployee, tone = "light" }: { user: { name: 
     try { await disableThisBrowser(user.email, { browser: false }); } catch { /* tidak mendukung push: abaikan */ }
     try { await api("/api/auth/logout", { method: "POST", body: {} }); } finally { router.push("/login"); router.refresh(); }
   }
-  const item = "flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-ink-soft hover:bg-canvas";
+  const item = "flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-ink-soft hover:bg-canvas max-sm:py-3";
 
   return (
     <div ref={box} className="relative">

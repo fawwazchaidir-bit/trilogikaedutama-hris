@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/card";
-import { Table, TableWrap, Td, Th } from "@/components/ui/table";
+import { Table, TableWrap, Td, Th, Tr } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api-client";
 import { LETTER_SERIES_LABEL, type LetterStatus } from "@/lib/documents/policy";
@@ -21,19 +21,19 @@ export function LetterTable({ items, showCreator }: { items: LetterDto[]; showCr
   if (items.length === 0) return <EmptyState title="Belum ada surat" description="Surat yang Anda buat atau perlu Anda tanda tangani akan muncul di sini." />;
   return (
     <TableWrap>
-      <Table>
-        <thead><tr><Th>Nomor</Th><Th>Jenis</Th><Th>Perihal</Th>{showCreator && <Th>Pembuat</Th>}<Th>Penandatangan</Th><Th>Status</Th><Th>Diperbarui</Th></tr></thead>
+      <Table stack>
+        <thead><Tr><Th>Nomor</Th><Th>Jenis</Th><Th>Perihal</Th>{showCreator && <Th>Pembuat</Th>}<Th>Penandatangan</Th><Th>Status</Th><Th>Diperbarui</Th></Tr></thead>
         <tbody>
           {items.map((l) => (
-            <tr key={l.id} className="hover:bg-canvas">
-              <Td mono>{l.number ?? "—"}</Td>
-              <Td><Link href={`/persuratan/${l.id}`} className="font-medium text-brand-700 hover:underline">{l.typeName}</Link><span className="block text-xs text-muted">{LETTER_SERIES_LABEL[l.series]}</span></Td>
-              <Td>{l.subject ? <div className="min-w-48 max-w-md">{l.subject}</div> : <span className="text-muted">—</span>}</Td>
-              {showCreator && <Td>{l.creatorName}</Td>}
-              <Td>{l.signerName ?? <span className="text-muted">Belum dipilih</span>}</Td>
-              <Td><Badge tone={TONE[l.status]}>{l.statusLabel}</Badge></Td>
-              <Td>{date(l.updatedAt)}</Td>
-            </tr>
+            <Tr key={l.id} className="hover:bg-canvas">
+              <Td mono label="Nomor">{l.number ?? "—"}</Td>
+              <Td primary><Link href={`/persuratan/${l.id}`} className="font-medium text-brand-700 hover:underline">{l.typeName}</Link><span className="block text-xs text-muted">{LETTER_SERIES_LABEL[l.series]}</span></Td>
+              <Td long label="Perihal">{l.subject ? <div className="min-w-48 max-w-md">{l.subject}</div> : <span className="text-muted">—</span>}</Td>
+              {showCreator && <Td label="Pembuat">{l.creatorName}</Td>}
+              <Td label="Penandatangan">{l.signerName ?? <span className="text-muted">Belum dipilih</span>}</Td>
+              <Td long label="Status"><Badge tone={TONE[l.status]}>{l.statusLabel}</Badge></Td>
+              <Td label="Diperbarui">{date(l.updatedAt)}</Td>
+            </Tr>
           ))}
         </tbody>
       </Table>

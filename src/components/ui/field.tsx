@@ -29,7 +29,7 @@ export function TextField({ label, error, hint, className, required, id, ...rest
   const fid = id ?? auto;
   return (
     <Field label={label} error={error} hint={hint} required={required} htmlFor={fid} className={className}>
-      <input id={fid} required={required} aria-invalid={!!error} className={cn(CONTROL, "h-10", error && "border-brand-600")} {...rest} />
+      <input id={fid} required={required} aria-invalid={!!error} className={cn(CONTROL, "h-10 max-sm:min-h-11", error && "border-brand-600")} {...rest} />
     </Field>
   );
 }
@@ -47,11 +47,11 @@ export function PasswordField({ label, error, hint, className, required, id, ...
   return (
     <Field label={label} error={error} hint={hint} required={required} htmlFor={fid} className={className}>
       <div className="relative">
-        <input id={fid} required={required} type={shown ? "text" : "password"} aria-invalid={!!error} className={cn(CONTROL, "h-10 pr-11", error && "border-brand-600")} {...rest} />
+        <input id={fid} required={required} type={shown ? "text" : "password"} aria-invalid={!!error} className={cn(CONTROL, "h-10 pr-11 max-sm:min-h-11", error && "border-brand-600")} {...rest} />
         <button
           type="button" onClick={() => setShown((v) => !v)} aria-pressed={shown} aria-controls={fid}
           aria-label={shown ? "Sembunyikan sandi" : "Tampilkan sandi"} title={shown ? "Sembunyikan sandi" : "Tampilkan sandi"}
-          className="absolute inset-y-0 right-0 grid w-10 place-items-center rounded-r-md text-muted hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40"
+          className="absolute inset-y-0 right-0 grid w-11 place-items-center sm:w-10 rounded-r-md text-muted hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40"
         >
           {shown ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
         </button>
@@ -67,7 +67,7 @@ export function SelectField({ label, error, hint, className, required, id, child
   const fid = id ?? auto;
   return (
     <Field label={label} error={error} hint={hint} required={required} htmlFor={fid} className={className}>
-      <select id={fid} required={required} aria-invalid={!!error} className={cn(CONTROL, "h-10", error && "border-brand-600")} {...rest}>
+      <select id={fid} required={required} aria-invalid={!!error} className={cn(CONTROL, "h-10 max-sm:min-h-11", error && "border-brand-600")} {...rest}>
         {children}
       </select>
     </Field>

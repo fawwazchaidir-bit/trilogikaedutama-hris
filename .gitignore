@@ -17,6 +17,9 @@ backups/
 *.dump
 *.sql.gz
 
+# aset pdf.js hasil salinan (scripts/copy-pdfjs-assets.mjs; mengikuti versi paket)
+public/pdfjs/
+
 # test artefacts
 coverage/
 test-results/
