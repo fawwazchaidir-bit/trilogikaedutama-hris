@@ -116,6 +116,8 @@ export function AppShell({ user, nav, company, unread, pendingBadges, initialNav
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
+  const badgeOf = (href: string) => (href === "/obrolan" ? chat.totalUnread : pendingBadges.find((b) => b.href === href && b.count > 0)?.count ?? 0);
+
   const groups = NAV_GROUP_IDS
     .map((g) => ({ g, items: nav.filter((n) => n.group === g) }))
     .filter((x) => x.items.length > 0);
@@ -150,6 +152,8 @@ export function AppShell({ user, nav, company, unread, pendingBadges, initialNav
           const label = NAV_GROUP_LABEL[g];
           const open = groupOpen(g, items);
           const GroupIcon = GROUP_ICONS[g];
+          // Jumlah yang menunggu pada seluruh butir di grup ini: tetap terlihat walau grup dilipat (lencana per butir hanya tampak saat grup terbuka).
+          const groupBadge = items.reduce((n, i) => n + badgeOf(i.href), 0);
           return (
           <div key={g}>
             {label && (
@@ -159,6 +163,7 @@ export function AppShell({ user, nav, company, unread, pendingBadges, initialNav
               >
                 <GroupIcon className="size-[18px] shrink-0 text-white/80" aria-hidden />
                 <span className="flex-1 text-left">{label}</span>
+                {groupBadge > 0 && <span data-testid={`nav-group-badge-${g}`} className="rounded-full bg-white px-1.5 text-[11px] font-semibold leading-[18px] text-brand-700" aria-label={`${groupBadge} menunggu`}>{groupBadge > 99 ? "99+" : groupBadge}</span>}
                 <ChevronDown className={cn("size-4 text-white/60 transition-transform duration-200 motion-reduce:transition-none", !open && "-rotate-90")} aria-hidden />
               </button>
             )}
@@ -168,7 +173,7 @@ export function AppShell({ user, nav, company, unread, pendingBadges, initialNav
                 const Icon = ICONS[item.href] ?? FileText;
                 // "/training" (Dashboard Training) hanya aktif pada halamannya sendiri, bukan pada seluruh anak rutenya.
                 const active = isActive(item.href);
-                const badge = item.href === "/obrolan" ? chat.totalUnread : pendingBadges.find((b) => b.href === item.href && b.count > 0)?.count ?? 0;
+                const badge = badgeOf(item.href);
                 return (
                   <Link
                     key={item.href} href={item.href} onClick={() => setOpen(false)} aria-current={active ? "page" : undefined}
@@ -201,7 +206,6 @@ export function AppShell({ user, nav, company, unread, pendingBadges, initialNav
   );
 
   const barItems = BOTTOM_PRIORITY.flatMap((h) => { const n = nav.find((x) => x.href === h); return n ? [n] : []; }).slice(0, 4);
-  const badgeOf = (href: string) => (href === "/obrolan" ? chat.totalUnread : pendingBadges.find((b) => b.href === href && b.count > 0)?.count ?? 0);
   // Titik di "Menu" bila ada yang menunggu pada butir yang tidak tampil di bilah (mis. HR: lembur/lokasi/dokumen menunggu).
   const menuAttention = pendingBadges.some((b) => b.count > 0 && nav.some((n) => n.href === b.href) && !barItems.some((i) => i.href === b.href));
 
