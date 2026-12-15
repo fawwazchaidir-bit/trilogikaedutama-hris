@@ -46,6 +46,22 @@ test("japri: terkirim (abu-abu) → lawan bicara membuka japri → dibaca (biru)
   await b.close(); await c.close();
 });
 
+test("pembaca tidak mengambil ulang halaman pesan gara-gara bel pembacaannya sendiri (hanya pengirim yang perlu)", async ({ browser }) => {
+  const b = await as(browser, USERS.budi);
+  const c = await as(browser, USERS.citra);
+  await b.page.goto(`/obrolan?room=${roomId}`);
+  await c.page.goto(`/obrolan?room=${roomId}`);
+  await expect(composer(c.page)).toBeVisible();
+  const refetches: string[] = [];
+  c.page.on("request", (r) => { const u = r.url(); if (u.includes(`/api/chat/rooms/${roomId}/messages`) && !u.includes("afterSeq")) refetches.push(u); });
+  await send(b.page, "Centang uji tanpa refetch pembaca");
+  await expect(log(c.page).getByText("Centang uji tanpa refetch pembaca")).toBeVisible({ timeout: 15_000 });       // Citra menerima (delta) lalu menandai dibaca
+  await expect(ticks(b.page, "Centang uji tanpa refetch pembaca")).toHaveAttribute("data-state", "read", { timeout: 20_000 });
+  await c.page.waitForTimeout(5_000);                                                                              // beri waktu bel pembacaan Citra sendiri tiba
+  expect(refetches, "pembaca tidak mengambil ulang halaman terbaru").toEqual([]);
+  await b.close(); await c.close();
+});
+
 test("ponsel 390px: centang tampil di gelembung sendiri (tidak terpotong), biru untuk yang sudah dibaca", async ({ browser }) => {
   const b = await as(browser, USERS.budi, true);
   await b.page.goto(`/obrolan?room=${roomId}`);

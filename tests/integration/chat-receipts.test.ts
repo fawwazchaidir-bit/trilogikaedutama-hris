@@ -12,6 +12,9 @@ import { seedTraining, type TrainingFixtures } from "../helpers/training";
 import { getOrCreateDirect } from "@/server/services/chat/rooms";
 import { deleteMessage, listMessages, markRead, sendMessage } from "@/server/services/chat/messages";
 import { createChannel } from "@/server/services/chat/channels";
+import { createAssignment } from "@/server/services/assignments";
+import { getOrCreateSubjectRoom } from "@/server/services/chat/rooms";
+import { addDays, todayIso } from "@/lib/time";
 import { CHAT_LIMITS } from "@/lib/chat/types";
 
 let fx: TrainingFixtures;
@@ -94,5 +97,38 @@ describe("kanal", () => {
       expect(await rev(bid), "kanal besar: tidak membangunkan").toBe(b0);
       expect(await receiptOf(fx.hr, bid, bm.id), "centang tetap benar saat daftar pesan diambil").toEqual({ read: 1, total: 2 });
     } finally { limits.receiptLiveMaxMembers = original; }
+  });
+});
+
+describe("utas penugasan", () => {
+  async function thread(who: number[]) {
+    const D = addDays(todayIso("Asia/Jakarta"), 3);
+    const letterId = (await createAssignment(fx.hr, { purpose: "Pendampingan uji centang", destination: "Surakarta", startDate: D, endDate: D, assignees: who.map((i) => ({ employeeId: fx.empIds[i]!, dailyRate: 300_000 })) })).id;
+    return { letterId, roomId: (await getOrCreateSubjectRoom(fx.hr, { type: "ASSIGNMENT_LETTER", id: letterId })).id };
+  }
+
+  it("audiens = peserta saat ini: peserta yang belum membuka ruang dihitung (belum membaca), jadi biru hanya setelah semuanya membaca", async () => {
+    const { roomId } = await thread([0, 1]);                          // emp1 & emp2 ditugaskan; HR yang membuka ruang
+    const m = await send(fx.emp1, roomId, "Berangkat jam berapa?");
+    const r0 = (await receiptOf(fx.emp1, roomId, m.id))!;
+    expect(r0.read).toBe(0);
+    expect(r0.total, "emp2 (belum membuka) + HR (sudah punya baris)").toBeGreaterThanOrEqual(2);
+    await markRead(fx.emp2, roomId, { seq: Number(m.seq) });
+    await markRead(fx.hr, roomId, { seq: Number(m.seq) });
+    const r1 = (await receiptOf(fx.emp1, roomId, m.id))!;
+    expect(r1.read).toBe(r1.total);                                    // semua pembaca saat ini sudah membaca → biru
+  });
+
+  it("anggota yang kehilangan akses (baris tersisa) tidak menahan centang biru selamanya", async () => {
+    const { roomId } = await thread([0, 1]);                           // emp1, emp2 penerima tugas; HR (assignment:view_all) membuka ruang → punya baris
+    const m = await send(fx.emp1, roomId, "Halo tim");
+    await markRead(fx.emp2, roomId, { seq: Number(m.seq) });
+    await markRead(fx.hr, roomId, { seq: Number(m.seq) });
+    // HR kehilangan hak membaca semua penugasan (diturunkan jadi karyawan): barisnya di chat_members tetap ada, tetapi aksesnya hilang
+    await prisma.user.update({ where: { id: fx.hr.userId }, data: { role: "EMPLOYEE" } });
+    const m2 = await send(fx.emp1, roomId, "Pesan setelah akses HR dicabut");
+    await markRead(fx.emp2, roomId, { seq: Number(m2.seq) });          // satu-satunya pembaca yang tersisa
+    const r = (await receiptOf(fx.emp1, roomId, m2.id))!;
+    expect(r, "HR tidak dihitung lagi sehingga pesan terbaca penuh").toEqual({ read: 1, total: 1 });
   });
 });

@@ -131,6 +131,15 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room.lastSeq, room.rev, loaded]);
 
+  // Tab kembali terlihat/fokus: pesan yang masuk saat tab tersembunyi kini terlihat → jalankan ulang penandaan dibaca (tanpa ini centang pengirim tetap abu-abu).
+  const [vis, setVis] = useState(0);
+  useEffect(() => {
+    const on = () => { if (document.visibilityState === "visible") setVis((v) => v + 1); };
+    document.addEventListener("visibilitychange", on);
+    window.addEventListener("focus", on);
+    return () => { document.removeEventListener("visibilitychange", on); window.removeEventListener("focus", on); };
+  }, []);
+
   // Tandai dibaca saat pesan terlihat (tab aktif), lalu segarkan lencana.
   useEffect(() => {
     if (!loaded || room.auditView) return;
@@ -138,10 +147,13 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
     if (top === 0 || top <= markedSeq.current || document.visibilityState !== "visible") return;
     const t = setTimeout(() => {
       markedSeq.current = top;
-      void api(`/api/chat/rooms/${room.id}/read`, { body: { seq: top } }).then(() => refresh()).catch(() => undefined);
+      void api<{ bumped?: boolean; rev?: number | null }>(`/api/chat/rooms/${room.id}/read`, { body: { seq: top } })
+        // Bel akibat pembacaan SAYA sendiri tidak perlu mengambil ulang halaman pesan — hanya bila itu satu-satunya kenaikan sejak yang terakhir dilihat (bila ada perubahan lain, tetap ambil ulang).
+        .then((r) => { if (r?.bumped && r.rev === seen.current.rev + 1) seen.current.rev = r.rev; refresh(); })
+        .catch(() => undefined);
     }, 400);
     return () => clearTimeout(t);
-  }, [messages, loaded, room.id, room.auditView, refresh]);
+  }, [messages, loaded, room.id, room.auditView, refresh, vis]);
 
   // Gulir ke bawah bila pembaca berada di dasar atau pesan baru milik sendiri.
   useEffect(() => {

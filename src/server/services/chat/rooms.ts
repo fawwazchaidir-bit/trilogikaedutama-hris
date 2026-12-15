@@ -182,7 +182,7 @@ export async function getOrCreateDirect(actor: Actor, raw: unknown): Promise<{ i
 const subjectSchema = z.object({ type: z.enum(CHAT_SUBJECT_TYPES, { error: "Jenis penugasan tidak valid" }), id: uuid });
 
 /** Pengguna aktif yang berhak atas utas penugasan saat ini (untuk baris anggota awal: lencana & preferensi, BUKAN izin). */
-async function subjectParticipants(db: Db, type: z.infer<typeof subjectSchema>["type"], id: string): Promise<string[]> {
+export async function subjectParticipants(db: Db, type: z.infer<typeof subjectSchema>["type"], id: string): Promise<string[]> {
   if (type === "ASSIGNMENT_LETTER") {
     const a = await db.assignmentAssignee.findMany({ where: { letterId: id }, select: { employee: { select: { userId: true } } } });
     return a.map((x) => x.employee.userId).filter((u): u is string => !!u);
