@@ -66,6 +66,8 @@ test("japri (desktop): pesan sendiri di kanan, pesan lawan bicara di kiri tanpa 
   await expect(bubble(c.page, false, SHORT_MINE)).toBeVisible({ timeout: 15_000 });
   await send(c.page, SHORT_THEIRS);
   await expect(bubble(b.page, false, SHORT_THEIRS)).toBeVisible({ timeout: 15_000 });
+  await c.page.reload();                                          // sisi Citra dimuat penuh (tidak bergantung pada pembaruan langsung yang waktunya bervariasi)
+  await expect(c.page.getByLabel("Tulis pesan")).toBeVisible();
   // Dari sisi Citra, urutannya terbalik: THEIRS miliknya (kanan), MINE milik Budi (kiri).
   await expect(bubble(c.page, false, MINE)).toBeVisible();
   expect((await side(c.page, bubble(c.page, true, THEIRS))).centre).toBeGreaterThan((await side(c.page, bubble(c.page, true, THEIRS))).mid);
