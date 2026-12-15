@@ -300,21 +300,24 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
       {room.auditView && <div className="px-3 pt-2"><Notice tone="warn">{room.kind === "CHANNEL" ? "Anda membuka kanal terbatas ini sebagai Direktur untuk pemeriksaan; Anda bukan anggotanya." : "Anda membuka japri karyawan sebagai Direktur untuk pemeriksaan."} Tampilan ini baca-saja dan pembukaannya tercatat di Audit Log.</Notice></div>}
       {room.archived && <div className="px-3 pt-2"><Notice>Ruang ini diarsipkan: dapat dibaca tetapi tidak dapat ditulisi.</Notice></div>}
 
-      <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-3 py-3" role="log" aria-live="polite" aria-label="Pesan">
+      <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-3 py-3" data-menu-boundary role="log" aria-live="polite" aria-label="Pesan">
         {note && <p className="mb-3 rounded-md bg-canvas px-3 py-2 text-xs text-muted">{note}</p>}
         {hasMore && <div className="mb-2 text-center"><Button size="sm" onClick={() => void loadOlder()}>Muat pesan lebih lama</Button></div>}
         {!loaded ? <p className="py-8 text-center text-sm text-muted">Memuat percakapan…</p> : messages.length === 0 && outbox.length === 0 ? <p className="py-8 text-center text-sm text-muted">Belum ada pesan. Mulai percakapan di bawah.</p> : null}
-        {rows.map((r, ri) => {
+        {rows.map((r) => {
           if (r.node === "day") return <div key={r.key} className="my-3 flex items-center gap-3 text-xs text-muted"><hr className="flex-1 border-line" /><span>{r.label}</span><hr className="flex-1 border-line" /></div>;
           if (r.node === "divider") return <div key={r.key} className="my-2 flex items-center gap-3 text-xs font-medium text-brand-700"><hr className="flex-1 border-brand-200" /><span>Belum dibaca</span><hr className="flex-1 border-brand-200" /></div>;
           const m = r.m!;
           const canEdit = canEditMessage({ senderId: m.senderId, createdAt: new Date(m.createdAt), deletedAt: m.deleted ? new Date() : null, purgedAt: m.purged ? new Date() : null, kind: m.kind }, me.userId);
+          const mine = m.mine;
+          // Gaya WhatsApp: pesan sendiri di kanan (gelembung berwarna), pesan orang lain di kiri (dengan foto & nama). Nama pengirim hanya perlu di kanal/utas atau saat Direktur memeriksa japri (tidak ada "saya").
+          const showName = r.head && !mine && (room.kind !== "DIRECT" || room.auditView);
           return (
-            <article key={r.key} id={`m-${m.seq}`} className={cn("group flex gap-2.5", r.head ? "mt-3" : "mt-0.5")}>
-              <div className="w-8 shrink-0">{r.head && <Avatar name={m.senderName} photoUrl={m.senderPhotoUrl} size="sm" />}</div>
-              <div className="min-w-0 flex-1">
-                {r.head && <p className="text-sm"><span className="font-semibold text-ink">{m.mine ? "Anda" : m.senderName}</span> <span className="text-xs text-muted">{timeOf(m.createdAt)}</span></p>}
-                {m.replyTo && <p className="mb-0.5 truncate rounded border-l-2 border-brand-200 bg-canvas px-2 py-0.5 text-xs text-muted">↪ {m.replyTo.senderName}: {m.replyTo.snippet}</p>}
+            <article key={r.key} id={`m-${m.seq}`} data-mine={mine ? "true" : "false"} className={cn("group flex gap-2", mine && "flex-row-reverse", r.head ? "mt-3" : "mt-1")}>
+              {!mine && <div className="w-8 shrink-0 self-start">{r.head && <Avatar name={m.senderName} photoUrl={m.senderPhotoUrl} size="sm" />}</div>}
+              <div className={cn("min-w-0 max-w-[85%] rounded-2xl px-3 py-1.5 shadow-sm sm:max-w-[75%]", mine ? "bg-brand-100" : "border border-line bg-white", r.head && (mine ? "rounded-tr-md" : "rounded-tl-md"))}>
+                {showName && <p className="truncate text-xs font-semibold text-brand-700">{m.senderName}</p>}
+                {m.replyTo && <p className="mb-0.5 truncate rounded border-l-2 border-brand-500 bg-black/5 px-2 py-0.5 text-xs text-muted">↪ {m.replyTo.senderName}: {m.replyTo.snippet}</p>}
                 {m.deleted || m.purged ? (
                   <p className="text-sm italic text-muted">{m.purged ? "Isi pesan telah dibersihkan sesuai masa simpan." : m.hiddenByModerator ? "Pesan disembunyikan oleh moderator." : "Pesan dihapus."}</p>
                 ) : (
@@ -347,10 +350,11 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
                 )}
                 {m.filesPurged && <p className="mt-1 text-xs italic text-muted">Berkas telah dibersihkan sesuai masa simpan.</p>}
                 {m.refs.length > 0 && <div className="mt-1 flex flex-wrap gap-1.5">{m.refs.map((c) => <RefCard key={`${c.type}${c.id}`} r={c} small />)}</div>}
+                <p className="mt-0.5 text-right text-[11px] leading-none text-muted"><span className="sr-only">{mine ? "Anda, " : `${m.senderName}, `}</span>{timeOf(m.createdAt)}</p>
               </div>
               {!m.deleted && !m.purged && !room.auditView && (
-                <div className="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-                  <Menu up={ri >= rows.length - 4} label={`Aksi pesan dari ${m.senderName}`} items={[
+                <div className="shrink-0 self-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
+                  <Menu compact align={mine ? "left" : "right"} label={`Aksi pesan dari ${m.senderName}`} items={[
                     { label: "Balas", hidden: !room.canPost, onSelect: () => { setReplyTo(m); setEditing(null); textRef.current?.focus(); } },
                     { label: "Sunting", hidden: !canEdit || !room.canPost, onSelect: () => startEdit(m) },
                     { label: "Hapus", hidden: !m.mine, danger: true, onSelect: () => setDialog({ kind: "delete", msg: m }) },
@@ -363,13 +367,12 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
           );
         })}
         {outbox.map((p) => (
-          <article key={p.clientMsgId} className="mt-3 flex gap-2.5 opacity-80">
-            <div className="w-8 shrink-0"><Avatar name={me.name} photoUrl={me.photoUrl} size="sm" /></div>
-            <div className="min-w-0 flex-1">
+          <article key={p.clientMsgId} data-mine="true" className="mt-3 flex flex-row-reverse gap-2 opacity-80">
+            <div className="min-w-0 max-w-[85%] rounded-2xl rounded-tr-md bg-brand-100 px-3 py-1.5 shadow-sm sm:max-w-[75%]">
               {p.body && <p className="whitespace-pre-wrap break-words text-sm text-ink">{p.body}</p>}
               {p.files.length > 0 && <p className="text-xs text-muted">📷 {p.files.length} gambar</p>}
               {p.refs.length > 0 && <div className="mt-1 flex flex-wrap gap-1.5">{p.refs.map((c) => <RefCard key={c.id} r={c} small />)}</div>}
-              {p.status === "sending" ? <p className="text-xs text-muted">Mengirim…</p> : <p className="text-xs text-brand-700" role="alert">Gagal terkirim: {p.error} <button type="button" className="font-medium underline" onClick={() => retry(p)}>Coba lagi</button></p>}
+              {p.status === "sending" ? <p className="mt-0.5 text-right text-xs text-muted">Mengirim…</p> : <p className="mt-0.5 text-xs text-brand-700" role="alert">Gagal terkirim: {p.error} <button type="button" className="font-medium underline" onClick={() => retry(p)}>Coba lagi</button></p>}
             </div>
           </article>
         ))}
