@@ -12,6 +12,8 @@ export const CHAT_SUBJECT_LABEL: Record<ChatSubjectTypeValue, string> = {
 };
 
 export const CHAT_LIMITS = {
+  /** Ruang dengan anggota sebanyak ini atau lebih sedikit: pembacaan membangunkan pengirim (bel SSE) agar centang biru muncul langsung. Kanal besar (mis. "Umum") tidak — agar satu pembacaan tidak membangunkan ratusan klien; centangnya mengikuti saat daftar pesan diambil. */
+  receiptLiveMaxMembers: 12,
   /** Panjang isi pesan (karakter, setelah dirapikan). */
   maxBody: 4000,
   /** Sunting hanya dalam jendela ini sejak dikirim. */
@@ -58,6 +60,12 @@ export interface ChatMessageDto {
   /** null = dihapus / dibersihkan retensi (lihat `deleted` / `purged`). */
   body: string | null; deleted: boolean; purged: boolean; hiddenByModerator: boolean;
   mine: boolean; edited: boolean; createdAt: string;
+  /**
+   * Tanda terkirim/dibaca — hanya pada pesan SENDIRI yang masih utuh (selain itu null). `total` = anggota lain yang akunnya aktif, `read` = yang penanda bacanya sudah ≥ nomor urut pesan ini.
+   * Hanya jumlah (tanpa identitas): di japri `total` = 1 sehingga read = 1 berarti lawan bicara sudah membaca; di kanal/utas "dibaca" (centang biru) bila SEMUA anggota lain sudah membaca.
+   * `total` = 0 (mis. lawan bicara nonaktif) → tidak ada yang dapat membaca: tampil sebagai terkirim saja.
+   */
+  receipt: { read: number; total: number } | null;
   replyTo: { id: string; senderName: string; snippet: string } | null;
   refs: ChatRefCardDto[];
   mentionedMe: boolean;

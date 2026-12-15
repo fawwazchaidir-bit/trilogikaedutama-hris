@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Download, FileText, Link2, Paperclip, Send, X, ImagePlus } from "lucide-react";
+import { ArrowLeft, CheckCheck, Download, FileText, Link2, Paperclip, Send, X, ImagePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/card";
@@ -45,6 +45,17 @@ export function RefCard({ r, small }: { r: ChatRefCardDto; small?: boolean }) {
   const inner = <><Link2 className="size-3.5 shrink-0 text-brand-700" aria-hidden /><span className="min-w-0"><span className="block truncate font-medium text-ink">{r.title}</span>{r.subtitle && <span className="block truncate text-xs text-muted">{r.subtitle}</span>}</span></>;
   const cls = cn("inline-flex max-w-full items-center gap-2 rounded-md border border-line bg-white px-2 py-1 text-left", small ? "text-xs" : "text-sm");
   return r.href ? <Link href={r.href} className={cn(cls, "hover:bg-canvas")}>{inner}</Link> : <span className={cls}>{inner}</span>;
+}
+
+/** Centang gaya WhatsApp pada pesan sendiri: dua centang abu-abu = terkirim, dua centang biru = dibaca (di kanal/utas: dibaca SEMUA anggota lain; rincian jumlah pada tooltip, tanpa nama). */
+function Ticks({ r }: { r: NonNullable<ChatMessageDto["receipt"]> }) {
+  const read = r.total > 0 && r.read >= r.total;
+  const label = read ? (r.total > 1 ? `Dibaca semua (${r.read} dari ${r.total})` : "Dibaca") : r.total > 1 && r.read > 0 ? `Terkirim · dibaca ${r.read} dari ${r.total}` : "Terkirim";
+  return (
+    <span role="img" aria-label={label} title={label} data-testid="receipt" data-state={read ? "read" : "sent"} className="inline-flex">
+      <CheckCheck className={cn("size-3.5", read ? "text-sky-600" : "text-muted")} aria-hidden />
+    </span>
+  );
 }
 
 export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; onBack: () => void }) {
@@ -109,7 +120,8 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
         known = Math.max(known, maxSeq(p.items));
         if (!p.hasMore || !p.items.length) break;
       }
-      if (!off && room.rev !== seen.current.rev && room.lastSeq <= seen.current.lastSeq) {
+      // Revisi naik lebih banyak daripada pesan baru (tiap pesan menaikkan rev 1×) = ada perubahan lain: sunting/hapus/moderasi atau pembacaan (centang biru) → segarkan halaman terbaru.
+      if (!off && room.rev - seen.current.rev > room.lastSeq - seen.current.lastSeq) {
         const p = await api<Page>(base);
         if (!off) setMessages((cur) => merge(cur, p.items));
       }
@@ -119,6 +131,15 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room.lastSeq, room.rev, loaded]);
 
+  // Tab kembali terlihat/fokus: pesan yang masuk saat tab tersembunyi kini terlihat → jalankan ulang penandaan dibaca (tanpa ini centang pengirim tetap abu-abu).
+  const [vis, setVis] = useState(0);
+  useEffect(() => {
+    const on = () => { if (document.visibilityState === "visible") setVis((v) => v + 1); };
+    document.addEventListener("visibilitychange", on);
+    window.addEventListener("focus", on);
+    return () => { document.removeEventListener("visibilitychange", on); window.removeEventListener("focus", on); };
+  }, []);
+
   // Tandai dibaca saat pesan terlihat (tab aktif), lalu segarkan lencana.
   useEffect(() => {
     if (!loaded || room.auditView) return;
@@ -126,10 +147,13 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
     if (top === 0 || top <= markedSeq.current || document.visibilityState !== "visible") return;
     const t = setTimeout(() => {
       markedSeq.current = top;
-      void api(`/api/chat/rooms/${room.id}/read`, { body: { seq: top } }).then(() => refresh()).catch(() => undefined);
+      void api<{ bumped?: boolean; rev?: number | null }>(`/api/chat/rooms/${room.id}/read`, { body: { seq: top } })
+        // Bel akibat pembacaan SAYA sendiri tidak perlu mengambil ulang halaman pesan — hanya bila itu satu-satunya kenaikan sejak yang terakhir dilihat (bila ada perubahan lain, tetap ambil ulang).
+        .then((r) => { if (r?.bumped && r.rev === seen.current.rev + 1) seen.current.rev = r.rev; refresh(); })
+        .catch(() => undefined);
     }, 400);
     return () => clearTimeout(t);
-  }, [messages, loaded, room.id, room.auditView, refresh]);
+  }, [messages, loaded, room.id, room.auditView, refresh, vis]);
 
   // Gulir ke bawah bila pembaca berada di dasar atau pesan baru milik sendiri.
   useEffect(() => {
@@ -363,7 +387,7 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
                 )}
                 {m.filesPurged && <p className="mt-1 text-xs italic text-muted">Berkas telah dibersihkan sesuai masa simpan.</p>}
                 {m.refs.length > 0 && <div className="mt-1 flex flex-wrap gap-1.5">{m.refs.map((c) => <RefCard key={`${c.type}${c.id}`} r={c} small />)}</div>}
-                <p className="mt-0.5 text-right text-[11px] leading-none text-muted"><span className="sr-only">{mine ? "Anda, " : `${m.senderName}, `}</span>{timeOf(m.createdAt)}</p>
+                <p className="mt-0.5 flex items-center justify-end gap-1 text-[11px] leading-none text-muted"><span className="sr-only">{mine ? "Anda, " : `${m.senderName}, `}</span>{timeOf(m.createdAt)}{m.receipt && <Ticks r={m.receipt} />}</p>
               </div>
               {mine ? avatar : actions}
             </article>
