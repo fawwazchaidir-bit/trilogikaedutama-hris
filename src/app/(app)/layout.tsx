@@ -18,7 +18,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const navPref = parseNavPref((await cookies()).get(NAV_PREF_COOKIE)?.value);
   const { nav, trainingVisible, teamIds, myChecklist } = await loadNav(user);
   // Lencana menu & lonceng (nilai awal; AppShell menyegarkannya lewat GET /api/nav-badges karena layout tidak dirender ulang saat berpindah halaman).
-  const [brand, photoUrl, { unread, badges }] = await Promise.all([brandP, photoP, computeNavBadges(user, { trainingVisible, teamIds, myChecklist })]);
+  const [brand, photoUrl, { at, unread, badges }] = await Promise.all([brandP, photoP, computeNavBadges(user, { trainingVisible, teamIds, myChecklist })]);
   const chatOn = chatEnabled();
   const chatUnread = chatOn ? await chatUnreadTotal(user) : 0;
   return (
@@ -26,7 +26,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <AppShell
       initialNav={navPref} hasEmployee={!!user.employeeId} canSearchProjects={trainingVisible} version={pkg.version}
       user={{ name: user.name, email: user.email, role: user.role, isDemo: user.isDemo, photoUrl }}
-      nav={nav} company={brand} unread={unread} pendingBadges={badges}
+      nav={nav} company={brand} unread={unread} pendingBadges={badges} badgesAt={at}
     >
       {children}
     </AppShell>

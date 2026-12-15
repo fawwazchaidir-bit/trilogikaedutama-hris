@@ -6,4 +6,4 @@ import { computeNavBadges } from "@/server/services/nav-badges";
 export const GET = route(async ({ actor }) => {
   const { trainingVisible, teamIds, myChecklist } = await loadNav(actor);
   return computeNavBadges(actor, { trainingVisible, teamIds, myChecklist });
-});
+}, { passiveSession: true });   // penyegaran otomatis bukan tindakan pengguna: tidak boleh memperpanjang sesi (batas idle tetap berlaku)

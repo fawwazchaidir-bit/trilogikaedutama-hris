@@ -77,6 +77,8 @@ export interface ShellProps {
   company: { name: string; logoUrl: string };
   unread: number;
   pendingBadges: { href: string; count: number }[];
+  /** Waktu server (ms) snapshot lencana di atas; berubah pada setiap render server (termasuk router.refresh), dipakai untuk mengurutkan snapshot. */
+  badgesAt: number;
   /** Preferensi sidebar dari cookie (dibaca server → tanpa kedip). Bawaan: terbuka. */
   initialNav?: NavPref;
   hasEmployee?: boolean;
@@ -86,35 +88,37 @@ export interface ShellProps {
   children: React.ReactNode;
 }
 
-export function AppShell({ user, nav, company, unread: initialUnread, pendingBadges: initialBadges, initialNav = DEFAULT_NAV_PREF, hasEmployee = false, canSearchProjects = false, version = "", children }: ShellProps) {
+export function AppShell({ user, nav, company, unread: initialUnread, pendingBadges: initialBadges, badgesAt, initialNav = DEFAULT_NAV_PREF, hasEmployee = false, canSearchProjects = false, version = "", children }: ShellProps) {
   const pathname = usePathname();
   const chat = useChat();
   // Lencana menu & lonceng. Nilai awal dari server; layout TIDAK dirender ulang saat berpindah halaman, jadi disegarkan di sini lewat GET /api/nav-badges:
   // saat pindah halaman, saat tab kembali aktif/fokus, dan tiap 45 detik selama tab terlihat. Bila server mengirim nilai baru (router.refresh), nilai itu dipakai.
-  const [live, setLive] = useState({ unread: initialUnread, badges: initialBadges });
-  const serverKey = `${initialUnread}|${JSON.stringify(initialBadges)}`;
-  const [seenKey, setSeenKey] = useState(serverKey);
-  if (seenKey !== serverKey) { setSeenKey(serverKey); setLive({ unread: initialUnread, badges: initialBadges }); }
+  const [live, setLive] = useState({ unread: initialUnread, badges: initialBadges, at: badgesAt });
+  // Render server baru (login, router.refresh setelah suatu tindakan) membawa `badgesAt` baru → dipakai, kecuali kita sudah memegang snapshot yang lebih baru.
+  // (Dikunci pada waktu render, bukan pada isi angka: angka yang kebetulan sama dengan render sebelumnya tetap harus menimpa hasil penyegaran.)
+  const [seenAt, setSeenAt] = useState(badgesAt);
+  if (seenAt !== badgesAt) { setSeenAt(badgesAt); setLive((p) => (badgesAt >= p.at ? { unread: initialUnread, badges: initialBadges, at: badgesAt } : p)); }
   const unread = live.unread, pendingBadges = live.badges;
   const lastFetch = useRef(0);
   const trailing = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fetchBadges = useCallback(async () => {
     try {
-      const d = await api<{ unread: number; badges: { href: string; count: number }[] }>("/api/nav-badges");
-      setLive({ unread: d.unread, badges: d.badges });
+      const d = await api<{ at: number; unread: number; badges: { href: string; count: number }[] }>("/api/nav-badges");
+      setLive((p) => (d.at >= p.at ? { unread: d.unread, badges: d.badges, at: d.at } : p));   // respons yang datang terlambat tidak menimpa snapshot yang lebih baru
     } catch { /* sesi habis / jaringan putus: pertahankan angka terakhir */ }
   }, []);
-  const refreshBadges = useCallback(() => {
+  /** `trailing`: bila terkena jeda, tunda satu permintaan (untuk pindah halaman). Fokus/visibilitas yang berdekatan cukup dibuang (yang pertama sudah mengambil data baru). */
+  const refreshBadges = useCallback((trailingFetch = false) => {
     const wait = 4_000 - (Date.now() - lastFetch.current);
-    if (wait > 0) {                                  // pindah halaman beruntun / fokus + visibilitas sekaligus: satu permintaan, ditunda sampai jeda lewat
-      if (!trailing.current) trailing.current = setTimeout(() => { trailing.current = null; lastFetch.current = Date.now(); void fetchBadges(); }, wait);
+    if (wait > 0) {
+      if (trailingFetch && !trailing.current) trailing.current = setTimeout(() => { trailing.current = null; lastFetch.current = Date.now(); void fetchBadges(); }, wait);
       return;
     }
     lastFetch.current = Date.now();
     void fetchBadges();
   }, [fetchBadges]);
   const firstPath = useRef(true);
-  useEffect(() => { if (firstPath.current) { firstPath.current = false; return; } refreshBadges(); }, [pathname, refreshBadges]);
+  useEffect(() => { if (firstPath.current) { firstPath.current = false; return; } refreshBadges(true); }, [pathname, refreshBadges]);
   useEffect(() => {
     const visible = () => { if (document.visibilityState === "visible") refreshBadges(); };
     const timer = setInterval(visible, 45_000);

@@ -14,6 +14,8 @@ import { openChecklistCount } from "@/server/services/employee-checklists";
 import { countMyOverdueTasks } from "@/server/services/training/work";
 
 export interface NavBadges {
+  /** Waktu server (ms) saat hitungan dimulai; klien hanya menerima snapshot yang tidak lebih lama dari yang sedang tampil (urutan respons tidak terjamin). */
+  at: number;
   /** Notifikasi belum dibaca (lonceng). */
   unread: number;
   /** Lencana "menunggu" per butir menu (hanya yang relevan bagi pengguna; 0 = tanpa lencana). Obrolan memakai alirannya sendiri. */
@@ -29,6 +31,7 @@ export interface NavBadgeContext { trainingVisible: boolean; teamIds: string[]; 
  * Setiap hitungan memakai fungsi layanan yang sama dengan halaman tujuannya → angka lencana = isi antrean.
  */
 export async function computeNavBadges(user: Actor, ctx: NavBadgeContext): Promise<NavBadges> {
+  const at = Date.now();
   const overdueTasks = ctx.trainingVisible ? await countMyOverdueTasks(user) : 0;
   const [unread, pending, pendingOt, openLoc, docAttention, pendingAllowance, pendingProfile] = await Promise.all([
     unreadCount(user),
@@ -43,6 +46,7 @@ export async function computeNavBadges(user: Actor, ctx: NavBadgeContext): Promi
   const teamPending = ctx.teamIds.length ? await teamPendingCount(user, ctx.teamIds) : 0;
   const openLifecycle = can(user.role, "employee:view") ? await openChecklistCount() : 0;
   return {
+    at,
     unread,
     badges: [
       { href: "/pengajuan", count: pending }, { href: "/lembur", count: pendingOt }, { href: "/lokasi", count: openLoc }, { href: "/dokumen", count: docAttention },

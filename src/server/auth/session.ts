@@ -65,7 +65,11 @@ export interface SessionUser extends Actor {
 }
 
 /** Validasi token → pengguna. Mengembalikan null bila tidak valid / kedaluwarsa / idle / pengguna nonaktif. */
-export async function validateSession(token: string | undefined | null): Promise<SessionUser | null> {
+/**
+ * `touch: false` = pemeriksaan PASIF: tidak menggeser jendela idle (`lastSeenAt`). Dipakai permintaan latar belakang yang bukan tindakan pengguna
+ * (penyegaran lencana tiap 45 dtk), agar tab yang dibiarkan terbuka tetap kedaluwarsa menurut SESSION_IDLE_HOURS.
+ */
+export async function validateSession(token: string | undefined | null, opts: { touch?: boolean } = {}): Promise<SessionUser | null> {
   if (!token || token.length < 20 || token.length > 200) return null;
   const session = await prisma.session.findUnique({
     where: { tokenHash: hashToken(token) },
@@ -78,7 +82,7 @@ export async function validateSession(token: string | undefined | null): Promise
   if (!accountUsable(session.user)) return null;
 
   // Sliding idle window; tulis paling sering 1×/menit agar tidak membebani DB.
-  if (now - session.lastSeenAt.getTime() > 60_000) {
+  if ((opts.touch ?? true) && now - session.lastSeenAt.getTime() > 60_000) {
     await prisma.session.update({ where: { id: session.id }, data: { lastSeenAt: new Date() } });
   }
   return {

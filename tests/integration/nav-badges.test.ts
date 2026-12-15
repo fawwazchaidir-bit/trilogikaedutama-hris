@@ -69,6 +69,13 @@ describe("lencana Persuratan = surat yang menunggu tanda tangan saya", () => {
     expect(await letters(direktur)).toBe(0);
   });
 
+  it("snapshot membawa waktu server (`at`) yang tidak mundur — dasar urutan penyegaran di klien", async () => {
+    const a = await computeNavBadges(direktur, CTX);
+    const b = await computeNavBadges(direktur, CTX);
+    expect(a.at).toBeGreaterThan(1_700_000_000_000);
+    expect(b.at).toBeGreaterThanOrEqual(a.at);
+  });
+
   it("lonceng ikut dihitung dan berisi notifikasi baru bagi penandatangan", async () => {
     const before = (await computeNavBadges(direktur, CTX)).unread;
     await submitted(staf, direktur);
