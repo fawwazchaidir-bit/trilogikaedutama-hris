@@ -55,6 +55,7 @@ test("desktop: surat masuk saat Direktur membuka halaman lain → lencana Persur
   await login(page, USERS.pimpinan);
   const base = await count(letterLink(page));
   await goto(page, /^Persuratan/);
+  await expect(page.getByRole("link", { name: /^Perlu tanda tangan/ })).toBeVisible();   // halaman sudah tampil sebelum angka dibaca
   const tab0 = await tabBadge(page);                                                 // angka awal pada tab "Perlu tanda tangan"
   await goto(page, /^Absensi Saya/);
 
