@@ -38,7 +38,7 @@ export function ChatApp({ me, initialRoomId }: { me: Me; initialRoomId: string |
     const fit = () => {
       if (!wide.matches) { el.style.height = ""; return; }
       const top = el.getBoundingClientRect().top + window.scrollY;
-      el.style.height = `${Math.max(384, Math.floor(window.innerHeight - top - 32))}px`;   // 32px = padding bawah halaman (lg:pb-8); 384px = lg:min-h-[24rem]
+      el.style.height = `${Math.max(288, Math.floor(window.innerHeight - top - 32))}px`;   // 32px = padding bawah halaman (lg:pb-8); 288px = lg:min-h-[18rem]
     };
     fit();
     const ro = new ResizeObserver(fit);
@@ -75,7 +75,7 @@ export function ChatApp({ me, initialRoomId }: { me: Me; initialRoomId: string |
   return (
     // Ponsel/tablet (< lg): obrolan mengisi TEPAT ruang di antara bilah atas dan bilah bawah (seperti aplikasi chat) sehingga kotak tulis selalu terlihat, berapa pun tinggi judul/banner di atasnya;
     // halaman di belakangnya dikunci (data-scroll-lock). Desktop: kotak setinggi layar dikurangi header seperti semula.
-    <div ref={box} data-scroll-lock className="flex overflow-hidden border-line bg-white max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[var(--bottom-nav-h)] max-lg:top-[calc(max(0.5rem,env(safe-area-inset-top))+3.25rem)] max-lg:z-20 max-lg:border-y lg:h-[calc(100dvh-14rem)] lg:min-h-[24rem] lg:rounded-xl lg:border lg:shadow-sm">
+    <div ref={box} data-scroll-lock className="flex overflow-hidden border-line bg-white max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[var(--bottom-nav-h)] max-lg:top-[calc(max(0.5rem,env(safe-area-inset-top))+3.25rem)] max-lg:z-20 max-lg:border-y lg:h-[calc(100dvh-14rem)] lg:min-h-[18rem] lg:rounded-xl lg:border lg:shadow-sm">
       <aside className={cn("w-full shrink-0 flex-col border-r border-line md:flex md:w-80", selected ? "hidden" : "flex")} aria-label="Daftar ruang obrolan">
         <div className="space-y-2 border-b border-line p-3">
           <div className="flex items-center gap-2">
