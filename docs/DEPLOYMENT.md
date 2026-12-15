@@ -1,5 +1,7 @@
 # Deployment & operasional
 
+> **Status produksi (dicatat 7 Des 2026):** aplikasi **sudah go-live di produksi sejak ±pertengahan November 2026** (±3 minggu per 7 Des 2026, konfirmasi Direktur). Setiap pembaruan kini menyentuh data nyata: ikuti urutan [Menerapkan pembaruan yang berisi migrasi](#menerapkan-pembaruan-yang-berisi-migrasi--memeriksa-data-lama) (backup → migrasi → verifikasi). Status bendera modul (Training, Persuratan, Obrolan) di produksi belum tercatat di repo.
+
 ## Variabel lingkungan (`.env`)
 
 | Variabel | Wajib | Keterangan |
@@ -133,7 +135,7 @@ Fitur ini memakai **`@techstark/opencv-js`** (WebAssembly, Apache-2.0, ±14 MB d
 
 ### Pemegang frasa sandi cadangan: Direktur
 
-Keputusan (15 November 2026): **Direktur (Super Admin) adalah pemegang frasa sandi cadangan.** Aplikasi belum dideploy, jadi ini disiapkan sekarang agar saat deploy tidak ada yang menyimpan frasa di tempat yang salah.
+Keputusan (15 November 2026): **Direktur (Super Admin) adalah pemegang frasa sandi cadangan.** Saat keputusan ini dibuat aplikasi belum dideploy; aplikasi go-live ±pertengahan November 2026 — pastikan langkah di bawah benar-benar sudah dijalankan di server produksi.
 
 1. **Pembuatan — saat Direktur hadir** (atau dijalankan Direktur sendiri) di server tujuan:
    ```bash
@@ -145,7 +147,7 @@ Keputusan (15 November 2026): **Direktur (Super Admin) adalah pemegang frasa san
 4. **Jangan** menyimpan frasa di repositori, di tiket/obrolan, di email, atau di folder yang sama dengan arsip. **Pisahkan** dari `DATA_ENCRYPTION_KEY`: dua rahasia itu disimpan di tempat berbeda agar satu kebocoran tidak membuka semuanya.
 5. **Mengganti frasa:** buat berkas baru (nama baru); arsip lama tetap dipulihkan dengan frasa lamanya. Catat tiap frasa beserta rentang tanggal arsipnya. Frasa hilang = arsip yang terenkripsi dengannya **tidak dapat dipulihkan**.
 6. **Batas yang perlu dipahami:** karena enkripsi simetris dan jadwal harus berjalan tanpa Direktur, **berkas frasa tetap ada di server** (izin 600) dan dapat dibaca siapa pun yang berhak `root` di server itu. "Direktur memegang" berarti Direktur memegang salinan induk dan menjadi syarat pemulihan, bukan bahwa server tidak mampu mendekripsi. Bila diinginkan server **tidak** mampu mendekripsi arsipnya sendiri, opsi lanjutan adalah enkripsi kunci publik (server hanya menyimpan kunci publik; kunci privat hanya Direktur) — belum diimplementasikan.
-7. **Jadwal:** belum diputuskan (menunggu deploy). Rekomendasi: cron di host (contoh `30 1 * * *` di atas) — paling sederhana dan tidak menambah layanan; layanan terjadwal di compose baru layak bila server tidak punya cron yang dikelola.
+7. **Jadwal:** belum tercatat di repo walau aplikasi sudah produksi (±pertengahan Nov 2026) — pastikan cron backup sudah aktif di server. Rekomendasi: cron di host (contoh `30 1 * * *` di atas) — paling sederhana dan tidak menambah layanan; layanan terjadwal di compose baru layak bila server tidak punya cron yang dikelola.
 
 ## Menerapkan pembaruan yang berisi migrasi & memeriksa data lama
 

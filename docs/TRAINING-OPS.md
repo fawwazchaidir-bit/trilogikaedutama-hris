@@ -3,7 +3,7 @@
 Modul operasional pelatihan di dalam **Trilogika Internal Portal** (aplikasi HRIS yang sama, satu login, satu database).
 Peran & hak akses untuk pemilik sistem: [TRAINING-PERAN.md](TRAINING-PERAN.md).
 
-> **Status:** terimplementasi dan teruji pada lingkungan development. **Belum** dipasang ke staging/production. Modul **mati secara
+> **Status:** terimplementasi dan teruji pada lingkungan development. Portal (HRIS) **sudah go-live di produksi sejak ±pertengahan November 2026** (dicatat 7 Des 2026); apakah modul ini sudah dinyalakan di produksi belum tercatat di repo — catatan di bawah ditulis sebelum go-live. Modul **mati secara
 > bawaan** (`TRAINING_MODULE_ENABLED=false`). Tidak ada migration, deploy, atau seed yang dijalankan pada data production.
 
 ## 1. Hasil audit HRIS (fakta dari repository)
