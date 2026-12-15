@@ -49,6 +49,12 @@ test("japri (desktop): pesan sendiri di kanan, pesan lawan bicara di kiri tanpa 
   expect(mine.centre, "pesan saya berada di sisi kanan").toBeGreaterThan(mine.mid);
   expect(theirs.centre, "pesan lawan bicara berada di sisi kiri").toBeLessThan(theirs.mid);
   expect(mine.w, "gelembung tidak melebar penuh").toBeLessThan(0.8);
+  // Foto profil (avatar) juga ada pada pesan sendiri, di sebelah KIRI gelembungnya; pada pesan lawan bicara juga di kiri.
+  for (const [isMine, text] of [[true, MINE], [false, THEIRS]] as const) {
+    const row = log(b.page).locator(`article[data-mine="${isMine}"]`, { hasText: text });
+    const av = (await row.locator('[data-testid="avatar"]').boundingBox())!, bb = (await bubble(b.page, isMine, text).boundingBox())!;
+    expect(av.x + av.width, `avatar ${isMine ? "pesan sendiri" : "lawan bicara"} berada di kiri gelembung`).toBeLessThanOrEqual(bb.x + 1);
+  }
   // Di japri tidak ada label nama pengirim pada gelembung lawan bicara.
   await expect(bubble(b.page, false, THEIRS).locator("p.font-semibold")).toHaveCount(0);
   await send(b.page, SHORT_MINE);

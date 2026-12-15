@@ -312,10 +312,22 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
           const mine = m.mine;
           // Gaya WhatsApp: pesan sendiri di kanan (gelembung berwarna), pesan orang lain di kiri (dengan foto & nama). Nama pengirim hanya perlu di kanal/utas atau saat Direktur memeriksa japri (tidak ada "saya").
           const showName = r.head && !mine && (room.kind !== "DIRECT" || room.auditView);
+          const actions = !m.deleted && !m.purged && !room.auditView && (
+            <div className="shrink-0 self-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
+              <Menu compact align={mine ? "left" : "right"} label={`Aksi pesan dari ${m.senderName}`} items={[
+                { label: "Balas", hidden: !room.canPost, onSelect: () => { setReplyTo(m); setEditing(null); textRef.current?.focus(); } },
+                { label: "Sunting", hidden: !canEdit || !room.canPost, onSelect: () => startEdit(m) },
+                { label: "Hapus", hidden: !m.mine, danger: true, onSelect: () => setDialog({ kind: "delete", msg: m }) },
+                { label: "Laporkan", hidden: m.mine || room.kind === "DIRECT", onSelect: () => { setReason(""); setDialog({ kind: "report", msg: m }); } },
+                { label: "Sembunyikan (moderator)", hidden: !(me.canModerate && room.kind === "CHANNEL"), danger: true, onSelect: () => { setReason(""); setDialog({ kind: "moderate", msg: m }); } },
+              ]} />
+            </div>
+          );
           return (
-            <article key={r.key} id={`m-${m.seq}`} data-mine={mine ? "true" : "false"} className={cn("group flex gap-2", mine && "flex-row-reverse", r.head ? "mt-3" : "mt-1")}>
-              {!mine && <div className="w-8 shrink-0 self-start">{r.head && <Avatar name={m.senderName} photoUrl={m.senderPhotoUrl} size="sm" />}</div>}
-              <div className={cn("min-w-0 max-w-[85%] rounded-2xl px-3 py-1.5 shadow-sm sm:max-w-[75%]", mine ? "bg-brand-100" : "border border-line bg-white", r.head && (mine ? "rounded-tr-md" : "rounded-tl-md"))}>
+            <article key={r.key} id={`m-${m.seq}`} data-mine={mine ? "true" : "false"} className={cn("group flex gap-2", mine && "justify-end", r.head ? "mt-3" : "mt-1")}>
+              {mine && actions}
+              <div className="w-8 shrink-0 self-start">{r.head && <Avatar name={m.senderName} photoUrl={m.senderPhotoUrl} size="sm" />}</div>
+              <div className={cn("min-w-0 max-w-[85%] rounded-2xl px-3 py-1.5 shadow-sm sm:max-w-[75%]", mine ? "bg-brand-100" : "border border-line bg-white", r.head && "rounded-tl-md")}>
                 {showName && <p className="truncate text-xs font-semibold text-brand-700">{m.senderName}</p>}
                 {m.replyTo && <p className="mb-0.5 truncate rounded border-l-2 border-brand-500 bg-black/5 px-2 py-0.5 text-xs text-muted">↪ {m.replyTo.senderName}: {m.replyTo.snippet}</p>}
                 {m.deleted || m.purged ? (
@@ -352,23 +364,14 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
                 {m.refs.length > 0 && <div className="mt-1 flex flex-wrap gap-1.5">{m.refs.map((c) => <RefCard key={`${c.type}${c.id}`} r={c} small />)}</div>}
                 <p className="mt-0.5 text-right text-[11px] leading-none text-muted"><span className="sr-only">{mine ? "Anda, " : `${m.senderName}, `}</span>{timeOf(m.createdAt)}</p>
               </div>
-              {!m.deleted && !m.purged && !room.auditView && (
-                <div className="shrink-0 self-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
-                  <Menu compact align={mine ? "left" : "right"} label={`Aksi pesan dari ${m.senderName}`} items={[
-                    { label: "Balas", hidden: !room.canPost, onSelect: () => { setReplyTo(m); setEditing(null); textRef.current?.focus(); } },
-                    { label: "Sunting", hidden: !canEdit || !room.canPost, onSelect: () => startEdit(m) },
-                    { label: "Hapus", hidden: !m.mine, danger: true, onSelect: () => setDialog({ kind: "delete", msg: m }) },
-                    { label: "Laporkan", hidden: m.mine || room.kind === "DIRECT", onSelect: () => { setReason(""); setDialog({ kind: "report", msg: m }); } },
-                    { label: "Sembunyikan (moderator)", hidden: !(me.canModerate && room.kind === "CHANNEL"), danger: true, onSelect: () => { setReason(""); setDialog({ kind: "moderate", msg: m }); } },
-                  ]} />
-                </div>
-              )}
+              {!mine && actions}
             </article>
           );
         })}
         {outbox.map((p) => (
-          <article key={p.clientMsgId} data-mine="true" className="mt-3 flex flex-row-reverse gap-2 opacity-80">
-            <div className="min-w-0 max-w-[85%] rounded-2xl rounded-tr-md bg-brand-100 px-3 py-1.5 shadow-sm sm:max-w-[75%]">
+          <article key={p.clientMsgId} data-mine="true" className="mt-3 flex justify-end gap-2 opacity-80">
+            <div className="w-8 shrink-0 self-start"><Avatar name={me.name} photoUrl={me.photoUrl} size="sm" /></div>
+            <div className="min-w-0 max-w-[85%] rounded-2xl rounded-tl-md bg-brand-100 px-3 py-1.5 shadow-sm sm:max-w-[75%]">
               {p.body && <p className="whitespace-pre-wrap break-words text-sm text-ink">{p.body}</p>}
               {p.files.length > 0 && <p className="text-xs text-muted">📷 {p.files.length} gambar</p>}
               {p.refs.length > 0 && <div className="mt-1 flex flex-wrap gap-1.5">{p.refs.map((c) => <RefCard key={c.id} r={c} small />)}</div>}

@@ -1,6 +1,6 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Archive, ChevronDown, Hash, Link2, Lock, MessageSquarePlus, Plus, Search, Settings2, UserRound } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,26 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("id-ID"
 export function ChatApp({ me, initialRoomId }: { me: Me; initialRoomId: string | null }) {
   const router = useRouter();
   const sp = useSearchParams();
+  const box = useRef<HTMLDivElement>(null);
+  // Desktop: tinggi kotak = sisa layar di bawah posisinya SAAT INI, bukan "layar − konstanta". Konstanta tetap meleset begitu elemen di atasnya berubah tinggi (banner akun demonstrasi,
+  // judul/deskripsi yang membungkus) sehingga kotak melewati dasar layar dan halaman dapat ditarik ke bawah dengan area kosong. Ponsel/tablet: kotak `fixed` (tidak memakai ini).
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const fit = () => {
+      if (!wide.matches) { el.style.height = ""; return; }
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      el.style.height = `${Math.max(384, Math.floor(window.innerHeight - top - 32))}px`;   // 32px = padding bawah halaman (lg:pb-8); 384px = lg:min-h-[24rem]
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    const main = el.closest("main");
+    if (main) ro.observe(main);
+    window.addEventListener("resize", fit);
+    wide.addEventListener("change", fit);
+    return () => { ro.disconnect(); window.removeEventListener("resize", fit); wide.removeEventListener("change", fit); };
+  }, []);
   const toast = useToast();
   const { rooms, ready, connected, refresh } = useChat();
   const [q, setQ] = useState("");
@@ -55,7 +75,7 @@ export function ChatApp({ me, initialRoomId }: { me: Me; initialRoomId: string |
   return (
     // Ponsel/tablet (< lg): obrolan mengisi TEPAT ruang di antara bilah atas dan bilah bawah (seperti aplikasi chat) sehingga kotak tulis selalu terlihat, berapa pun tinggi judul/banner di atasnya;
     // halaman di belakangnya dikunci (data-scroll-lock). Desktop: kotak setinggi layar dikurangi header seperti semula.
-    <div data-scroll-lock className="flex overflow-hidden border-line bg-white max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[var(--bottom-nav-h)] max-lg:top-[calc(max(0.5rem,env(safe-area-inset-top))+3.25rem)] max-lg:z-20 max-lg:border-y lg:h-[calc(100dvh-12rem)] lg:min-h-[28rem] lg:rounded-xl lg:border lg:shadow-sm">
+    <div ref={box} data-scroll-lock className="flex overflow-hidden border-line bg-white max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[var(--bottom-nav-h)] max-lg:top-[calc(max(0.5rem,env(safe-area-inset-top))+3.25rem)] max-lg:z-20 max-lg:border-y lg:h-[calc(100dvh-14rem)] lg:min-h-[24rem] lg:rounded-xl lg:border lg:shadow-sm">
       <aside className={cn("w-full shrink-0 flex-col border-r border-line md:flex md:w-80", selected ? "hidden" : "flex")} aria-label="Daftar ruang obrolan">
         <div className="space-y-2 border-b border-line p-3">
           <div className="flex items-center gap-2">
