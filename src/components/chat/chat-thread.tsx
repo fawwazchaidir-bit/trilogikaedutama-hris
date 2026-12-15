@@ -335,7 +335,7 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
       {room.auditView && <div className="px-3 pt-2"><Notice tone="warn">{room.kind === "CHANNEL" ? "Anda membuka kanal terbatas ini sebagai Direktur untuk pemeriksaan; Anda bukan anggotanya." : "Anda membuka japri karyawan sebagai Direktur untuk pemeriksaan."} Tampilan ini baca-saja dan pembukaannya tercatat di Audit Log.</Notice></div>}
       {room.archived && <div className="px-3 pt-2"><Notice>Ruang ini diarsipkan: dapat dibaca tetapi tidak dapat ditulisi.</Notice></div>}
 
-      <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-3 py-3" data-menu-boundary role="log" aria-live="polite" aria-label="Pesan">
+      <div ref={scroller} onScroll={onScroll} className="relative min-h-0 flex-1 overflow-y-auto px-3 py-3" data-menu-boundary role="log" aria-live="polite" aria-label="Pesan">
         {note && <p className="mb-3 rounded-md bg-canvas px-3 py-2 text-xs text-muted">{note}</p>}
         {hasMore && <div className="mb-2 text-center"><Button size="sm" onClick={() => void loadOlder()}>Muat pesan lebih lama</Button></div>}
         {!loaded ? <p className="py-8 text-center text-sm text-muted">Memuat percakapan…</p> : messages.length === 0 && outbox.length === 0 ? <p className="py-8 text-center text-sm text-muted">Belum ada pesan. Mulai percakapan di bawah.</p> : null}
