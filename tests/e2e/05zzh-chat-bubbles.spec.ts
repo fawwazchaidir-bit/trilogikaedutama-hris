@@ -38,10 +38,13 @@ test("japri (desktop): pesan sendiri di kanan, pesan lawan bicara di kiri tanpa 
   await b.page.getByRole("dialog").getByRole("button", { name: /Citra Dewi/ }).click();
   await expect(b.page.getByRole("heading", { name: "Citra Dewi" })).toBeVisible();
   roomId = new URL(b.page.url()).searchParams.get("room")!;
+  // Citra membuka lebih dulu: pesan Budi berikutnya pasti menjadi pesan PERTAMA kelompoknya (foto hanya tampil pada pesan pertama kelompok;
+  // japri ini dipakai ulang spesifikasi lain sehingga pengirim terakhirnya bisa saja Budi dalam 5 menit terakhir).
+  await c.page.goto(`/obrolan?room=${roomId}`);                 // langsung ke japri ini (daftar ruang dapat memuat beberapa "Budi Santoso")
+  await send(c.page, "Pembuka dari Citra — uji tata letak");
+  await expect(log(b.page).getByText("Pembuka dari Citra — uji tata letak")).toBeVisible({ timeout: 15_000 });
   await send(b.page, MINE);
   await expect(bubble(b.page, true, MINE)).toBeVisible();
-
-  await c.page.goto(`/obrolan?room=${roomId}`);                 // langsung ke japri ini (daftar ruang dapat memuat beberapa "Budi Santoso")
   await send(c.page, THEIRS);
   await expect(bubble(b.page, false, THEIRS)).toBeVisible({ timeout: 15_000 });
 
@@ -49,11 +52,13 @@ test("japri (desktop): pesan sendiri di kanan, pesan lawan bicara di kiri tanpa 
   expect(mine.centre, "pesan saya berada di sisi kanan").toBeGreaterThan(mine.mid);
   expect(theirs.centre, "pesan lawan bicara berada di sisi kiri").toBeLessThan(theirs.mid);
   expect(mine.w, "gelembung tidak melebar penuh").toBeLessThan(0.8);
-  // Foto profil (avatar) juga ada pada pesan sendiri, di sebelah KIRI gelembungnya; pada pesan lawan bicara juga di kiri.
+  // Foto profil di tepi luar gelembung: pesan lawan bicara di KIRI gelembungnya, pesan sendiri di KANAN gelembungnya (simetris).
   for (const [isMine, text] of [[true, MINE], [false, THEIRS]] as const) {
     const row = log(b.page).locator(`article[data-mine="${isMine}"]`, { hasText: text });
+    await expect(row.locator('[data-testid="avatar"]'), "foto tampil pada pesan pertama kelompok").toBeVisible();
     const av = (await row.locator('[data-testid="avatar"]').boundingBox())!, bb = (await bubble(b.page, isMine, text).boundingBox())!;
-    expect(av.x + av.width, `avatar ${isMine ? "pesan sendiri" : "lawan bicara"} berada di kiri gelembung`).toBeLessThanOrEqual(bb.x + 1);
+    if (isMine) expect(av.x, "avatar pesan sendiri berada di kanan gelembung").toBeGreaterThanOrEqual(bb.x + bb.width - 1);
+    else expect(av.x + av.width, "avatar lawan bicara berada di kiri gelembung").toBeLessThanOrEqual(bb.x + 1);
   }
   // Di japri tidak ada label nama pengirim pada gelembung lawan bicara.
   await expect(bubble(b.page, false, THEIRS).locator("p.font-semibold")).toHaveCount(0);

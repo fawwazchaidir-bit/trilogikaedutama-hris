@@ -323,11 +323,12 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
               ]} />
             </div>
           );
+          // Foto di tepi luar: kiri untuk pesan orang lain, kanan untuk pesan sendiri (simetris); hanya pada pesan pertama kelompok, selebihnya ruang kosong selebar foto.
+          const avatar = <div className="w-8 shrink-0 self-start">{r.head && <Avatar name={m.senderName} photoUrl={m.senderPhotoUrl} size="sm" />}</div>;
           return (
             <article key={r.key} id={`m-${m.seq}`} data-mine={mine ? "true" : "false"} className={cn("group flex gap-2", mine && "justify-end", r.head ? "mt-3" : "mt-1")}>
-              {mine && actions}
-              <div className="w-8 shrink-0 self-start">{r.head && <Avatar name={m.senderName} photoUrl={m.senderPhotoUrl} size="sm" />}</div>
-              <div className={cn("min-w-0 max-w-[85%] rounded-2xl px-3 py-1.5 shadow-sm sm:max-w-[75%]", mine ? "bg-brand-100" : "border border-line bg-white", r.head && "rounded-tl-md")}>
+              {mine ? actions : avatar}
+              <div className={cn("min-w-0 max-w-[85%] rounded-2xl px-3 py-1.5 shadow-sm sm:max-w-[75%]", mine ? "bg-brand-100" : "border border-line bg-white", r.head && (mine ? "rounded-tr-md" : "rounded-tl-md"))}>
                 {showName && <p className="truncate text-xs font-semibold text-brand-700">{m.senderName}</p>}
                 {m.replyTo && <p className="mb-0.5 truncate rounded border-l-2 border-brand-500 bg-black/5 px-2 py-0.5 text-xs text-muted">↪ {m.replyTo.senderName}: {m.replyTo.snippet}</p>}
                 {m.deleted || m.purged ? (
@@ -364,19 +365,19 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
                 {m.refs.length > 0 && <div className="mt-1 flex flex-wrap gap-1.5">{m.refs.map((c) => <RefCard key={`${c.type}${c.id}`} r={c} small />)}</div>}
                 <p className="mt-0.5 text-right text-[11px] leading-none text-muted"><span className="sr-only">{mine ? "Anda, " : `${m.senderName}, `}</span>{timeOf(m.createdAt)}</p>
               </div>
-              {!mine && actions}
+              {mine ? avatar : actions}
             </article>
           );
         })}
         {outbox.map((p) => (
           <article key={p.clientMsgId} data-mine="true" className="mt-3 flex justify-end gap-2 opacity-80">
-            <div className="w-8 shrink-0 self-start"><Avatar name={me.name} photoUrl={me.photoUrl} size="sm" /></div>
-            <div className="min-w-0 max-w-[85%] rounded-2xl rounded-tl-md bg-brand-100 px-3 py-1.5 shadow-sm sm:max-w-[75%]">
+            <div className="min-w-0 max-w-[85%] rounded-2xl rounded-tr-md bg-brand-100 px-3 py-1.5 shadow-sm sm:max-w-[75%]">
               {p.body && <p className="whitespace-pre-wrap break-words text-sm text-ink">{p.body}</p>}
               {p.files.length > 0 && <p className="text-xs text-muted">📷 {p.files.length} gambar</p>}
               {p.refs.length > 0 && <div className="mt-1 flex flex-wrap gap-1.5">{p.refs.map((c) => <RefCard key={c.id} r={c} small />)}</div>}
               {p.status === "sending" ? <p className="mt-0.5 text-right text-xs text-muted">Mengirim…</p> : <p className="mt-0.5 text-xs text-brand-700" role="alert">Gagal terkirim: {p.error} <button type="button" className="font-medium underline" onClick={() => retry(p)}>Coba lagi</button></p>}
             </div>
+            <div className="w-8 shrink-0 self-start"><Avatar name={me.name} photoUrl={me.photoUrl} size="sm" /></div>
           </article>
         ))}
       </div>
