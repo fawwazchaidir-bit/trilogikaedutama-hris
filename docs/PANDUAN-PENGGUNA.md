@@ -22,6 +22,7 @@
 
 ## B. Karyawan
 
+- **Lencana "perlu tanda tangan" (15 Des 2026):** bila ada surat yang menunggu tanda tangan Anda, menu **Persuratan** (dan judul grup *Layanan Saya*) memuat lencana angka, dan tab **Perlu tanda tangan** di halaman Persuratan berupa gelembung angka yang sama. Lencana (juga lonceng notifikasi) kini **diperbarui otomatis** saat Anda berpindah halaman, saat kembali ke tab, dan tiap 45 detik — tidak perlu memuat ulang halaman.
 - **Direktur / penandatangan di ponsel:** buka *Persuratan → Perlu tanda tangan*, ketuk surat. **Pratinjau PDF tampil di atas** (semua halaman; pilih *Pas / 150% / 200%* untuk membaca lebih jelas, atau *Buka* untuk tab baru). Keputusan — **Setujui / Kembalikan / Tolak** — ada di bilah yang menempel di dasar layar; *Setujui* meminta konfirmasi sebelum surat diterbitkan.
 - **Di ponsel:** menu utama ada di **bilah bawah** (Beranda, Absen, Pengajuan, Obrolan, dan *Menu* untuk sisanya). Daftar tampil sebagai **kartu** agar semua kolom terbaca tanpa menggeser ke samping; jendela isian muncul dari bawah layar. Ketuk ikon pencarian di bilah atas untuk melompat ke halaman mana pun.
 - **Dashboard / Absensi Saya**: tombol **Check-in** saat mulai dan **Check-out** saat selesai. Jam yang tertera adalah jam server. Bila absensi lokasi aktif, izinkan akses lokasi di browser. Catatan boleh diisi.

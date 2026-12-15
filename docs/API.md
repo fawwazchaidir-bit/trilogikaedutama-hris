@@ -6,6 +6,7 @@ Kode: 400 permintaan salah · 401 belum masuk · 403 tidak berizin · 404 tidak 
 | Area | Endpoint |
 |---|---|
 | Auth | `POST /auth/login` (balasan `requiresTwoFactor` + `challenge` bila akun ber-2FA) `POST /auth/2fa` `POST /auth/logout` `POST /auth/password` `POST /auth/forgot` `GET,POST /auth/reset` `GET /me` `GET /health` |
+| Lencana menu | `GET /nav-badges` → `{ unread, badges:[{href,count}] }` (lonceng + lencana "menunggu" per butir menu; dipanggil AppShell saat pindah halaman / fokus / tiap 45 dtk; hanya baca; `at` = waktu server snapshot; pemeriksaan sesi pasif — tidak memperpanjang idle) |
 | Akun saya | `GET /account` `PUT /account/notifications` `POST /account/notifications/test` `POST /account/2fa/{setup,enable,disable,recovery}` |
 | Akun | `GET,POST /users` `PATCH /users/:id` `POST /users/:id/password` `POST /users/:id/reset-2fa` |
 | Karyawan | `GET,POST /employees` `GET,PUT /employees/:id` `POST /employees/:id/{deactivate,reactivate,reveal-bank,photo}` (`photo`: dinormalisasi server → JPEG persegi ≤512 px tanpa EXIF) `POST,DELETE /me/photo` (foto profil SENDIRI: unggah/ganti dan hapus; semua peran yang tertaut ke data karyawan; maks. 20 unggahan/jam) (deactivate mengembalikan daftar serah terima Training; reactivate melaporkan nasib akun) `GET /employees/:id/handover` (serah terima Training) `GET /employees/options` `GET /employees/export` `POST /employees/import` (+`/template`) `GET,POST /divisions` `PATCH /divisions/:id` |

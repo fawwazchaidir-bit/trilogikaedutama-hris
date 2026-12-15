@@ -323,6 +323,8 @@ sudah transparan tidak disentuh; bila gambar gagal diproses, gambar asli dipakai
 
 ### Daftar surat di layar sempit: geser horizontal (27 Nov 2026)
 
+**Lencana "perlu tanda tangan" (15 Des 2026).** Jumlah surat yang menunggu tanda tangan pengguna (`pendingReviewCount`: penandatangan utama atau penanda tangan bersama yang belum menandatangani) tampil sebagai lencana pada menu **Persuratan**, judul grup *Layanan Saya*, dan gelembung angka pada tab **Perlu tanda tangan** — satu sumber angka untuk ketiganya. Sebelumnya lencana hanya dihitung saat halaman dimuat penuh (layout tidak dirender ulang saat berpindah halaman), sehingga surat baru tidak tampak sampai muat ulang; kini `AppShell` menyegarkannya lewat `GET /api/nav-badges` (pindah halaman, fokus/visibilitas tab, tiap 45 dtk). Surat yang bisa **diambil alih** Direktur (penandatangan lain melewati batas eskalasi) tidak dihitung sampai Direktur memang ditunjuk/mengambil alih. Diuji: `tests/integration/nav-badges.test.ts`, `tests/e2e/05zzj-nav-badge-live.spec.ts`.
+
 Keluhan: tab **Surat saya / Perlu tanda tangan / Semua surat** sulit digeser ke kiri-kanan karena batang gesernya baru terlihat di dasar halaman. Dua penyebab, keduanya diperbaiki:
 
 1. **Kepala halaman melebar.** Deretan tombol (Tanda tangan saya, Register, Dasbor, Pengaturan, Buat surat) berada dalam satu baris tanpa pembungkusan, sehingga di ponsel (±320 px) halaman melebar menjadi ±525 px, tab "Semua surat" terpotong di tepi kanan, dan batang geser *halaman* ada di dasar halaman. Kini deretan tombol **membungkus** ke baris berikutnya (pola yang sama pada Pengaturan Notifikasi/Email dan kartu Kebijakan Cuti). Baris tab sendiri dapat **digeser di tempat** (`overflow-x-auto`, tab satu baris) dan tidak pernah melebarkan halaman.

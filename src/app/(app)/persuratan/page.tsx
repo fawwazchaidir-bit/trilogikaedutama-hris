@@ -30,15 +30,15 @@ export default async function LettersPage({ searchParams }: { searchParams: Sear
   const showRegister = await canViewRegister(user);
   const holder = !!facts && canHoldSignature(facts);
   const hasSig = holder ? (await prisma.letterSigner.count({ where: { userId: user.userId, signatureFileId: { not: null } } })) > 0 : false;
-  const tabs = [
-    { key: "mine", label: "Surat saya" }, { key: "review", label: `Perlu tanda tangan${pending ? ` (${pending})` : ""}` }, ...(director ? [{ key: "all", label: "Semua surat" }] : hr ? [{ key: "all", label: "Surat yang dapat saya lihat" }] : []),
+  const tabs: { key: string; label: string; badge?: number }[] = [
+    { key: "mine", label: "Surat saya" }, { key: "review", label: "Perlu tanda tangan", badge: pending }, ...(director ? [{ key: "all", label: "Semua surat" }] : hr ? [{ key: "all", label: "Surat yang dapat saya lihat" }] : []),
   ];
   return (
     <div>
       <PageHeader title="Persuratan" description="Buat surat, penawaran, dan SK dengan editor visual. Nomor resmi dan QR verifikasi diberikan otomatis saat penandatangan menyetujui."
         actions={<div className="flex flex-wrap gap-2">{holder && <MySignature has={hasSig} />}{showRegister && <><Link href="/persuratan/register" className="inline-flex h-10 items-center rounded-md border border-line bg-white px-4 text-sm font-medium shadow-sm hover:bg-canvas">Register</Link><Link href="/persuratan/dasbor" className="inline-flex h-10 items-center rounded-md border border-line bg-white px-4 text-sm font-medium shadow-sm hover:bg-canvas">Dasbor</Link></>}{director && <Link href="/persuratan/pengaturan" className="inline-flex h-10 items-center rounded-md border border-line bg-white px-4 text-sm font-medium shadow-sm hover:bg-canvas">Pengaturan</Link>}{types.length > 0 && <NewLetterButton types={types} canArchive={!facts?.isIntern} />}</div>} />
       <nav className="mb-4 flex gap-1 overflow-x-auto border-b border-line" aria-label="Daftar surat">
-        {tabs.map((t) => <Link key={t.key} href={`/persuratan?scope=${t.key}`} aria-current={scope === t.key ? "page" : undefined} className={cn("shrink-0 whitespace-nowrap px-3 py-2 text-sm font-medium", scope === t.key ? "border-b-2 border-brand-600 text-brand-700" : "text-muted hover:text-ink")}>{t.label}</Link>)}
+        {tabs.map((t) => <Link key={t.key} href={`/persuratan?scope=${t.key}`} aria-current={scope === t.key ? "page" : undefined} className={cn("shrink-0 whitespace-nowrap px-3 py-2 text-sm font-medium", scope === t.key ? "border-b-2 border-brand-600 text-brand-700" : "text-muted hover:text-ink")}>{t.label}{!!t.badge && <span data-testid={`tab-badge-${t.key}`} className="ml-1.5 inline-grid min-w-5 place-items-center rounded-full bg-brand-600 px-1.5 text-[11px] font-semibold leading-5 text-white" aria-label={`${t.badge} menunggu`}>{t.badge > 99 ? "99+" : t.badge}</span>}</Link>)}
       </nav>
       <LetterTable items={res.items} showCreator={scope !== "mine"} />
     </div>

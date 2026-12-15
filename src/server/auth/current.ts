@@ -7,14 +7,18 @@ import { Errors } from "../errors";
 import { requestMeta } from "../request-context";
 import { SESSION_COOKIE_NAME, validateSession, type SessionUser } from "./session";
 
-/** Pengguna login saat ini (di-cache per request). Null bila tidak login. */
-export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
+async function loadCurrentUser(touch: boolean): Promise<SessionUser | null> {
   const store = await cookies();
-  const user = await validateSession(store.get(SESSION_COOKIE_NAME())?.value);
+  const user = await validateSession(store.get(SESSION_COOKIE_NAME())?.value, { touch });
   if (!user) return null;
   const meta = requestMeta(await headers());
   return { ...user, ...meta };
-});
+}
+
+/** Pengguna login saat ini (di-cache per request). Null bila tidak login. Menggeser jendela idle sesi (tindakan pengguna). */
+export const getCurrentUser = cache(() => loadCurrentUser(true));
+/** Seperti `getCurrentUser` tetapi PASIF: tidak menggeser jendela idle (untuk permintaan latar belakang). */
+export const getCurrentUserPassive = cache(() => loadCurrentUser(false));
 
 /** Untuk halaman server: arahkan ke /login bila belum masuk. */
 export async function requirePageUser(opts: { allowSetup?: boolean } = {}): Promise<SessionUser> {
@@ -27,8 +31,8 @@ export async function requirePageUser(opts: { allowSetup?: boolean } = {}): Prom
 }
 
 /** Untuk route handler: lempar 401 bila belum masuk. */
-export async function requireApiUser(opts: { allowMustChange?: boolean } = {}): Promise<SessionUser> {
-  const user = await getCurrentUser();
+export async function requireApiUser(opts: { allowMustChange?: boolean; /** Tidak menggeser jendela idle sesi (permintaan latar belakang). */ passive?: boolean } = {}): Promise<SessionUser> {
+  const user = await (opts.passive ? getCurrentUserPassive() : getCurrentUser());
   if (!user) throw Errors.unauthenticated();
   if (user.mustChangePassword && !opts.allowMustChange) {
     throw Errors.forbidden("Anda harus mengganti password terlebih dahulu.");
