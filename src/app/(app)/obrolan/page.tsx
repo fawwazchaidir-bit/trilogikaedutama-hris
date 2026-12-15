@@ -21,7 +21,7 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
   const [photoUrl, canCreateChannel, images] = await Promise.all([getOwnPhotoUrl(user), canCreateChannels(prisma, user), chatImageSettings()]);
   return (
     <div className="space-y-4">
-      <PageHeader title="Obrolan" description="Japri dan kanal untuk berkoordinasi. Utas penugasan dibuka dari tombol “Diskusi” pada Surat Tugas dan tugas Training." />
+      <PageHeader title="Obrolan" hideDescriptionWhenShort description="Japri dan kanal untuk berkoordinasi. Utas penugasan dibuka dari tombol “Diskusi” pada Surat Tugas dan tugas Training." />
       <ChatApp me={{ userId: user.userId, name: user.name, photoUrl, canModerate: can(user.role, "chat:moderate"), canAudit: can(user.role, "chat:audit_access"), canCreateChannel, images }} initialRoomId={room && isUuid(room) ? room : null} />
     </div>
   );

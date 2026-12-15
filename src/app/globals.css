@@ -56,6 +56,8 @@ button, a, summary, select, label, [role="button"] { touch-action: manipulation;
 /* Halaman di belakang dialog/menu geser tidak ikut tergulir saat jari menggeser isinya. */
 @media (max-width: 1023px) {
   body:has(dialog[open]), body:has([data-scroll-lock]) { overflow: hidden; }
+  /* iOS Safari tetap "melenting" (rubber-band) dan memperlihatkan area kosong walau overflow:hidden; halaman penuh-layar (Obrolan) mematikannya. */
+  html:has([data-scroll-lock]), body:has([data-scroll-lock]) { overscroll-behavior: none; }
 }
 /* Papan ketik layar terbuka → bilah bawah disembunyikan agar tidak memakan ruang mengetik. <select> sengaja TIDAK termasuk: fokus tertinggal di sana setelah memilih opsi dan tidak memunculkan papan ketik. */
 body:has(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]):focus, textarea:focus, [contenteditable="true"]:focus) { --bottom-nav-h: 0px; }

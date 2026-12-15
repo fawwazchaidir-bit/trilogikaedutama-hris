@@ -16,12 +16,12 @@ export function CardHeader({ title, description, actions }: { title: string; des
   );
 }
 
-export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: React.ReactNode }) {
+export function PageHeader({ title, description, actions, hideDescriptionWhenShort = false }: { title: string; description?: string; actions?: React.ReactNode; /** Sembunyikan deskripsi pada layar pendek (tinggi ≤ 760px) agar halaman penuh-layar (mis. Obrolan) tidak meluap. */ hideDescriptionWhenShort?: boolean }) {
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3 sm:mb-6">
       <div>
         <h1 className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">{title}</h1>
-        {description && <p className="mt-1 max-w-2xl text-sm text-muted">{description}</p>}
+        {description && <p className={cn("mt-1 max-w-2xl text-sm text-muted", hideDescriptionWhenShort && "[@media(max-height:760px)]:hidden")}>{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
