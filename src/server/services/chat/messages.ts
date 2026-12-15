@@ -110,6 +110,15 @@ async function toDtos(db: Db, actor: Actor, rows: ChatMessage[]): Promise<ChatMe
   const mentioned = new Set(mine.map((m) => m.messageId));
   const replyBy = new Map(replies.map((r) => [r.id, r]));
   const atts = await db.chatAttachment.findMany({ where: { messageId: { in: rows.map((r) => r.id) } }, orderBy: { position: "asc" }, select: { id: true, messageId: true, fileId: true, kind: true, width: true, height: true, fileName: true, mimeType: true, size: true } });
+  // Tanda terkirim/dibaca untuk pesan sendiri: penanda baca anggota LAIN yang aktif (satu kueri per panggilan; semua pesan berasal dari satu ruang).
+  const ownIntact = rows.filter((r) => r.senderId === actor.userId && !r.deletedAt && !r.purgedAt && r.kind === "TEXT");
+  let pointers: number[] = [];
+  if (ownIntact.length) {
+    const found = await db.$queryRaw<{ lastReadSeq: bigint }[]>`
+      SELECT m."lastReadSeq" FROM chat_members m JOIN users u ON u.id = m."userId"
+      WHERE m."roomId" = ${rows[0]!.roomId}::uuid AND m."userId" <> ${actor.userId}::uuid AND u."isActive"`;
+    pointers = found.map((f) => Number(f.lastReadSeq));
+  }
   const out: ChatMessageDto[] = [];
   for (const r of rows) {
     const deleted = !!r.deletedAt;
@@ -120,6 +129,7 @@ async function toDtos(db: Db, actor: Actor, rows: ChatMessage[]): Promise<ChatMe
       id: r.id, seq: Number(r.seq), senderId: r.senderId, senderName: people.get(r.senderId)?.name ?? "—", senderPhotoUrl: people.get(r.senderId)?.photoUrl ?? null, kind: r.kind,
       body: deleted || purged ? null : r.body, deleted, purged, hiddenByModerator: deleted && !!r.deletedById && r.deletedById !== r.senderId,
       mine: r.senderId === actor.userId, edited: !!r.editedAt, createdAt: r.createdAt.toISOString(),
+      receipt: r.senderId === actor.userId && !deleted && !purged && r.kind === "TEXT" ? { read: pointers.filter((p) => p >= Number(r.seq)).length, total: pointers.length } : null,
       replyTo: reply ? { id: reply.id, senderName: people.get(reply.senderId)?.name ?? "—", snippet: reply.deletedAt ? "Pesan dihapus" : reply.body ? snippet(reply.body, 60) : "—" } : null,
       refs, mentionedMe: mentioned.has(r.id),
       images: deleted || purged ? [] : atts.filter((a) => a.messageId === r.id && a.kind === "IMAGE" && a.fileId && a.width && a.height).map((a) => ({ id: a.id, url: `/api/files/${a.fileId}`, width: a.width!, height: a.height! })),
@@ -251,8 +261,12 @@ export async function markRead(actor: Actor, roomId: string, raw: unknown): Prom
   const { room, access } = await loadRoom(prisma, actor, roomId);
   if (access.auditView) return; // pembukaan untuk pemeriksaan tidak punya status baca
   await ensureMember(prisma, room, actor.userId);
+  const before = await prisma.chatMember.findUnique({ where: { roomId_userId: { roomId, userId: actor.userId } }, select: { lastReadSeq: true } });
   // Monoton, dan tidak melebihi nomor urut terakhir ruang.
   await prisma.$executeRaw`UPDATE chat_members SET "lastReadSeq" = GREATEST("lastReadSeq", LEAST(${BigInt(seq)}, ${room.lastSeq})), "lastActiveAt" = now() WHERE "roomId" = ${roomId}::uuid AND "userId" = ${actor.userId}::uuid`;
+  // Penanda baca maju → pengirim pesan itu perlu tahu (centang biru). Ruang kecil: bangunkan lewat bel SSE (naikkan rev); kanal besar tidak (lihat CHAT_LIMITS.receiptLiveMaxMembers).
+  const advanced = Math.min(seq, Number(room.lastSeq)) > Number(before?.lastReadSeq ?? 0n);
+  if (advanced && (await prisma.chatMember.count({ where: { roomId } })) <= CHAT_LIMITS.receiptLiveMaxMembers) await bumpRev(prisma, roomId);
 }
 
 // ─────────────────────────── Sunting & hapus ───────────────────────────
