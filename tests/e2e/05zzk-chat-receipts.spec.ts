@@ -89,3 +89,36 @@ test("kanal Umum: pesan terkirim abu-abu (belum dibaca semua anggota lain); tool
   expect(label).not.toMatch(/Citra|Ayu|Rudi|Hartono|Dewi/);                       // jumlah saja, bukan nama
   await b.close();
 });
+
+test("Direktur mematikan tanda dibaca (global): pesan hanya terkirim — tidak pernah biru walau dibaca — dan dinyalakan lagi mengembalikan centang biru", async ({ browser }) => {
+  const toggle = async (on: boolean) => {
+    const d = await as(browser, USERS.pimpinan);
+    await d.page.goto("/pengaturan");
+    const form = d.page.getByRole("form", { name: "Form lampiran obrolan" });
+    const box = form.getByRole("checkbox", { name: /Tampilkan tanda dibaca di Obrolan/ });
+    if ((await box.isChecked()) !== on) await box.setChecked(on);
+    await form.getByRole("button", { name: "Simpan" }).click();
+    await expect(d.page.getByText("Pengaturan lampiran obrolan disimpan.")).toBeVisible();
+    await d.close();
+  };
+  await toggle(false);
+  try {
+    const b = await as(browser, USERS.budi);
+    const c = await as(browser, USERS.citra);
+    await b.page.goto(`/obrolan?room=${roomId}`);
+    await send(b.page, "Centang uji dimatikan");
+    await expect(ticks(b.page, "Centang uji dimatikan")).toHaveAttribute("data-state", "sent");
+    await c.page.goto(`/obrolan?room=${roomId}`);                                    // Citra membaca semuanya
+    await expect(log(c.page).getByText("Centang uji dimatikan")).toBeVisible();
+    await c.page.waitForTimeout(6_000);
+    await expect(ticks(b.page, "Centang uji dimatikan"), "tidak berubah biru").toHaveAttribute("data-state", "sent");
+    await b.page.reload();
+    await expect(ticks(b.page, "Centang uji satu"), "pesan lama yang dulu biru pun hanya terkirim").toHaveAttribute("data-state", "sent");
+    await expect(ticks(b.page, "Centang uji satu")).toHaveAccessibleName("Terkirim");
+    await b.close(); await c.close();
+  } finally { await toggle(true); }
+  const b2 = await as(browser, USERS.budi);
+  await b2.page.goto(`/obrolan?room=${roomId}`);
+  await expect(ticks(b2.page, "Centang uji satu"), "dinyalakan lagi: centang biru kembali").toHaveAttribute("data-state", "read");
+  await b2.close();
+});
