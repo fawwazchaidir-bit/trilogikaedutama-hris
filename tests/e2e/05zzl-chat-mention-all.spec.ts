@@ -47,7 +47,7 @@ test("Direktur memilih @all dari saran → anggota kanal (Budi) diberi tanda dis
   await expect(row.locator(".bg-amber-600"), "hitungan sebutan (amber)").toBeVisible({ timeout: 15_000 });
   await row.click();
   const msg = log(b.page).locator("article", { hasText: "uji e2e @all" });
-  await expect(msg.getByTestId("mention-all")).toHaveText("@all");
+  await expect(msg.getByTestId("mention-all"), "kedua '@all' pada pesan tampil sebagai lencana").toHaveText(["@all", "@all"]);
   await expect(msg.locator("p.ring-amber-200, p[class*='ring-amber']"), "pesan tersorot karena Budi disebut").toBeVisible();
   await d.close(); await b.close();
 });
@@ -77,5 +77,7 @@ test("ponsel 390px: saran @all tampil penuh di dalam layar", async ({ browser })
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   await expect(opt).toBeInViewport({ ratio: 1 });
   await d.page.screenshot({ path: "tests/e2e/.artifacts/mention-all-mobile.png" });
+  await composer(d.page).press("Escape");                                          // Esc menutup saran (termasuk @all)
+  await expect(opt).toHaveCount(0);
   await d.close();
 });

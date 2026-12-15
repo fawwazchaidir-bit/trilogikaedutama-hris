@@ -468,7 +468,7 @@ export function ChatThread({ room, me, onBack }: { room: ChatRoomDto; me: Me; on
               onChange={(e) => { setText(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`; }}
               onPaste={(e) => { const imgs = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/")); if (imgs.length && me.images?.enabled) { e.preventDefault(); addFiles(imgs); } }}
               onKeyDown={(e) => {
-                if (e.key === "Escape") { setSuggest([]); setRefOpen(false); if (editing) { setEditing(null); setText(""); } }
+                if (e.key === "Escape") { setSuggest([]); setMentionQ(null); setRefOpen(false); if (editing) { setEditing(null); setText(""); } }
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
               }}
               className="max-h-40 min-h-10 flex-1 resize-none rounded-md border border-line bg-white px-3 py-2 text-sm focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200"
