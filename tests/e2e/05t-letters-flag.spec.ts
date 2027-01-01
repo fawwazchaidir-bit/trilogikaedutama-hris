@@ -3,6 +3,7 @@
  * Memastikan HR tidak bertemu tombol yang gagal diam-diam: saat mati ada penjelasan + jalan ke Surat Tugas & Uang Harian; Direktur melihat hasil kesiapan di Pengaturan.
  */
 import { spawn, type ChildProcess } from "node:child_process";
+import { connect } from "node:net";
 import { expect, test } from "@playwright/test";
 import { USERS, login } from "./helpers";
 
@@ -11,19 +12,51 @@ const OFF_PORT = Number(process.env.E2E_OFF_PORT ?? 3102);
 const OFF = `http://127.0.0.1:${OFF_PORT}`;
 let server: ChildProcess | null = null;
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Ada proses yang mendengarkan port ini? (TCP, jadi juga menangkap pendengar non-HTTP.) */
+function portOpen(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = connect({ host: "127.0.0.1", port });
+    s.setTimeout(1000);
+    s.once("connect", () => { s.destroy(); resolve(true); });
+    s.once("timeout", () => { s.destroy(); resolve(false); });
+    s.once("error", () => resolve(false));
+  });
+}
+/** Masih ada anggota grup proses `pgid`? (sinyal 0 hanya memeriksa, tidak mengirim apa pun) */
+function groupAlive(pgid: number): boolean {
+  try { process.kill(-pgid, 0); return true; } catch { return false; }
+}
+
 test.beforeAll(async () => {
+  // Jangan diam-diam memakai server asing (mis. next-server yatim dari run sebelumnya/checkout lain dengan database BERBEDA) — gagal cepat dengan pesan jelas.
+  if (await portOpen(OFF_PORT)) {
+    throw new Error(`port ${OFF_PORT} sudah dipakai proses lain (kemungkinan next-server yatim dari run E2E sebelumnya). Hentikan dulu (mis. \`fuser -k ${OFF_PORT}/tcp\`) atau setel E2E_OFF_PORT ke port lain.`);
+  }
   const env: NodeJS.ProcessEnv = {
     ...process.env, DATABASE_URL: process.env.TEST_DATABASE_URL ?? "", APP_URL: OFF, NODE_ENV: "production", APP_TIMEZONE: "Asia/Jakarta", TRUST_PROXY: "false",
     LETTERS_MODULE_ENABLED: "false", LETTERS_WORKER: "false", TRAINING_MODULE_ENABLED: "true", TRAINING_WORKER: "false", CHAT_MODULE_ENABLED: "true", CHAT_WORKER: "false", CHECKLIST_REMINDER_WORKER: "false",
   };
-  server = spawn("npx", ["next", "start", "-H", "127.0.0.1", "-p", String(OFF_PORT)], { cwd: process.cwd(), env, stdio: "ignore" });
+  // detached: npx + next start + next-server jadi satu grup proses sendiri, sehingga afterAll dapat mematikan SELURUHNYA (kill pada npx saja meninggalkan next-server yatim di port ini).
+  server = spawn("npx", ["next", "start", "-H", "127.0.0.1", "-p", String(OFF_PORT)], { cwd: process.cwd(), env, stdio: "ignore", detached: true });
   for (let i = 0; i < 90; i++) {
+    if (server.exitCode !== null) throw new Error(`Server dengan Persuratan mati berhenti sebelum siap (kode ${server.exitCode}) pada ${OFF}`);
     try { if ((await fetch(`${OFF}/login`)).ok) return; } catch { /* belum siap */ }
-    await new Promise((r) => setTimeout(r, 1000));
+    await sleep(1000);
   }
   throw new Error("Server dengan Persuratan mati tidak siap pada " + OFF);
 });
-test.afterAll(() => { server?.kill("SIGTERM"); });
+test.afterAll(async () => {
+  const pgid = server?.pid;
+  server = null;
+  if (!pgid) return;
+  try { process.kill(-pgid, "SIGTERM"); } catch { return; }     // grup sudah tidak ada
+  for (let i = 0; i < 20 && (groupAlive(pgid) || (await portOpen(OFF_PORT))); i++) await sleep(250);
+  if (groupAlive(pgid) || (await portOpen(OFF_PORT))) {
+    try { process.kill(-pgid, "SIGKILL"); } catch { /* sudah berhenti */ }
+    for (let i = 0; i < 20 && (await portOpen(OFF_PORT)); i++) await sleep(250);
+  }
+});
 
 test("bendera MENYALA: HR melihat menu Persuratan dan tombol 'Buat Surat Tugas'; Direktur melihat kesiapan 'Menyala' di Pengaturan", async ({ page }) => {
   await login(page, USERS.hr);
