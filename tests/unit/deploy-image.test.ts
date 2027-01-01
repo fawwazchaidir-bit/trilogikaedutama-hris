@@ -36,6 +36,14 @@ describe("deploy: image dari GitHub Container Registry", () => {
     expect(job).toMatch(/target:\s*runner/);
   });
 
+  it("tag rollback-* tidak ikut dihapus pembersihan versi lama", () => {
+    const ignores = ci.match(/ignore-versions:\s*'\^rollback-'/g) ?? [];
+    expect(ignores.length).toBe(2);
+    const rollback = read(".github/workflows/rollback-image.yml");
+    expect(rollback).toMatch(/workflow_dispatch:/);
+    expect(rollback).toMatch(/rollback-\$\(git rev-parse --short=7 HEAD\)/);
+  });
+
   it("file build lokal tetap tersedia dan memakai target yang sama", () => {
     expect(buildCompose).toMatch(/migrate:\s*\n\s+build:\s*\{\s*context:\s*\.,\s*target:\s*tools\s*\}/);
     expect(buildCompose).toMatch(/app:\s*\n\s+build:\s*\{\s*context:\s*\.,\s*target:\s*runner\s*\}/);
