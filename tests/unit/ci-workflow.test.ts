@@ -26,6 +26,13 @@ describe("pemicu CI", () => {
     expect(ci).toMatch(/cancel-in-progress:\s*true/);
   });
 
+  it("job test punya batas waktu yang cukup untuk suite penuh (run terpotong = kuota terbuang + image tertahan)", () => {
+    const test = ci.slice(ci.indexOf("\n  test:"), ci.indexOf("\n  image:"));
+    const m = /timeout-minutes:\s*(\d+)/.exec(test);
+    expect(m, "job test wajib punya timeout-minutes").not.toBeNull();
+    expect(Number(m![1])).toBeGreaterThanOrEqual(60);
+  });
+
   it("job image tetap hanya dari push/dispatch di main", () => {
     expect(ci).toMatch(/if:\s*github\.ref == 'refs\/heads\/main' && \(github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'\)/);
   });

@@ -20,7 +20,9 @@ jobs:
     runs-on: ubuntu-latest
     # Run #89: seluruh langkah uji sukses, tetapi job dibatalkan tepat di menit ke-30 (mulai 08:31:40 → selesai 09:01:40) oleh batas ini. Suite makin besar dan runner bervariasi
     # (unit+integrasi 21 menit, e2e ±6 menit), jadi batas 30 menit membuat CI merah secara acak. 45 menit memberi ruang tanpa menyembunyikan job yang benar-benar macet.
-    timeout-minutes: 45
+    # 1 Jan 2027 (PR #26): batas 45 menit kembali terlampaui tanpa satu tes pun gagal — unit+integrasi 27 menit, E2E terpotong di menit ke-10 (suite ±2.100 tes
+    # + ±280 E2E). Run yang terpotong membuang 45 menit kuota tanpa hasil dan di `main` menahan job `image`. 60 menit = ±15 menit ruang di atas run terlama yang tercatat.
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:16
