@@ -69,6 +69,16 @@ describe("notifikasi → email bermerek", () => {
     expect(sent.at(-1)!.html).not.toContain("Jika tombol tidak berfungsi");
   });
 
+  it("logo unggahan rusak (lolos magic byte tetapi tidak dapat didekode) → email tetap bermerek dengan logo bawaan", async () => {
+    const f = await prisma.storedFile.create({ data: { kind: "LOGO", originalName: "logo.png", mimeType: "image/png", size: 7, sha256: "x", data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0]), uploadedById: fx.superAdmin.userId } });
+    await prisma.companySettings.update({ where: { id: 1 }, data: { logoFileId: f.id } });
+    await notifyUsers(prisma, [fx.emp1.userId], { type: "leave.reviewed", title: "Logo rusak", body: "Isi", href: null });
+    await processDeliveries();
+    const m = sent.at(-1)!;
+    expect(m.attachments?.some((a) => a.cid && a.content.subarray(0, 4).equals(PNG))).toBe(true);
+    expect(m.html).toContain("cid:");
+  });
+
   it("gagal merakit HTML (logo/ pengaturan bermasalah) → tetap terkirim sebagai teks polos", async () => {
     await prisma.companySettings.update({ where: { id: 1 }, data: { logoFileId: null } });
     await notifyUsers(prisma, [fx.emp1.userId], { type: "leave.reviewed", title: "Tetap terkirim", body: "Isi", href: null });

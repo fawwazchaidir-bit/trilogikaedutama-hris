@@ -99,4 +99,24 @@ describe("renderEmail", () => {
     expect(html.match(/<html/g)).toHaveLength(1);
     expect(html.trimEnd().endsWith("</html>")).toBe(true);
   });
+
+  it("kata tanpa spasi yang panjang (tautan/nama berkas) dipatahkan: judul, isi, salam, catatan memakai overflow-wrap", () => {
+    const long = "https://drive.example/" + "a".repeat(120);
+    const { html } = renderEmail(BRAND, { title: long, body: long, greetingName: long, note: long }, NOW);
+    expect((html.match(/overflow-wrap:anywhere/g) ?? []).length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("mode gelap: tiap nada punya warna sendiri (kelas tone-*), bukan diratakan menjadi satu", () => {
+    const { html } = renderEmail(BRAND, { ...base, category: { label: "X", tone: "security" } }, NOW);
+    expect(html).toContain('class="pill tone-security"');
+    expect(html).toContain('class="info-box tone-security"');
+    for (const t of ["info", "urgent", "security", "success"]) expect(html).toContain(`.tone-${t}.info-box`);
+  });
+
+  it("preheader dipotong per titik-kode: emoji di batas tidak menjadi karakter rusak", () => {
+    const { html } = renderEmail(BRAND, { title: "T", body: "x".repeat(108) + "📣📣📣 akhir" }, NOW);
+    const pre = /display:none[^>]*>([^<]*)</.exec(html)![1]!;
+    expect(pre).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/);   // tidak ada surrogat yatim
+    expect(pre).toContain("…");
+  });
 });

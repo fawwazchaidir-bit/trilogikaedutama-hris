@@ -61,6 +61,8 @@ const TONES: Record<EmailTone, { bg: string; fg: string; border: string; bar: st
   success: { bg: "#e8f5ec", fg: "#1c6b3a", border: "#bfe3cc", bar: "#2e8b57" },
 };
 const FONT = `-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif`;
+/** Kata tanpa spasi yang panjang (tautan, nama berkas) harus dipatahkan, bukan melebarkan kartu melewati layar. */
+const WRAP = "word-break:break-word;overflow-wrap:anywhere;";
 
 export function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -88,8 +90,8 @@ function paragraphsHtml(text: string, style: (last: boolean) => string): string 
 }
 
 function excerpt(s: string, n: number): string {
-  const one = s.replace(/\s+/g, " ").trim();
-  return one.length > n ? `${one.slice(0, n - 1)}…` : one;
+  const chars = Array.from(s.replace(/\s+/g, " ").trim());   // per titik-kode: emoji tidak terpotong jadi karakter rusak
+  return chars.length > n ? `${chars.slice(0, n - 1).join("")}…` : chars.join("");
 }
 
 /** Tombol "bulletproof": VML untuk Outlook desktop, tautan bergaya untuk yang lain. */
@@ -110,8 +112,14 @@ const DARK_CSS = `
   .t-soft { color:#d9cdcf !important; }
   .t-muted { color:#a99c9e !important; }
   .line, .card-b { border-color:#33282a !important; }
-  .info-box { background:#2a1b1e !important; border-color:#4a2a31 !important; }
-  .pill { background:#3a1f25 !important; color:#f1c3c8 !important; border-color:#5a2d37 !important; }
+  .tone-info.info-box { background:#2a1b1e !important; border-color:#4a2a31 !important; }
+  .tone-info.pill { background:#3a1f25 !important; color:#f1c3c8 !important; border-color:#5a2d37 !important; }
+  .tone-urgent.info-box { background:#2b2213 !important; border-color:#5a4520 !important; }
+  .tone-urgent.pill { background:#3a2c12 !important; color:#f5cf8a !important; border-color:#6b5022 !important; }
+  .tone-security.info-box { background:#2e1719 !important; border-color:#5e2a2f !important; }
+  .tone-security.pill { background:#421d21 !important; color:#f7b4ba !important; border-color:#6f2f36 !important; }
+  .tone-success.info-box { background:#14251b !important; border-color:#27503a !important; }
+  .tone-success.pill { background:#16301f !important; color:#a6dfbd !important; border-color:#2b5c40 !important; }
   .lnk { color:#f1a7b0 !important; }
 }
 @media only screen and (max-width: 520px) {
@@ -139,17 +147,17 @@ export function renderEmail(brand: EmailBrand, c: EmailContent, now: Date = new 
     : "";
 
   const pill = c.category
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px 0;"><tr><td class="pill" style="background:${tone.bg};color:${tone.fg};border:1px solid ${tone.border};border-radius:999px;padding:5px 12px;font-family:${FONT};font-size:11px;line-height:14px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;">${c.category.icon ? `${esc(c.category.icon)}&nbsp;&nbsp;` : ""}${esc(c.category.label)}</td></tr></table>`
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px 0;"><tr><td class="pill tone-${c.category.tone ?? "info"}" style="background:${tone.bg};color:${tone.fg};border:1px solid ${tone.border};border-radius:999px;padding:5px 12px;font-family:${FONT};font-size:11px;line-height:14px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;">${c.category.icon ? `${esc(c.category.icon)}&nbsp;&nbsp;` : ""}${esc(c.category.label)}</td></tr></table>`
     : "";
 
   const greeting = c.greetingName
-    ? `<p class="t-muted" style="margin:0 0 6px 0;font-family:${FONT};font-size:14px;line-height:22px;color:${C.muted};">Halo ${esc(c.greetingName)},</p>`
+    ? `<p class="t-muted" style="margin:0 0 6px 0;font-family:${FONT};font-size:14px;line-height:22px;color:${C.muted};${WRAP}">Halo ${esc(c.greetingName)},</p>`
     : "";
 
   const bodyHtml = bodyText
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 0 0;"><tr>`
       + `<td width="4" class="bar" style="width:4px;background:${tone.bar};border-radius:10px 0 0 10px;font-size:0;line-height:0;">&nbsp;</td>`
-      + `<td class="info-box" style="background:${tone.bg};border:1px solid ${tone.border};border-left:0;border-radius:0 10px 10px 0;padding:16px 18px;">${paragraphsHtml(bodyText, (last) => `margin:0 0 ${last ? 0 : 10}px 0;font-family:${FONT};font-size:15px;line-height:24px;color:${C.soft};`)}</td>`
+      + `<td class="info-box tone-${c.category?.tone ?? "info"}" style="background:${tone.bg};border:1px solid ${tone.border};border-left:0;border-radius:0 10px 10px 0;padding:16px 18px;">${paragraphsHtml(bodyText, (last) => `margin:0 0 ${last ? 0 : 10}px 0;font-family:${FONT};font-size:15px;line-height:24px;color:${C.soft};${WRAP}`)}</td>`
       + `</tr></table>`
     : "";
 
@@ -157,7 +165,7 @@ export function renderEmail(brand: EmailBrand, c: EmailContent, now: Date = new 
   const fallback = c.cta && href
     ? `<p class="t-muted" style="margin:14px 0 0 0;font-family:${FONT};font-size:12px;line-height:19px;color:${C.muted};">Jika tombol tidak berfungsi, salin tautan ini ke peramban:<br><a class="lnk" href="${esc(href)}" target="_blank" rel="noopener" style="color:${C.brand600};word-break:break-all;">${esc(href)}</a></p>`
     : "";
-  const note = c.note ? `<p class="t-muted" style="margin:16px 0 0 0;font-family:${FONT};font-size:13px;line-height:20px;color:${C.muted};">${esc(c.note).replace(/\n/g, "<br>")}</p>` : "";
+  const note = c.note ? `<p class="t-muted" style="margin:16px 0 0 0;font-family:${FONT};font-size:13px;line-height:20px;color:${C.muted};${WRAP}">${esc(c.note).replace(/\n/g, "<br>")}</p>` : "";
 
   const contactLines = [brand.address, [brand.phone, brand.email].filter(Boolean).join(" · "), brand.website].map((x) => x?.trim()).filter((x): x is string => !!x);
   const contact = contactLines.length
@@ -204,7 +212,7 @@ ${DARK_CSS}
     </td></tr>
     <tr><td class="bg-card px card-b" bgcolor="${C.white}" style="background:${C.white};padding:34px 32px 30px 32px;border-left:1px solid ${C.line};border-right:1px solid ${C.line};">
       ${pill}
-      <h1 class="h1 t-ink" style="margin:0 0 ${c.greetingName ? "10" : "4"}px 0;font-family:${FONT};font-size:24px;line-height:32px;font-weight:800;letter-spacing:-.2px;color:${C.ink};">${esc(c.title)}</h1>
+      <h1 class="h1 t-ink" style="margin:0 0 ${c.greetingName ? "10" : "4"}px 0;font-family:${FONT};font-size:24px;line-height:32px;font-weight:800;letter-spacing:-.2px;color:${C.ink};${WRAP}">${esc(c.title)}</h1>
       ${greeting}
       ${bodyHtml}
       ${cta}

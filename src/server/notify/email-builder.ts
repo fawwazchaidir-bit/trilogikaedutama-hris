@@ -30,7 +30,11 @@ async function logoPng(logoFileId: string | null): Promise<Buffer | null> {
     logoCache = { key, png };
     return png;
   } catch {
-    if (logoFileId) return logoPng(null);          // logo unggahan rusak → logo bawaan
+    if (logoFileId) {                              // logo unggahan rusak → logo bawaan, dan ingat hasilnya agar tidak didekode ulang untuk setiap email
+      const fallback = await logoPng(null);
+      if (fallback) logoCache = { key, png: fallback };
+      return fallback;
+    }
     return null;                                   // tanpa logo: header berisi teks saja
   }
 }
