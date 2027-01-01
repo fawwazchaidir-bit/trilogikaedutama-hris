@@ -4,6 +4,7 @@ import { prisma } from "../db";
 import { env } from "../env";
 import { PushGoneError } from "@/lib/webpush";
 import { emailAvailable, pushAvailable, sendEmail, sendPush, sendWhatsapp, whatsappAvailable } from "./transports";
+import { buildNotificationEmail } from "./email-builder";
 import { desktopGate, emailGate } from "../services/notification-prefs";
 import { typeDef } from "@/lib/notification-catalog";
 
@@ -96,7 +97,11 @@ export async function processDeliveries(opts: { limit?: number } = {}): Promise<
       }
     }
     try {
-      if (d.channel === "EMAIL") await sendEmail({ to: d.toAddress, subject: d.subject ?? "Notifikasi", text: d.body });
+      if (d.channel === "EMAIL") {
+        // Tampilan bermerek (HTML + logo + header/footer); bila perakitan gagal (mis. logo rusak) tetap kirim teks polos agar notifikasi tidak hilang.
+        const rich = await buildNotificationEmail(d).catch((e) => { console.error("[email] gagal merakit HTML, kirim teks polos:", e instanceof Error ? e.message : e); return null; });
+        await sendEmail({ to: d.toAddress, subject: d.subject ?? "Notifikasi", text: d.body, ...(rich ? { html: rich.html, attachments: rich.attachments } : {}) });
+      }
       else if (d.channel === "WHATSAPP") await sendWhatsapp({ to: d.toAddress, text: d.body });
       else {
         const sub = await prisma.pushSubscription.findUnique({ where: { endpoint: d.toAddress } });

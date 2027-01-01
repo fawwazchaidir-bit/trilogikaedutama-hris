@@ -11,6 +11,7 @@ import { hashPassword, validatePasswordStrength } from "../auth/password";
 import { blockedSeconds, hashKey, recordFailure } from "../auth/rate-limit";
 import { hashToken, revokeAllSessions } from "../auth/session";
 import { emailAvailable, sendEmail } from "../notify/transports";
+import { buildPasswordResetEmail } from "../notify/email-builder";
 import { normalizeEmail } from "./auth";
 import { assertTwoFactorNotBlocked, recordTwoFactorFailure, verifySecondFactor } from "./two-factor";
 import { notifyUsers } from "./notifications";
@@ -54,10 +55,12 @@ export async function requestPasswordReset(raw: unknown, meta: RequestMeta): Pro
     const brand = (await prisma.companySettings.findUnique({ where: { id: 1 }, select: { name: true } }))?.name ?? "Trilogika Edutama";
     const link = `${env().APP_URL.replace(/\/$/, "")}/reset-password?token=${token}`;
     // Tidak di-await: waktu respons sama untuk email terdaftar maupun tidak (anti user-enumeration). Token tidak pernah masuk outbox.
-    void sendEmail({
-      to: user.email, subject: `[${brand}] Atur ulang password`,
-      text: `Halo ${user.name},\n\nKami menerima permintaan mengatur ulang password akun HRIS Anda.\n\nBuka tautan berikut (berlaku ${minutes} menit, hanya sekali pakai):\n${link}\n\nJika bukan Anda yang meminta, abaikan email ini — password Anda tidak berubah.\n\n— ${brand} HRIS`,
-    }).catch((e) => {
+    void (async () => {
+      const text = `Halo ${user.name},\n\nKami menerima permintaan mengatur ulang password akun HRIS Anda.\n\nBuka tautan berikut (berlaku ${minutes} menit, hanya sekali pakai):\n${link}\n\nJika bukan Anda yang meminta, abaikan email ini — password Anda tidak berubah.\n\n— ${brand} HRIS`;
+      // Tampilan bermerek; bila perakitan HTML gagal tetap kirim teks polos (tautan tidak boleh hilang).
+      const rich = await buildPasswordResetEmail({ name: user.name, link, minutes }).catch(() => null);
+      await sendEmail({ to: user.email, subject: `[${brand}] Atur ulang password`, text, ...(rich ? { html: rich.html, attachments: rich.attachments } : {}) });
+    })().catch((e) => {
       console.error("[password-reset] gagal mengirim email:", e instanceof Error ? e.message : e);
       void writeAudit(prisma, null, { action: "auth.password_reset_email_failed", entityType: "User", entityId: user.id, summary: "Email reset password gagal terkirim" }).catch(() => undefined);
     });

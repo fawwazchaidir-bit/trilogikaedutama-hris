@@ -3,7 +3,10 @@ import nodemailer, { type Transporter } from "nodemailer";
 import { emailConfigured, env, pushConfigured, whatsappConfigured } from "../env";
 import { sendWebPush, type PushTarget } from "@/lib/webpush";
 
-export interface EmailMessage { to: string; subject: string; text: string }
+/** Lampiran inline (mis. logo di header email: `cid`) atau berkas biasa. */
+export interface EmailAttachment { filename: string; content: Buffer; cid?: string; contentType?: string }
+/** `text` = versi teks polos (wajib, juga cadangan); `html` = tampilan bermerek (lihat lib/email/template). */
+export interface EmailMessage { to: string; subject: string; text: string; html?: string; attachments?: EmailAttachment[] }
 export interface WhatsappMessage { to: string; text: string }
 
 export interface PushMessage { title: string; body: string; href: string; tag?: string; /** Mendesak: tetap tampil sampai ditutup + prioritas tinggi. */ urgent?: boolean }
@@ -40,7 +43,7 @@ function smtp(): Transporter {
 export async function sendEmail(m: EmailMessage): Promise<void> {
   if (override?.email) return override.email(m);
   if (!emailConfigured()) throw new Error("Email belum dikonfigurasi (SMTP_HOST & MAIL_FROM).");
-  await smtp().sendMail({ from: env().MAIL_FROM, to: m.to, subject: m.subject, text: m.text });
+  await smtp().sendMail({ from: env().MAIL_FROM, to: m.to, subject: m.subject, text: m.text, ...(m.html ? { html: m.html } : {}), ...(m.attachments?.length ? { attachments: m.attachments.map((a) => ({ filename: a.filename, content: a.content, ...(a.cid ? { cid: a.cid, contentDisposition: "inline" as const } : {}), ...(a.contentType ? { contentType: a.contentType } : {}) })) } : {}) });
 }
 
 async function post(url: string, init: { headers: Record<string, string>; body: string }): Promise<{ status: number; text: string }> {

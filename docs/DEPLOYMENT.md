@@ -30,6 +30,8 @@
 | `CHAT_MODULE_ENABLED` `CHAT_WORKER` `CHAT_RETENTION_MONTHS` | tidak | Obrolan internal. **Bawaan `CHAT_MODULE_ENABLED=false`**; `true` menyalakan menu, halaman, dan API. Pekerja (`CHAT_WORKER`, bawaan `true`) menjalankan retensi isi pesan (bawaan 6 bulan) dan pemulih keanggotaan kanal. **Proxy harus tidak menimbun aliran SSE** (Nginx: `proxy_buffering off`, `proxy_read_timeout` ≥ 600s). Lihat [OBROLAN.md](OBROLAN.md). |
 | `ADMIN_EMAIL` `ADMIN_NAME` `ADMIN_PASSWORD` | seed produksi | Super Admin pertama. Tanpa password default; seed gagal bila lemah. |
 
+**Tampilan email (1 Jan 2027):** semua email memakai template HTML bermerek (`src/lib/email/template.ts`; perakit server `src/server/notify/email-builder.ts`) + teks polos cadangan. Identitas (nama, logo, alamat, telepon, email, situs, tagline) dibaca dari **Pengaturan → Perusahaan**; logo disisipkan inline (`cid`), tanpa gambar jarak jauh. Pratinjau semua jenis email: `npx tsx scripts/email-preview.mts <folder>` lalu buka berkas `.html` (uji juga mode gelap & ponsel lewat DevTools). Perakitan HTML yang gagal tidak menghalangi pengiriman: jatuh ke teks polos. Uji: `tests/unit/email-template.test.ts`, `tests/integration/email-branded.test.ts`.
+
 Rahasia hanya dari environment — tidak ada kredensial di kode. `.env` tidak di-commit (`.gitignore`).
 
 ## Prasyarat peluncuran: Persuratan & surat tugas
