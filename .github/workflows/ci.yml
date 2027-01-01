@@ -4,6 +4,7 @@ on:
   push:
     branches: ["**"]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
@@ -58,3 +59,83 @@ jobs:
         run: E2E_PORT=3100 npm run test:e2e
       - name: Audit dependensi runtime (informasi)
         run: npm audit --omit=dev || true
+
+  # Image produksi dibangun DI SINI, bukan di VPS: `next build` butuh ±2 GB RAM dan membuat VPS produksi (2 core / 3,8 GB, berbagi dengan aplikasi lain) macet sampai harus
+  # di-reboot (1 Jan 2027). Hanya untuk `main` dan hanya setelah job `test` hijau (lint, typecheck, unit/integrasi, build, E2E). VPS cukup `docker compose pull` + `up -d`.
+  # Dua image privat di GitHub Container Registry: aplikasi (target runner) dan alat migrasi/seed/backup (target tools). Tag: `latest` + `sha-<commit>` untuk rollback.
+  image:
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      APP_IMAGE: ghcr.io/fawwazchaidir-bit/trilogikaedutama-hris
+      TOOLS_IMAGE: ghcr.io/fawwazchaidir-bit/trilogikaedutama-hris-tools
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag commit
+        id: tag
+        run: echo "sha=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      # Label `source` menautkan paket ke repo (akses paket mengikuti repo; GITHUB_TOKEN boleh menghapus versi lama).
+      # provenance/sbom dimatikan: tanpa manifes atestasi tambahan, setiap versi paket = satu image, sehingga pembersihan versi lama di bawah aman.
+      - name: Image alat (migrasi, seed, backup)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: tools
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          sbom: false
+          tags: |
+            ${{ env.TOOLS_IMAGE }}:latest
+            ${{ env.TOOLS_IMAGE }}:${{ steps.tag.outputs.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Image aplikasi
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runner
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          sbom: false
+          tags: |
+            ${{ env.APP_IMAGE }}:latest
+            ${{ env.APP_IMAGE }}:${{ steps.tag.outputs.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha
+      # Simpan 15 versi terakhir per image (cukup untuk rollback beberapa minggu) agar kuota penyimpanan GitHub Packages tidak terus bertambah.
+      - name: Bersihkan versi lama (aplikasi)
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: trilogikaedutama-hris
+          package-type: container
+          min-versions-to-keep: 15
+      - name: Bersihkan versi lama (alat)
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: trilogikaedutama-hris-tools
+          package-type: container
+          min-versions-to-keep: 15
+      - name: Ringkasan
+        run: |
+          {
+            echo "### Image siap dideploy"
+            echo ""
+            echo "- \`${APP_IMAGE}:${{ steps.tag.outputs.sha }}\` (juga \`latest\`)"
+            echo "- \`${TOOLS_IMAGE}:${{ steps.tag.outputs.sha }}\` (juga \`latest\`)"
+            echo ""
+            echo "Di VPS: \`cd /opt/trilogika-hris && git pull && docker compose pull migrate app && docker compose up -d\`"
+          } >> "$GITHUB_STEP_SUMMARY"
