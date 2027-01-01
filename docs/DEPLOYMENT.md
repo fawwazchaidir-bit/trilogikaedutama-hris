@@ -62,7 +62,7 @@ Health check (tanpa autentikasi): `GET /api/health`.
 
 ## Docker (satu server)
 
-Image **dibangun di GitHub Actions, bukan di server** (sejak 1 Jan 2027). `next build` butuh ±2 GB RAM: di VPS produksi (2 core / 3,8 GB, dipakai bersama aplikasi lain) tahap build menghabiskan RAM + swap sampai server tak dapat diakses dan harus di-reboot dari panel. Job `image` di `.github/workflows/ci.yml` berjalan **hanya untuk `main` dan hanya setelah job `test` hijau** (lint, typecheck, unit/integrasi, build, E2E), lalu mendorong dua image privat ke GitHub Container Registry:
+Image **dibangun di GitHub Actions, bukan di server** (sejak 1 Jan 2027). `next build` butuh ±2 GB RAM: di VPS produksi (2 core / 3,8 GB, dipakai bersama aplikasi lain) tahap build menghabiskan RAM + swap sampai server tak dapat diakses dan harus di-reboot dari panel. Job `image` di `.github/workflows/ci.yml` berjalan **hanya untuk `main` dan hanya setelah job `test` hijau** (lint, typecheck, unit/integrasi, build, E2E), lalu mendorong dua image ke GitHub Container Registry. **Visibilitas paket mengikuti repo:** selama repo publik, image juga dapat ditarik siapa pun — isinya hanya kode yang sama dengan repo (`.env`, backup, dan data tidak ikut; dijaga `.dockerignore`), tetapi bila repo dijadikan privat, paket ikut privat dan server wajib `docker login` (di bawah).
 
 | Image | Dipakai layanan | Tag |
 |---|---|---|
@@ -71,7 +71,7 @@ Image **dibangun di GitHub Actions, bukan di server** (sejak 1 Jan 2027). `next 
 
 15 versi terakhir tiap image disimpan (cukup untuk rollback); yang lebih lama dihapus otomatis. `docker-compose.yml` sengaja **tanpa `build:`** sehingga server tidak mungkin membangun sendiri.
 
-### Sekali di server: izin menarik image
+### Sekali di server: izin menarik image (wajib bila repo/paket privat)
 
 1. GitHub → **Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic)**. Nama mis. `vps-hris-pull`, centang **hanya `read:packages`**, masa berlaku sesuai kebijakan (catat tanggal kedaluwarsanya — setelah lewat, `pull` gagal dan token harus dibuat ulang).
 2. Di server: `docker login ghcr.io -u fawwazchaidir-bit` lalu tempel token sebagai password. Kredensial tersimpan di `/root/.docker/config.json` (root saja). Token ini hanya dapat **membaca** paket; ia tidak dapat mengubah kode atau image.
@@ -92,7 +92,9 @@ docker compose ps && docker image prune -f
 
 ### Rollback aplikasi
 
-Isi `HRIS_TAG=sha-<7 karakter commit sebelumnya>` di `.env`, lalu `docker compose pull migrate app && docker compose up -d`. Kembalikan ke terbaru dengan menghapus baris itu. **Basis data tidak ikut mundur** (migrasi maju-saja): aman bila migrasi versi baru hanya menambah kolom/tabel (aditif); bila tidak, pulihkan dari backup sebelum deploy (lihat *Cadangan & pemulihan*).
+Isi `HRIS_TAG=sha-<7 karakter commit sebelumnya>` (atau `rollback-<7 karakter>`) di `.env`, lalu `docker compose pull migrate app && docker compose up -d`. Kembalikan ke terbaru dengan menghapus baris itu. **Basis data tidak ikut mundur** (migrasi maju-saja): aman bila migrasi versi baru hanya menambah kolom/tabel (aditif); bila tidak, pulihkan dari backup sebelum deploy (lihat *Cadangan & pemulihan*).
+
+**Titik rollback dari commit lama** (mis. image rollback yang terhapus dari server): Actions → **Image rollback** → *Run workflow* → isi commit. Workflow `.github/workflows/rollback-image.yml` membangunnya di GitHub dengan tag `rollback-<7 karakter>`; tag ini **tidak pernah dihapus** oleh pembersihan otomatis (15 versi). Image versi lama hanya aman dijalankan bersama **backup basis data sezaman**.
 
 ### Instalasi baru
 

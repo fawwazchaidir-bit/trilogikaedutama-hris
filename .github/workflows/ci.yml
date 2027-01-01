@@ -62,7 +62,7 @@ jobs:
 
   # Image produksi dibangun DI SINI, bukan di VPS: `next build` butuh ±2 GB RAM dan membuat VPS produksi (2 core / 3,8 GB, berbagi dengan aplikasi lain) macet sampai harus
   # di-reboot (1 Jan 2027). Hanya untuk `main` dan hanya setelah job `test` hijau (lint, typecheck, unit/integrasi, build, E2E). VPS cukup `docker compose pull` + `up -d`.
-  # Dua image privat di GitHub Container Registry: aplikasi (target runner) dan alat migrasi/seed/backup (target tools). Tag: `latest` + `sha-<commit>` untuk rollback.
+  # Dua image di GitHub Container Registry (visibilitas mengikuti repo; tanpa .env/data — lihat .dockerignore): aplikasi (target runner) dan alat migrasi/seed/backup (target tools). Tag: `latest` + `sha-<commit>` untuk rollback.
   image:
     needs: test
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -116,19 +116,21 @@ jobs:
             ${{ env.APP_IMAGE }}:${{ steps.tag.outputs.sha }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha
-      # Simpan 15 versi terakhir per image (cukup untuk rollback beberapa minggu) agar kuota penyimpanan GitHub Packages tidak terus bertambah.
+      # Simpan 15 versi terakhir per image (kecuali tag rollback-*) (cukup untuk rollback beberapa minggu) agar kuota penyimpanan GitHub Packages tidak terus bertambah.
       - name: Bersihkan versi lama (aplikasi)
         uses: actions/delete-package-versions@v5
         with:
           package-name: trilogikaedutama-hris
           package-type: container
           min-versions-to-keep: 15
+          ignore-versions: '^rollback-'   # titik rollback (rollback-image.yml) tidak pernah dihapus otomatis
       - name: Bersihkan versi lama (alat)
         uses: actions/delete-package-versions@v5
         with:
           package-name: trilogikaedutama-hris-tools
           package-type: container
           min-versions-to-keep: 15
+          ignore-versions: '^rollback-'   # titik rollback (rollback-image.yml) tidak pernah dihapus otomatis
       - name: Ringkasan
         run: |
           {
