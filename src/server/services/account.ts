@@ -8,6 +8,7 @@ import type { Actor } from "../actor";
 import { writeAudit } from "../audit";
 import { blockedSeconds, recordFailure } from "../auth/rate-limit";
 import { emailAvailable, sendEmail, sendWhatsapp, whatsappAvailable } from "../notify/transports";
+import { buildTestEmail } from "../notify/email-builder";
 import { sendTestPush } from "./push";
 import { twoFactorRequired } from "@/lib/two-factor-policy";
 import { getTwoFactorStatus, type TwoFactorStatus } from "./two-factor";
@@ -95,7 +96,8 @@ export async function sendTestNotification(actor: Actor, raw: unknown): Promise<
       await sendTestPush(actor, brand, type);
     } else if (channel === "EMAIL") {
       if (!emailAvailable()) throw Errors.validation("Email belum dikonfigurasi di server (SMTP).");
-      await sendEmail({ to: u.email, subject: `[${brand}] Pesan uji notifikasi`, text: `Halo ${u.name},\n\nIni pesan uji dari ${brand} HRIS. Bila Anda menerimanya, notifikasi email berfungsi.` });
+      const rich = await buildTestEmail({ name: u.name }).catch(() => null);
+      await sendEmail({ to: u.email, subject: `[${brand}] Pesan uji notifikasi`, text: `Halo ${u.name},\n\nIni pesan uji dari ${brand} HRIS. Bila Anda menerimanya, notifikasi email berfungsi.`, ...(rich ? { html: rich.html, attachments: rich.attachments } : {}) });
     } else {
       if (!whatsappAvailable()) throw Errors.validation("WhatsApp belum dikonfigurasi di server.");
       if (!u.whatsappNumber) throw Errors.validation("Isi dan simpan nomor WhatsApp terlebih dahulu.", { whatsappNumber: "Nomor belum diisi" });
