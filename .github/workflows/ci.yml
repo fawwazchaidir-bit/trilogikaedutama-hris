@@ -1,17 +1,28 @@
 name: CI
 
 on:
+  # Hemat menit Actions: push ke branch PR dulu menjalankan CI penuh (±40 menit) DUA KALI — event `push` dan `pull_request` dengan hasil yang sama
+  # (1 Jan 2027: 741 menit dalam sehari). Kini branch PR diuji lewat `pull_request` saja; `push` hanya untuk `main` (wajib: job `image` berjalan dari sini).
+  # Branch tanpa PR: buka PR (boleh draft) atau jalankan manual dari tab Actions (workflow_dispatch → pilih branch).
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+# PR yang mendapat push baru: run lama untuk PR yang sama dibatalkan (hasilnya sudah usang). Run lain (push ke main, workflow_dispatch) memakai
+# grup unik per run sehingga TIDAK PERNAH dibatalkan — setiap commit di main tetap diuji dan dibangun image-nya.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   test:
     runs-on: ubuntu-latest
     # Run #89: seluruh langkah uji sukses, tetapi job dibatalkan tepat di menit ke-30 (mulai 08:31:40 → selesai 09:01:40) oleh batas ini. Suite makin besar dan runner bervariasi
     # (unit+integrasi 21 menit, e2e ±6 menit), jadi batas 30 menit membuat CI merah secara acak. 45 menit memberi ruang tanpa menyembunyikan job yang benar-benar macet.
-    timeout-minutes: 45
+    # 1 Jan 2027 (PR #26): batas 45 menit kembali terlampaui tanpa satu tes pun gagal — unit+integrasi 27 menit, E2E terpotong di menit ke-10 (suite ±2.100 tes
+    # + ±280 E2E). Run yang terpotong membuang 45 menit kuota tanpa hasil dan di `main` menahan job `image`. 60 menit = ±15 menit ruang di atas run terlama yang tercatat.
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:16
