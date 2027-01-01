@@ -64,6 +64,8 @@ Health check (tanpa autentikasi): `GET /api/health`.
 
 Image **dibangun di GitHub Actions, bukan di server** (sejak 1 Jan 2027). `next build` butuh ±2 GB RAM: di VPS produksi (2 core / 3,8 GB, dipakai bersama aplikasi lain) tahap build menghabiskan RAM + swap sampai server tak dapat diakses dan harus di-reboot dari panel. Job `image` di `.github/workflows/ci.yml` berjalan **hanya untuk `main` dan hanya setelah job `test` hijau** (lint, typecheck, unit/integrasi, build, E2E), lalu mendorong dua image privat ke GitHub Container Registry:
 
+**Hemat kuota CI:** cabang PR diuji **sekali** lewat `pull_request` (bukan lagi `push` + `pull_request`); `push` hanya untuk `main` (uji + bangun image). Push baru ke PR yang sama **membatalkan run lama** PR itu; run `main` tidak pernah dibatalkan (grup per commit, agar tiap commit `main` punya image `sha-<commit>` untuk rollback). Cabang tanpa PR tidak diuji otomatis — buka PR (boleh draf) atau jalankan manual lewat *Actions → CI → Run workflow*.
+
 | Image | Dipakai layanan | Tag |
 |---|---|---|
 | `ghcr.io/fawwazchaidir-bit/trilogikaedutama-hris` | `app` | `latest`, `sha-<7 karakter commit>` |
