@@ -1,0 +1,8 @@
+# Tambahan OPSIONAL untuk membangun image sendiri dari kode (mis. di laptop/mesin ber-RAM ≥ 4 GB bebas, atau bila GitHub Container Registry tidak tersedia).
+# JANGAN dipakai di VPS produksi: `next build` butuh ±2 GB RAM dan membuat server macet (1 Jan 2027). Produksi menarik image jadi dari GHCR (lihat docker-compose.yml).
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+services:
+  migrate:
+    build: { context: ., target: tools }
+  app:
+    build: { context: ., target: runner }

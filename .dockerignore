@@ -13,3 +13,4 @@ tests/e2e/.artifacts
 *.dump
 Dockerfile
 docker-compose.yml
+docker-compose.build.yml

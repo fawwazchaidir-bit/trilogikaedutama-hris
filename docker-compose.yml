@@ -2,6 +2,12 @@
 # Siapkan file `.env` (lihat docs/DEPLOYMENT.md) berisi minimal:
 #   POSTGRES_PASSWORD, APP_URL (https://…), DATA_ENCRYPTION_KEY (openssl rand -base64 32), ADMIN_EMAIL, ADMIN_PASSWORD
 # Pasang reverse proxy HTTPS (Caddy/Nginx) di depan port 3000 — JANGAN mengekspos aplikasi tanpa TLS.
+# Image `migrate` & `app` DIBANGUN DI GITHUB ACTIONS (job `image` di .github/workflows/ci.yml) dan ditarik dari GitHub Container Registry (privat):
+#   docker login ghcr.io   (sekali; token classic hanya `read:packages`)
+#   docker compose pull migrate app && docker compose up -d
+# Sengaja TANPA `build:` agar VPS produksi tidak pernah membangun sendiri (butuh ±2 GB RAM; server macet 1 Jan 2027). Membangun lokal (mesin ber-RAM besar):
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+# Rollback: HRIS_TAG=sha-<7 karakter commit> di .env, lalu pull + up -d (data tidak ikut mundur — lihat docs/DEPLOYMENT.md).
 services:
   db:
     image: postgres:16-alpine
@@ -19,7 +25,7 @@ services:
       retries: 20
 
   migrate:
-    build: { context: ., target: tools }
+    image: ghcr.io/fawwazchaidir-bit/trilogikaedutama-hris-tools:${HRIS_TAG:-latest}
     depends_on: { db: { condition: service_healthy } }
     restart: "no"
     environment:
@@ -31,7 +37,7 @@ services:
     command: ["sh", "-c", "npm run db:migrate && npm run db:seed"]
 
   app:
-    build: { context: ., target: runner }
+    image: ghcr.io/fawwazchaidir-bit/trilogikaedutama-hris:${HRIS_TAG:-latest}
     depends_on: { migrate: { condition: service_completed_successfully } }
     restart: unless-stopped
     ports: ["127.0.0.1:3000:3000"]   # hanya loopback; proxy HTTPS yang menghadap publik

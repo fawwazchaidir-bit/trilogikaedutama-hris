@@ -62,12 +62,48 @@ Health check (tanpa autentikasi): `GET /api/health`.
 
 ## Docker (satu server)
 
+Image **dibangun di GitHub Actions, bukan di server** (sejak 1 Jan 2027). `next build` butuh ±2 GB RAM: di VPS produksi (2 core / 3,8 GB, dipakai bersama aplikasi lain) tahap build menghabiskan RAM + swap sampai server tak dapat diakses dan harus di-reboot dari panel. Job `image` di `.github/workflows/ci.yml` berjalan **hanya untuk `main` dan hanya setelah job `test` hijau** (lint, typecheck, unit/integrasi, build, E2E), lalu mendorong dua image privat ke GitHub Container Registry:
+
+| Image | Dipakai layanan | Tag |
+|---|---|---|
+| `ghcr.io/fawwazchaidir-bit/trilogikaedutama-hris` | `app` | `latest`, `sha-<7 karakter commit>` |
+| `ghcr.io/fawwazchaidir-bit/trilogikaedutama-hris-tools` | `migrate` (migrasi, seed, backup) | `latest`, `sha-<7 karakter commit>` |
+
+15 versi terakhir tiap image disimpan (cukup untuk rollback); yang lebih lama dihapus otomatis. `docker-compose.yml` sengaja **tanpa `build:`** sehingga server tidak mungkin membangun sendiri.
+
+### Sekali di server: izin menarik image
+
+1. GitHub → **Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic)**. Nama mis. `vps-hris-pull`, centang **hanya `read:packages`**, masa berlaku sesuai kebijakan (catat tanggal kedaluwarsanya — setelah lewat, `pull` gagal dan token harus dibuat ulang).
+2. Di server: `docker login ghcr.io -u fawwazchaidir-bit` lalu tempel token sebagai password. Kredensial tersimpan di `/root/.docker/config.json` (root saja). Token ini hanya dapat **membaca** paket; ia tidak dapat mengubah kode atau image.
+
+### Pembaruan (deploy)
+
+Tunggu sampai run CI untuk commit di `main` hijau **termasuk job `image`** (Actions → CI → ringkasan run menampilkan tag image). Lalu di server:
+
+```bash
+cd /opt/trilogika-hris
+/usr/local/bin/hris-backup.sh >> /var/log/trilogika-hris-backup.log 2>&1 && tail -2 /var/log/trilogika-hris-backup.log   # wajib: backup dulu
+git pull origin main                   # compose file & skrip terbaru
+docker compose pull migrate app        # ±1 menit, tanpa beban build
+docker compose up -d                   # migrate (migrasi+seed) → app; aplikasi putus ±30 detik
+docker compose ps && docker image prune -f
+```
+`pull` hanya untuk `migrate app` agar `db` (postgres) tidak ikut diperbarui/di-restart tanpa rencana. Image `migrate` dan `app` berasal dari commit yang sama; `git pull` menjaga `docker-compose.yml` dan `scripts/` di server tetap sejalan dengan image.
+
+### Rollback aplikasi
+
+Isi `HRIS_TAG=sha-<7 karakter commit sebelumnya>` di `.env`, lalu `docker compose pull migrate app && docker compose up -d`. Kembalikan ke terbaru dengan menghapus baris itu. **Basis data tidak ikut mundur** (migrasi maju-saja): aman bila migrasi versi baru hanya menambah kolom/tabel (aditif); bila tidak, pulihkan dari backup sebelum deploy (lihat *Cadangan & pemulihan*).
+
+### Instalasi baru
+
 ```bash
 # .env: POSTGRES_PASSWORD, APP_URL, DATA_ENCRYPTION_KEY, ADMIN_EMAIL, ADMIN_PASSWORD
-docker compose up -d --build     # db → migrate+seed (sekali) → app (127.0.0.1:3000)
+docker login ghcr.io -u fawwazchaidir-bit    # token classic read:packages
+docker compose pull migrate app && docker compose up -d     # db → migrate+seed (sekali) → app (127.0.0.1:3000)
 ```
-Aplikasi hanya mendengarkan loopback; pasang Caddy/Nginx dengan TLS. Contoh Caddy: `hris.contoh.id { reverse_proxy 127.0.0.1:3000 }`.
-> Catatan: image belum dibuild di lingkungan pengembangan (tanpa daemon Docker). Mode `standalone` yang dipakai Dockerfile sudah diuji berjalan; uji `compose up --build` di server Anda sebelum produksi.
+Aplikasi hanya mendengarkan loopback; pasang Caddy/Nginx dengan TLS. Contoh Caddy: `hris.contoh.id { reverse_proxy 127.0.0.1:3000 }`. Port lain di server (mis. 3001 karena 3000 dipakai aplikasi lain) diatur di `docker-compose.override.yml` server (tidak di-commit).
+
+**Membangun sendiri** (mesin dengan RAM bebas ≥ 4 GB, atau bila registry tidak tersedia): `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`. **Jangan di VPS produksi.** Bila terpaksa, pantau `vmstat 10` di jendela lain dan hentikan (Ctrl+C) saat `si`/`so` terus ribuan; aplikasi lama tetap jalan selama build belum selesai.
 
 ## Notifikasi email & WhatsApp
 
@@ -160,7 +196,7 @@ Urutan untuk basis data yang **sudah berisi transaksi nyata** (cadangkan lebih d
 4. `npm run db:verify`, `npm run check:config`, lalu `npm run build` dan restart.
 
 ## Pemeliharaan
-- **Pembaruan:** `git pull` → `npm ci` → `npm run db:migrate` → `npm run build` → restart. Migrasi bersifat maju-saja; cadangkan sebelum migrasi.
+- **Pembaruan:** Docker — lihat [Pembaruan (deploy)](#pembaruan-deploy) (image dari GitHub, tanpa build di server). Tanpa Docker: `git pull` → `npm ci` → `npm run db:migrate` → `npm run build` → restart. Migrasi bersifat maju-saja; cadangkan sebelum migrasi.
 - **Pemulihan akses:** `NEW_USER_PASSWORD='…' npm run user:create -- --email … --name "…" --role SUPER_ADMIN`.
 - **Sesi & rate-limit** dibersihkan otomatis (sesi kedaluwarsa > 30 hari dihapus saat login).
 - **Audit dependensi:** CI menjalankan `npm audit --omit=dev` (informasi). Peringatan `prisma`/`deepmerge-ts` saat ini hanya menyangkut CLI Prisma (alat build), bukan kode yang melayani permintaan — penilaian dampak dan pilihan pembaruan ada di [SECURITY.md](SECURITY.md#peringatan-npm-audit-deepmerge-ts-pada-rantai-prisma-penilaian-dampak).
